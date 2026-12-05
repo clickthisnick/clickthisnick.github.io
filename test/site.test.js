@@ -4,6 +4,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
+const { pathToFileURL } = require("node:url");
 
 const root = path.join(__dirname, "..");
 
@@ -142,11 +143,18 @@ test("core pilot stays a plank at games/core-pilot", function () {
   const game = read("games/core-pilot/index.html");
   assert.equal(game.includes("Game Over"), false);
   assert.ok(game.includes("Elapsed"));
-  assert.ok(game.includes("Remaining"));
-  assert.ok(game.includes("▲"));
-  assert.ok(game.includes("▼"));
-  assert.ok(game.includes("games.core-pilot.best.free"));
-  assert.ok(game.includes("games.core-pilot.best.timed."));
+  assert.ok(read("games/shared/modes.js").includes("Remaining"));
+  assert.ok(read("games/shared/modes.js").includes("Elapsed"));
+  assert.ok(read("games/shared/modes.js").includes("▲"));
+  assert.ok(read("games/shared/modes.js").includes("▼"));
+  assert.ok(game.includes('from "/games/shared/tilt.js"'));
+  assert.ok(game.includes('from "/games/shared/modes.js"'));
+  assert.ok(game.includes('from "/games/shared/best.js"'));
+  assert.ok(game.includes('id="recenterBtn"'));
+  assert.ok(game.includes("tilt.recenter"));
+  for (const spec of game.matchAll(/from "(\/games\/shared\/[^"]+)"/g)) {
+    assert.ok(fs.existsSync(path.join(root, spec[1].slice(1))), spec[1]);
+  }
   assert.ok(game.includes("orientationchange"));
   assert.ok(game.includes("devicePixelRatio"));
   assert.ok(game.includes('data-seconds="60"'));
@@ -171,4 +179,90 @@ test("core pilot stays a plank at games/core-pilot", function () {
   const resize = fnBody(game, "onResize");
   assert.equal(resize.includes("score"), false);
   assert.equal(resize.includes("elapsedMs"), false);
+});
+
+test("shared tilt steers from the plank baseline", async function () {
+  const tiltMod = await import(pathToFileURL(path.join(root, "games/shared/tilt.js")).href);
+  const bestMod = await import(pathToFileURL(path.join(root, "games/shared/best.js")).href);
+  const modesMod = await import(pathToFileURL(path.join(root, "games/shared/modes.js")).href);
+
+  const flat = tiltMod.steer(tiltMod.mapToScreen(0, 0, 0), { x: 0, y: 0 }, tiltMod.DEFAULT_TILT);
+  assert.deepEqual(flat, { x: 0, y: 0 });
+  const oldPinned = Math.max(-1, Math.min(1, (0 - 40) / 35));
+  assert.equal(oldPinned, -1);
+  assert.notEqual(flat.y, oldPinned);
+
+  const lean = tiltMod.steer(tiltMod.mapToScreen(8, 8, 0), { x: 0, y: 0 }, tiltMod.DEFAULT_TILT);
+  assert.ok(lean.y > lean.x, JSON.stringify(lean));
+  assert.ok(lean.y > 0.5 && lean.y < 1, JSON.stringify(lean));
+  assert.ok(lean.x > 0 && lean.x < 0.4, JSON.stringify(lean));
+  assert.deepEqual(tiltMod.steer({ x: 1, y: 1 }, { x: 0, y: 0 }, tiltMod.DEFAULT_TILT), { x: 0, y: 0 });
+  assert.deepEqual(tiltMod.mapToScreen(0, 10, 90), { x: 0, y: -10 });
+  assert.deepEqual(tiltMod.mapToScreen(0, 10, 270), { x: 0, y: 10 });
+  assert.deepEqual(tiltMod.mapToScreen(4, 6, 180), { x: -6, y: -4 });
+  assert.equal(tiltMod.screenAngle({ screen: { orientation: { angle: 90 } } }), 90);
+  assert.equal(tiltMod.screenAngle({ orientation: 90, screen: {} }), 270);
+  const flipped = tiltMod.steer({ x: 0, y: 10 }, { x: 0, y: 0 }, Object.assign({}, tiltMod.DEFAULT_TILT, { invertY: true }));
+  assert.ok(flipped.y < 0);
+
+  const data = new Map();
+  const storage = {
+    getItem(key) { return data.has(key) ? data.get(key) : null; },
+    setItem(key, value) { data.set(key, String(value)); },
+  };
+  const listeners = {};
+  const screenListeners = {};
+  let angle = 0;
+  const clock = { t: 1000 };
+  const win = {
+    screen: {
+      orientation: {
+        get angle() { return angle; },
+        addEventListener(type, fn) { (screenListeners[type] = screenListeners[type] || []).push(fn); },
+      },
+    },
+    addEventListener(type, fn) { (listeners[type] = listeners[type] || []).push(fn); },
+    DeviceOrientationEvent: function DeviceOrientationEvent() {},
+  };
+  const tilt = tiltMod.createTilt({ storage, win, now: () => clock.t });
+  tilt.attachKeyboard();
+  tilt.start();
+  listeners.deviceorientation.forEach((fn) => fn({ beta: 2, gamma: 1 }));
+  tilt.recenter();
+  clock.t += 400;
+  const centered = tilt.read();
+  assert.ok(Math.abs(centered.x) < 0.05 && Math.abs(centered.y) < 0.05, JSON.stringify(centered));
+  listeners.deviceorientation.forEach((fn) => fn({ beta: 10, gamma: 1 }));
+  let moved = { x: 0, y: 0 };
+  for (let i = 0; i < 40; i++) {
+    clock.t += 40;
+    moved = tilt.read();
+  }
+  assert.ok(moved.y > 0.5, JSON.stringify(moved));
+  angle = 90;
+  screenListeners.change.forEach((fn) => fn());
+  clock.t += 40;
+  const turned = tilt.read();
+  assert.ok(Math.abs(turned.x) < 0.2 && Math.abs(turned.y) < 0.2, JSON.stringify(turned));
+  listeners.keydown.forEach((fn) => fn({ key: "ArrowLeft" }));
+  assert.equal(tilt.read().x, -1);
+  listeners.keyup.forEach((fn) => fn({ key: "ArrowLeft" }));
+
+  tilt.updateSettings({ sensitivityY: 2.6, invertY: true });
+  const again = tiltMod.createTilt({ storage, win: { addEventListener() {}, screen: { orientation: { angle: 0, addEventListener() {} } } } });
+  assert.equal(again.settings().sensitivityY, 2.6);
+  assert.equal(again.settings().invertY, true);
+  assert.equal(data.has("games.settings.tilt"), true);
+  assert.ok(fs.readFileSync(path.join(root, "games/shared/tilt.js"), "utf8").includes('btn.type = "button"'));
+
+  assert.equal(modesMod.clockParts("free", 192, 60).text, "Elapsed ▲ 03:12");
+  assert.equal(modesMod.clockParts("timed", 15, 60).text, "Remaining ▼ 00:45");
+  assert.equal(modesMod.clockParts("timed", 60, 60).done, true);
+  assert.equal(bestMod.bestKey("core-pilot", "free", 60), "games.core-pilot.best.free");
+  assert.equal(bestMod.bestKey("core-pilot", "timed", 60), "games.core-pilot.best.timed.60");
+  const none = bestMod.recordScore("core-pilot", "free", 60, 0, storage);
+  assert.equal(none.isNew, false);
+  const saved = bestMod.recordScore("core-pilot", "free", 60, 20, storage);
+  assert.equal(saved.isNew, true);
+  assert.equal(bestMod.readBest("games.core-pilot.best.free", storage), 20);
 });
