@@ -4,8 +4,8 @@ import { bestKey, readBest, recordScore } from "./best.js";
 
 const DURATIONS = [60, 120, 180, 300];
 
-function showBest(el, slug, mode, duration) {
-  const best = readBest(bestKey(slug, mode, duration));
+function showBest(el, slug, mode, duration, extra) {
+  const best = readBest(bestKey(slug, mode, duration, extra));
   el.textContent = best == null ? "None yet" : String(best);
 }
 
@@ -17,6 +17,9 @@ export function mountGame(opts) {
   const canvas = document.getElementById("gameCanvas");
   const ctx = canvas.getContext("2d");
   const slug = opts.slug;
+  function extra() {
+    return typeof opts.bestExtra === "function" ? opts.bestExtra() : "";
+  }
   document.body.insertAdjacentHTML("beforeend",
     '<div id="hud" hidden aria-hidden="true">' +
     '<p class="hud-stat">Score <span id="score">0</span></p>' +
@@ -106,7 +109,7 @@ export function mountGame(opts) {
     modeHelp.textContent = mode === "timed"
       ? "The clock counts down and the plank ends at 0:00."
       : "No time limit. The clock counts up until you tap End.";
-    showBest(startBest, slug, mode, duration);
+    showBest(startBest, slug, mode, duration, extra());
   }
 
   function setMode(next) {
@@ -160,7 +163,7 @@ export function mountGame(opts) {
     if (!running) return;
     setPlay(false);
     if (mode === "timed") elapsedMs = Math.min(elapsedMs, duration * 1000);
-    const result = recordScore(slug, mode, duration, view.score);
+    const result = recordScore(slug, mode, duration, view.score, undefined, extra());
     const title = document.getElementById("summaryTitle");
     title.classList.toggle("celebrate", result.isNew);
     title.textContent = result.isNew ? "New best!" : "Plank complete";
@@ -194,7 +197,7 @@ export function mountGame(opts) {
       const parts = clockParts(mode, elapsedMs / 1000, duration);
       paintClock(parts, clockEl, clockLabel, clockArrow, clockTime);
       scoreEl.textContent = String(view.score);
-      showBest(bestEl, slug, mode, duration);
+      showBest(bestEl, slug, mode, duration, extra());
       if (parts.done) {
         finish();
       } else {
@@ -247,5 +250,6 @@ export function mountGame(opts) {
   resize();
   setMode("free");
   setDuration(60);
+  if (typeof opts.decorate === "function") opts.decorate(startScreen);
   requestAnimationFrame(frame);
 }

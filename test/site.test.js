@@ -229,6 +229,20 @@ test("plank games share the shell", function () {
   }
 });
 
+test("trace defaults to a slower path", function () {
+  const html = read("games/trace/index.html");
+  assert.ok(html.includes("games.trace.speed"));
+  assert.ok(html.includes("return \"slow\""));
+  assert.ok(html.includes("slow: { start: 0.4, cap: 0.62 }"));
+  assert.ok(html.includes("fast: { start: 0.68, cap: 0.85 }"));
+  assert.ok(html.includes("const OLD_X = 0.7"));
+  assert.ok(html.includes("const OLD_Y = 1.4"));
+  assert.ok(html.includes("bestExtra"));
+  assert.ok(html.includes('btn.type = "button"'));
+  assert.ok(read("games/shared/shell.js").includes("bestExtra"));
+  assert.ok(read("games/shared/best.js").includes("function bestKey(slug, mode, durationSeconds, extra)"));
+});
+
 test("marble mazes stay solvable", async function () {
   const maze = await import(pathToFileURL(path.join(root, "games/shared/maze.js")).href);
   const html = read("games/marble-maze/index.html");

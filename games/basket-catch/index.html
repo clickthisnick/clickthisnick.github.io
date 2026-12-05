@@ -13,18 +13,170 @@
 <script type="module">
 import { mountGame } from "/games/shared/shell.js";
 
+function apple(ctx, x, y, r) {
+  ctx.fillStyle = "#d7261e";
+  ctx.beginPath();
+  ctx.arc(x, y + r * 0.08, r, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = "#ff6b57";
+  ctx.beginPath();
+  ctx.ellipse(x - r * 0.32, y - r * 0.22, r * 0.28, r * 0.18, -0.6, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = "#6b3a1f";
+  ctx.lineWidth = Math.max(2, r * 0.12);
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.moveTo(x, y - r * 0.72);
+  ctx.quadraticCurveTo(x + r * 0.08, y - r * 1.25, x + r * 0.02, y - r * 1.45);
+  ctx.stroke();
+  ctx.fillStyle = "#2f9e3a";
+  ctx.beginPath();
+  ctx.ellipse(x + r * 0.38, y - r * 1.12, r * 0.42, r * 0.18, -0.7, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function orange(ctx, x, y, r) {
+  ctx.fillStyle = "#f18a12";
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = "#c86a08";
+  for (let i = 0; i < 6; i++) {
+    const a = i * 1.05;
+    ctx.beginPath();
+    ctx.arc(x + Math.cos(a) * r * 0.38, y + Math.sin(a) * r * 0.38, r * 0.07, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.fillStyle = "rgba(255, 220, 160, 0.7)";
+  ctx.beginPath();
+  ctx.arc(x - r * 0.28, y - r * 0.32, r * 0.2, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = "#2f9e3a";
+  ctx.beginPath();
+  ctx.ellipse(x + r * 0.15, y - r * 0.92, r * 0.34, r * 0.14, 0.5, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function bomb(ctx, x, y, r, t) {
+  const pulse = 0.55 + 0.45 * Math.sin(t * 7);
+  ctx.fillStyle = "rgba(255, 36, 24, " + (0.28 + 0.38 * pulse) + ")";
+  ctx.beginPath();
+  ctx.arc(x, y, r * (1.7 + 0.28 * pulse), 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = pulse > 0.72 ? "#ffb020" : "#ff2d1a";
+  ctx.lineWidth = Math.max(4, r * 0.22);
+  ctx.beginPath();
+  ctx.arc(x, y, r * 1.22, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.fillStyle = "#2c2c2c";
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = "#d5d8e0";
+  ctx.beginPath();
+  ctx.ellipse(x - r * 0.28, y - r * 0.32, r * 0.42, r * 0.24, -0.7, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = "#ffffff";
+  ctx.beginPath();
+  ctx.arc(x - r * 0.36, y - r * 0.4, r * 0.12, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = "#e2c48a";
+  ctx.lineWidth = Math.max(2, r * 0.12);
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.moveTo(x + r * 0.15, y - r * 0.82);
+  ctx.quadraticCurveTo(x + r * 0.55, y - r * 1.2, x + r * 0.78, y - r * 1.62);
+  ctx.stroke();
+  const flick = Math.abs(Math.sin(t * 28));
+  const hot = Math.sin(t * 17) > 0;
+  const sx = x + r * 0.78;
+  const sy = y - r * 1.62;
+  const sr = r * (0.34 + flick * 0.28);
+  ctx.fillStyle = hot ? "#fff6a0" : "#ff9a1a";
+  ctx.beginPath();
+  ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = hot ? "#ffe14a" : "#ff4d1a";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(sx - sr * 1.7, sy);
+  ctx.lineTo(sx + sr * 1.7, sy);
+  ctx.moveTo(sx, sy - sr * 1.7);
+  ctx.lineTo(sx, sy + sr * 1.7);
+  ctx.stroke();
+}
+
+function basket(ctx, x, y, w) {
+  const h = w * 0.38;
+  ctx.beginPath();
+  ctx.moveTo(x - w * 0.46, y);
+  ctx.lineTo(x + w * 0.46, y);
+  ctx.lineTo(x + w * 0.34, y + h);
+  ctx.lineTo(x - w * 0.34, y + h);
+  ctx.closePath();
+  ctx.fillStyle = "#d39a45";
+  ctx.fill();
+  ctx.strokeStyle = "#7a4a1c";
+  ctx.lineWidth = 2;
+  for (let i = 1; i <= 4; i++) {
+    const yy = y + (h * i) / 5;
+    const inset = w * 0.025 * i;
+    ctx.beginPath();
+    ctx.moveTo(x - w * 0.46 + inset, yy);
+    ctx.lineTo(x + w * 0.46 - inset, yy);
+    ctx.stroke();
+  }
+  ctx.beginPath();
+  for (let i = -3; i <= 3; i++) {
+    ctx.moveTo(x + i * w * 0.1, y + 3);
+    ctx.quadraticCurveTo(x + i * w * 0.1, y + h * 0.5, x + i * w * 0.07, y + h - 2);
+  }
+  ctx.stroke();
+  ctx.fillStyle = "#6b3a16";
+  ctx.beginPath();
+  ctx.ellipse(x, y, w * 0.5, w * 0.13, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = "#f0d7a2";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.ellipse(x, y - 2, w * 0.34, w * 0.05, 0, Math.PI, 0);
+  ctx.stroke();
+  ctx.strokeStyle = "#6b3a16";
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.arc(x, y - 2, w * 0.26, Math.PI * 1.12, Math.PI * 1.88);
+  ctx.stroke();
+}
+
 const game = {
   items: [],
+  bits: [],
   wait: 0.4,
-  begin: function () { this.items = []; this.wait = 0.4; },
+  time: 0,
+  flash: 0,
+  begin: function () {
+    this.items = [];
+    this.bits = [];
+    this.wait = 0.4;
+    this.flash = 0;
+  },
+  burst: function (x, y, color) {
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      this.bits.push({ x: x, y: y, vx: Math.cos(a) * 90, vy: Math.sin(a) * 90, life: 0.35, color: color });
+    }
+  },
   step: function (view) {
+    this.time += view.dt;
+    this.flash = Math.max(0, this.flash - view.dt);
     this.wait -= view.dt;
     if (this.wait <= 0) {
       this.wait = 0.85;
+      const roll = Math.random();
       this.items.push({
         x: 0.12 + Math.random() * 0.76,
         y: view.safe,
-        bomb: Math.random() < 0.28,
+        kind: roll < 0.28 ? "bomb" : roll < 0.64 ? "apple" : "orange",
         vy: 120 + Math.random() * 90
       });
     }
@@ -36,24 +188,51 @@ const game = {
       item.y += item.vy * view.dt;
       const ix = item.x * view.w;
       const caught = item.y > by - 10 && item.y < by + 28 && Math.abs(ix - bx) < 54;
-      if (caught) view.add(item.bomb ? -30 : 12);
-      else if (item.y < view.h + 20) next.push(item);
+      if (caught) {
+        view.add(item.kind === "bomb" ? -30 : 12);
+        if (item.kind === "bomb") {
+          this.flash = 0.18;
+          this.burst(ix, item.y, "#ff4466");
+        } else {
+          this.burst(ix, item.y, item.kind === "apple" ? "#ff6b57" : "#f18a12");
+        }
+      } else if (item.y < view.h + 20) {
+        next.push(item);
+      }
     }
     this.items = next;
+    const alive = [];
+    for (let b = 0; b < this.bits.length; b++) {
+      const bit = this.bits[b];
+      bit.x += bit.vx * view.dt;
+      bit.y += bit.vy * view.dt;
+      bit.life -= view.dt;
+      if (bit.life > 0) alive.push(bit);
+    }
+    this.bits = alive;
     const ctx = view.ctx;
-    ctx.fillStyle = "#7dffe8";
-    ctx.fillRect(bx - 48, by, 96, 16);
+    const r = Math.max(22, Math.min(view.w, view.h) * 0.058);
     for (let j = 0; j < this.items.length; j++) {
       const item = this.items[j];
-      ctx.fillStyle = item.bomb ? "#ff4466" : "#ffb020";
+      const ix = item.x * view.w;
+      if (item.kind === "apple") apple(ctx, ix, item.y, r);
+      else if (item.kind === "orange") orange(ctx, ix, item.y, r);
+      else bomb(ctx, ix, item.y, r, this.time);
+    }
+    basket(ctx, bx, by, Math.max(108, r * 6.2));
+    for (let p = 0; p < this.bits.length; p++) {
+      const bit = this.bits[p];
+      ctx.globalAlpha = Math.max(0, bit.life / 0.35);
+      ctx.fillStyle = bit.color;
       ctx.beginPath();
-      ctx.arc(item.x * view.w, item.y, 16, 0, Math.PI * 2);
+      ctx.arc(bit.x, bit.y, 4, 0, Math.PI * 2);
       ctx.fill();
     }
-    ctx.fillStyle = "#fff";
-    ctx.font = "700 20px sans-serif";
-    ctx.textAlign = "left";
-    ctx.fillText("Amber fruit, red bombs", 16, view.safe - 8);
+    ctx.globalAlpha = 1;
+    if (this.flash > 0) {
+      ctx.fillStyle = "rgba(255, 40, 50, " + (0.35 * this.flash / 0.18) + ")";
+      ctx.fillRect(0, 0, view.w, view.h);
+    }
   }
 };
 
