@@ -29,7 +29,30 @@ Import these from the game page. Paths start with `/games/shared/` so they resol
 
 - `tilt.js` turns a flat phone into screen-relative steering. Control is the lean away from a baseline captured at Start (and again on Recenter or when the screen rotates), not an absolute angle. It maps beta/gamma through `screen.orientation.angle`, applies a small dead zone, keeps vertical sensitivity higher than horizontal, and can invert up/down. Settings are stored at `games.settings.tilt`. Keyboard and touch override the sensor.
 - `modes.js` builds the Free Play count-up and Timed count-down clock (`Elapsed ▲` / `Remaining ▼`).
-- `best.js` reads and writes `games.<slug>.best.free` and `games.<slug>.best.timed.<seconds>`.
+- `best.js` reads and writes `games.<slug>.best.free` and `games.<slug>.best.timed.<seconds>`. The first finished score is stored even when it is 0 or negative.
+- `shell.js` and `game.css` are the shared HUD, start screen, and summary. A new tilt game should call `mountGame` instead of copying that frame. The shell uses tilt, modes, and best, offers Free Play and Timed (1, 2, 3, and 5 minutes), and puts Recenter and End on the HUD. Gameplay must not require a tap during the round.
+
+```javascript
+import { mountGame } from "/games/shared/shell.js";
+
+mountGame({
+  slug: "your-slug",
+  title: "Your Game",
+  blurb: "One sentence. Name the exercise.",
+  game: {
+    begin(view) {},
+    layout(view) {},
+    step(view) {
+      view.add(1);
+      view.ctx.fillText(view.stick.x, 16, view.safe);
+    }
+  }
+});
+```
+
+`view` has `w`, `h`, `safe`, `dt`, `stick` (`x` and `y` in -1..1), `score`, `add(n)`, and `set(n)`. Link `/games/shared/game.css`. Register the card on `games/index.html`.
+
+Current plank games: Core Pilot, Marble Maze, Tilt Snake, Stacker, Trace, Lean Simon, and Basket Catch.
 
 ```javascript
 import { createTilt, bindTiltSettings } from "/games/shared/tilt.js";
@@ -91,7 +114,7 @@ No remote script, image, or stylesheet.
 
 ## Checklist
 
-- [ ] `games/<slug>/index.html` imports `/games/shared/tilt.js`, `modes.js`, and `best.js`.
+- [ ] `games/<slug>/index.html` calls `mountGame` from `/games/shared/shell.js`, or imports tilt, modes, and best itself.
 - [ ] The game is a card on `games/index.html` with name, description, exercise, and `data-best-prefix`.
 - [ ] Portrait and landscape both work, and a live resize does not wipe the session.
 - [ ] Free Play counts up (`Elapsed ▲`) and Timed counts down (`Remaining ▼`) in a different color.

@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Stacker</title>
+<meta name="description" content="Lean a moving block into place and stack a tower. A plank game.">
+<link rel="canonical" href="/games/stacker/">
+<link rel="stylesheet" href="/games/shared/game.css">
+</head>
+<body>
+<canvas id="gameCanvas">Stacker draws the tower here.</canvas>
+<script type="module">
+import { mountGame } from "/games/shared/shell.js";
+
+const game = {
+  pieces: [],
+  mover: { x: 0.28, w: 0.44, dir: 1 },
+  dropIn: 2.2,
+  still: 0,
+  lastX: 0,
+  leaned: false,
+  begin: function () {
+    this.pieces = [];
+    this.mover = { x: 0.28, w: 0.44, dir: 1 };
+    this.arm();
+  },
+  arm: function () {
+    this.dropIn = Math.max(0.85, 2.2 - this.pieces.length * 0.07);
+    this.still = 0;
+    this.leaned = false;
+  },
+  drop: function (view) {
+    const prev = this.pieces[this.pieces.length - 1];
+    let x = this.mover.x;
+    let w = this.mover.w;
+    if (prev) {
+      const left = Math.max(x, prev.x);
+      const right = Math.min(x + w, prev.x + prev.w);
+      w = right - left;
+      x = left;
+    }
+    if (w < 0.06) {
+      view.add(-20);
+      this.pieces = [];
+      this.mover = { x: 0.28, w: 0.44, dir: this.mover.dir };
+    } else {
+      this.pieces.push({ x: x, w: w });
+      view.add(Math.max(5, Math.round(w * 30)));
+      this.mover = { x: x, w: w, dir: this.mover.dir };
+    }
+    this.arm();
+  },
+  step: function (view) {
+    const speed = 0.32 + this.pieces.length * 0.05;
+    this.mover.x += this.mover.dir * speed * view.dt + view.stick.x * 0.7 * view.dt;
+    if (this.mover.x < 0) { this.mover.x = 0; this.mover.dir = 1; }
+    if (this.mover.x + this.mover.w > 1) {
+      this.mover.x = 1 - this.mover.w;
+      this.mover.dir = -1;
+    }
+    const delta = Math.abs(view.stick.x - this.lastX);
+    this.lastX = view.stick.x;
+    if (Math.hypot(view.stick.x, view.stick.y) > 0.35) this.leaned = true;
+    if (this.leaned && delta < 0.05) this.still += view.dt;
+    else this.still = 0;
+    this.dropIn -= view.dt;
+    if (this.dropIn <= 0 || (this.leaned && this.still > 0.4)) this.drop(view);
+    this.draw(view);
+  },
+  draw: function (view) {
+    const ctx = view.ctx;
+    const left = view.w * 0.08;
+    const width = view.w * 0.84;
+    const bh = Math.min(22, (view.h - view.safe - 40) / Math.max(8, this.pieces.length + 2));
+    const base = view.h - 28;
+    function rect(piece, y, color) {
+      ctx.fillStyle = color;
+      ctx.fillRect(left + piece.x * width, y, piece.w * width, bh - 3);
+    }
+    for (let i = 0; i < this.pieces.length; i++) {
+      rect(this.pieces[i], base - (i + 1) * bh, i % 2 ? "#3ad0ea" : "#1a8eaa");
+    }
+    rect(this.mover, base - (this.pieces.length + 1) * bh, "#7dffe8");
+    ctx.fillStyle = "#fff";
+    ctx.font = "700 20px sans-serif";
+    ctx.textAlign = "left";
+    ctx.fillText("Layers " + this.pieces.length, 16, view.safe - 8);
+  }
+};
+
+mountGame({
+  slug: "stacker",
+  title: "Stacker",
+  blurb: "A block slides on its own. Lean to place it. Hold a lean steady, or let the timer drop it. Overhang is trimmed.",
+  game: game
+});
+</script>
+</body>
+</html>

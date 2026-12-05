@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Trace</title>
+<meta name="description" content="Follow a moving line by leaning. A plank game.">
+<link rel="canonical" href="/games/trace/">
+<link rel="stylesheet" href="/games/shared/game.css">
+</head>
+<body>
+<canvas id="gameCanvas">Trace draws the path and your cursor here.</canvas>
+<script type="module">
+import { mountGame } from "/games/shared/shell.js";
+
+const game = {
+  t: 0,
+  on: 0,
+  trail: [],
+  begin: function () { this.t = 0; this.on = 0; this.trail = []; },
+  point: function (view, time) {
+    const cx = view.w / 2;
+    const cy = (view.h + view.safe) / 2;
+    const rx = Math.max(40, view.w * 0.28);
+    const ry = Math.max(30, (view.h - view.safe) * 0.22);
+    return {
+      x: cx + Math.sin(time * 0.7) * rx,
+      y: cy + Math.sin(time * 1.4) * ry,
+      cx: cx,
+      cy: cy,
+      rx: rx,
+      ry: ry
+    };
+  },
+  step: function (view) {
+    this.t += view.dt;
+    const target = this.point(view, this.t);
+    const cursor = {
+      x: target.cx + view.stick.x * target.rx,
+      y: target.cy + view.stick.y * target.ry
+    };
+    const near = Math.hypot(cursor.x - target.x, cursor.y - target.y) < Math.max(28, view.w * 0.06);
+    if (near) this.on += view.dt;
+    view.set(Math.floor(this.on * 10));
+    this.trail.push({ x: target.x, y: target.y });
+    if (this.trail.length > 48) this.trail.shift();
+    const ctx = view.ctx;
+    ctx.strokeStyle = "#243044";
+    ctx.lineWidth = 10;
+    ctx.lineJoin = "round";
+    ctx.beginPath();
+    for (let i = 0; i < this.trail.length; i++) {
+      if (i === 0) ctx.moveTo(this.trail[i].x, this.trail[i].y);
+      else ctx.lineTo(this.trail[i].x, this.trail[i].y);
+    }
+    ctx.stroke();
+    ctx.fillStyle = "#ffb020";
+    ctx.beginPath();
+    ctx.arc(target.x, target.y, 14, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = near ? "#7dffe8" : "#ffffff";
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(cursor.x, cursor.y, 22, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = "#fff";
+    ctx.font = "700 20px sans-serif";
+    ctx.textAlign = "left";
+    ctx.fillText(near ? "On the line" : "Catch the line", 16, view.safe - 8);
+  }
+};
+
+mountGame({
+  slug: "trace",
+  title: "Trace",
+  blurb: "Lean to move the ring. Stay on the moving line. Score is how long you hold the path.",
+  game: game
+});
+</script>
+</body>
+</html>

@@ -35,6 +35,13 @@ test("pages do not call Google Fonts", function () {
     "projects/index.html",
     "games/index.html",
     "games/core-pilot/index.html",
+    "games/shared/game.css",
+    "games/marble-maze/index.html",
+    "games/tilt-snake/index.html",
+    "games/stacker/index.html",
+    "games/trace/index.html",
+    "games/lean-simon/index.html",
+    "games/basket-catch/index.html",
   ];
   for (const file of files) {
     const text = read(file);
@@ -104,6 +111,12 @@ test("project apps and local files resolve", function () {
     "404.html",
     "games/index.html",
     "games/core-pilot/index.html",
+    "games/marble-maze/index.html",
+    "games/tilt-snake/index.html",
+    "games/stacker/index.html",
+    "games/trace/index.html",
+    "games/lean-simon/index.html",
+    "games/basket-catch/index.html",
   ];
   const hostedApps = new Set(["/itinerary/", "/dynamic-release-checklist/"]);
   for (const file of htmlFiles) {
@@ -179,6 +192,41 @@ test("core pilot stays a plank at games/core-pilot", function () {
   const resize = fnBody(game, "onResize");
   assert.equal(resize.includes("score"), false);
   assert.equal(resize.includes("elapsedMs"), false);
+});
+
+test("plank games share the shell", function () {
+  const games = [
+    ["marble-maze", "Marble Maze", "Tilt the ball through the maze"],
+    ["tilt-snake", "Tilt Snake", "Lean to turn the snake"],
+    ["stacker", "Stacker", "Overhang is trimmed"],
+    ["trace", "Trace", "Stay on the moving line"],
+    ["lean-simon", "Lean Simon", "Watch the leans"],
+    ["basket-catch", "Basket Catch", "Catch the amber fruit"],
+  ];
+  const index = read("games/index.html");
+  const shell = read("games/shared/shell.js");
+  assert.ok(shell.includes('from "./tilt.js"'));
+  assert.ok(shell.includes('from "./modes.js"'));
+  assert.ok(shell.includes('from "./best.js"'));
+  assert.ok(shell.includes('type="button"'));
+  assert.ok(shell.includes('data-seconds="60"'));
+  assert.ok(shell.includes('data-seconds="300"'));
+  assert.ok(shell.includes("Recenter"));
+  assert.ok(shell.includes("recordScore"));
+  assert.ok(shell.includes("clockParts"));
+  for (const [slug, name, blurb] of games) {
+    const file = "games/" + slug + "/index.html";
+    const html = read(file);
+    assert.ok(html.includes('from "/games/shared/shell.js"'), file);
+    assert.ok(html.includes('href="/games/shared/game.css"'), file);
+    assert.ok(html.includes('href="/games/' + slug + '/"'), file);
+    assert.ok(html.includes("<title>" + name), file);
+    assert.equal(html.includes("fonts.googleapis.com"), false, file);
+    assert.ok(index.includes('href="/games/' + slug + '/"'), slug);
+    assert.ok(index.includes('data-best-prefix="games.' + slug + '.best."'), slug);
+    assert.ok(index.includes(name), name);
+    assert.ok(html.includes(blurb), file + " blurb");
+  }
 });
 
 test("shared tilt steers from the plank baseline", async function () {

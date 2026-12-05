@@ -1,0 +1,251 @@
+import { createTilt, bindTiltSettings } from "./tilt.js";
+import { formatClock, clockParts, modeName } from "./modes.js";
+import { bestKey, readBest, recordScore } from "./best.js";
+
+const DURATIONS = [60, 120, 180, 300];
+
+function showBest(el, slug, mode, duration) {
+  const best = readBest(bestKey(slug, mode, duration));
+  el.textContent = best == null ? "None yet" : String(best);
+}
+
+/**
+ * Shared plank-game frame: tilt, Free Play / Timed clock, best score, Recenter.
+ * opts.game.begin / layout / step receive the live view.
+ */
+export function mountGame(opts) {
+  const canvas = document.getElementById("gameCanvas");
+  const ctx = canvas.getContext("2d");
+  const slug = opts.slug;
+  document.body.insertAdjacentHTML("beforeend",
+    '<div id="hud" hidden aria-hidden="true">' +
+    '<p class="hud-stat">Score <span id="score">0</span></p>' +
+    '<p class="hud-stat">Best <span id="best">None yet</span></p>' +
+    '<p id="clock" class="clock-up"><span id="clockLabel">Elapsed</span> <span id="clockArrow">▲</span> <span id="clockTime">00:00</span></p>' +
+    '<button type="button" id="recenterBtn" hidden>Recenter</button>' +
+    '<button type="button" id="endBtn" hidden>End</button></div>' +
+    '<div id="startScreen" class="screen"><h1 id="gameTitle"></h1><p id="gameBlurb"></p>' +
+    '<div class="choices" role="group" aria-label="Mode">' +
+    '<button type="button" id="modeFree" aria-pressed="true">Free Play</button>' +
+    '<button type="button" id="modeTimed" aria-pressed="false">Timed</button></div>' +
+    '<p id="modeHelp"></p>' +
+    '<div id="durationRow" class="choices" role="group" aria-label="Duration" hidden>' +
+    '<button type="button" data-seconds="60" aria-pressed="true">1 min</button>' +
+    '<button type="button" data-seconds="120" aria-pressed="false">2 min</button>' +
+    '<button type="button" data-seconds="180" aria-pressed="false">3 min</button>' +
+    '<button type="button" data-seconds="300" aria-pressed="false">5 min</button></div>' +
+    '<p id="clockPreview" class="clock-up">Elapsed ▲ 00:00</p>' +
+    '<p>Best <span id="startBest">None yet</span></p><div id="tiltSettings"></div>' +
+    '<button type="button" id="startBtn" class="primary">Start</button>' +
+    '<p id="permNote">Hold the plank, then tap Start. That pose is center. Motion sensors are requested then.</p>' +
+    '<a class="back-link" href="/games/">All games</a></div>' +
+    '<div id="summaryScreen" class="screen" hidden><h1 id="summaryTitle" tabindex="-1">Plank complete</h1>' +
+    '<p id="summaryMode">Free Play</p><p id="newBest" hidden>You beat your best for this mode.</p>' +
+    '<p id="finalClock" class="clock-up">Elapsed ▲ 00:00</p>' +
+    '<p class="scoreBig">Score <span id="finalScore">0</span></p>' +
+    '<p id="finalTime">Time 00:00</p><p>Best <span id="finalBest">None yet</span></p>' +
+    '<button type="button" id="againBtn" class="primary">Play again</button>' +
+    '<a class="back-link" href="/games/">All games</a></div>'
+  );
+
+  document.getElementById("gameTitle").textContent = opts.title;
+  document.getElementById("gameBlurb").textContent = opts.blurb;
+  const scoreEl = document.getElementById("score");
+  const bestEl = document.getElementById("best");
+  const clockEl = document.getElementById("clock");
+  const clockLabel = document.getElementById("clockLabel");
+  const clockArrow = document.getElementById("clockArrow");
+  const clockTime = document.getElementById("clockTime");
+  const hud = document.getElementById("hud");
+  const startScreen = document.getElementById("startScreen");
+  const summaryScreen = document.getElementById("summaryScreen");
+  const modeHelp = document.getElementById("modeHelp");
+  const durationRow = document.getElementById("durationRow");
+  const clockPreview = document.getElementById("clockPreview");
+  const startBest = document.getElementById("startBest");
+  const endBtn = document.getElementById("endBtn");
+  const recenterBtn = document.getElementById("recenterBtn");
+  const buttons = Array.prototype.slice.call(durationRow.querySelectorAll("button"));
+  let mode = "free";
+  let duration = 60;
+  let running = false;
+  let elapsedMs = 0;
+  let last = 0;
+  let w = 1;
+  let h = 1;
+  let dpr = 1;
+
+  const view = {
+    ctx: ctx,
+    w: 1,
+    h: 1,
+    safe: 88,
+    dt: 0,
+    stick: { x: 0, y: 0 },
+    score: 0,
+    add: function (n) { view.score += n; },
+    set: function (n) { view.score = n; }
+  };
+
+  const tilt = createTilt();
+  tilt.attachKeyboard();
+  tilt.attachPointer(canvas);
+  bindTiltSettings(document.getElementById("tiltSettings"), tilt);
+
+  function paintClock(parts, el, label, arrow, time) {
+    el.className = parts.className;
+    if (label) label.textContent = parts.label;
+    if (arrow) arrow.textContent = parts.arrow;
+    if (time) time.textContent = parts.time;
+    else el.textContent = parts.text;
+  }
+
+  function paintPreview() {
+    const parts = clockParts(mode, 0, duration);
+    paintClock(parts, clockPreview);
+    modeHelp.textContent = mode === "timed"
+      ? "The clock counts down and the plank ends at 0:00."
+      : "No time limit. The clock counts up until you tap End.";
+    showBest(startBest, slug, mode, duration);
+  }
+
+  function setMode(next) {
+    mode = next;
+    document.getElementById("modeFree").setAttribute("aria-pressed", next === "free" ? "true" : "false");
+    document.getElementById("modeTimed").setAttribute("aria-pressed", next === "timed" ? "true" : "false");
+    durationRow.hidden = next !== "timed";
+    paintPreview();
+  }
+
+  function setDuration(seconds) {
+    duration = seconds;
+    buttons.forEach(function (btn) {
+      btn.setAttribute("aria-pressed", Number(btn.getAttribute("data-seconds")) === seconds ? "true" : "false");
+    });
+    paintPreview();
+  }
+
+  function resize() {
+    const nw = Math.max(1, window.innerWidth);
+    const nh = Math.max(1, window.innerHeight);
+    const nd = Math.min(window.devicePixelRatio || 1, 3);
+    if (nw === w && nh === h && nd === dpr && canvas.width) {
+      view.w = w;
+      view.h = h;
+      return;
+    }
+    w = nw;
+    h = nh;
+    dpr = nd;
+    view.w = w;
+    view.h = h;
+    view.safe = 88;
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+    canvas.style.width = w + "px";
+    canvas.style.height = h + "px";
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (opts.game.layout) opts.game.layout(view);
+  }
+
+  function setPlay(on) {
+    running = on;
+    hud.hidden = !on;
+    endBtn.hidden = !on;
+    recenterBtn.hidden = !on;
+    hud.setAttribute("aria-hidden", on ? "false" : "true");
+  }
+
+  function finish() {
+    if (!running) return;
+    setPlay(false);
+    if (mode === "timed") elapsedMs = Math.min(elapsedMs, duration * 1000);
+    const result = recordScore(slug, mode, duration, view.score);
+    const title = document.getElementById("summaryTitle");
+    title.classList.toggle("celebrate", result.isNew);
+    title.textContent = result.isNew ? "New best!" : "Plank complete";
+    document.getElementById("newBest").hidden = !result.isNew;
+    document.getElementById("summaryMode").textContent = modeName(mode, duration);
+    document.getElementById("finalScore").textContent = String(view.score);
+    document.getElementById("finalTime").textContent = "Time " + formatClock(elapsedMs / 1000);
+    document.getElementById("finalBest").textContent = result.best == null ? "None yet" : String(result.best);
+    const parts = clockParts(mode, elapsedMs / 1000, duration);
+    paintClock(parts, document.getElementById("finalClock"));
+    summaryScreen.hidden = false;
+    startScreen.hidden = true;
+    title.focus();
+  }
+
+  function begin() {
+    view.score = 0;
+    elapsedMs = 0;
+    if (opts.game.begin) opts.game.begin(view);
+    startScreen.hidden = true;
+    summaryScreen.hidden = true;
+    setPlay(true);
+  }
+
+  function frame(now) {
+    if (!last) last = now;
+    const dt = Math.min(0.05, (now - last) / 1000);
+    last = now;
+    if (!document.hidden && running) {
+      elapsedMs += dt * 1000;
+      const parts = clockParts(mode, elapsedMs / 1000, duration);
+      paintClock(parts, clockEl, clockLabel, clockArrow, clockTime);
+      scoreEl.textContent = String(view.score);
+      showBest(bestEl, slug, mode, duration);
+      if (parts.done) {
+        finish();
+      } else {
+        view.dt = dt;
+        view.stick = tilt.read();
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.fillStyle = "#0a0a1a";
+        ctx.fillRect(0, 0, w, h);
+        opts.game.step(view);
+      }
+    }
+    requestAnimationFrame(frame);
+  }
+
+  document.getElementById("modeFree").addEventListener("click", function () { setMode("free"); });
+  document.getElementById("modeTimed").addEventListener("click", function () { setMode("timed"); });
+  buttons.forEach(function (btn) {
+    btn.addEventListener("click", function () { setDuration(Number(btn.getAttribute("data-seconds"))); });
+  });
+  document.getElementById("startBtn").addEventListener("click", function () {
+    tilt.requestPermission().then(function (ok) {
+      tilt.start();
+      tilt.recenter();
+      if (!ok) {
+        document.getElementById("permNote").textContent = "Motion sensors unavailable. Arrow keys, WASD, or touch steer instead.";
+      }
+      resize();
+      begin();
+    });
+  });
+  recenterBtn.addEventListener("click", function () { tilt.recenter(); });
+  endBtn.addEventListener("click", finish);
+  document.getElementById("againBtn").addEventListener("click", function () {
+    summaryScreen.hidden = true;
+    startScreen.hidden = false;
+    setPlay(false);
+    paintPreview();
+    document.getElementById("startBtn").focus();
+  });
+  window.addEventListener("keydown", function (e) {
+    if (running && e.key.indexOf("Arrow") === 0) e.preventDefault();
+    if (e.key === "Escape" && running) {
+      e.preventDefault();
+      finish();
+    }
+  });
+  window.addEventListener("resize", resize);
+  window.addEventListener("orientationchange", resize);
+  if (window.visualViewport) window.visualViewport.addEventListener("resize", resize);
+  resize();
+  setMode("free");
+  setDuration(60);
+  requestAnimationFrame(frame);
+}
