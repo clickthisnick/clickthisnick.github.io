@@ -81,7 +81,7 @@ Best scores:
 - Free Play: `games.<slug>.best.free`
 - Timed: `games.<slug>.best.timed.<seconds>` so each duration has its own best. A 60 second game uses `games.<slug>.best.timed.60`.
 - Show the best for the selected mode on the start screen and in the HUD.
-- When the session ends, show the score, the time, and the best. If the score beats the stored best, say so. Do not treat a score of 0 as a new best when nothing was stored.
+- When the session ends, show the score, the time, and the best on the summary, and show that best on the start screen and the HUD. The first finished score is the best even when it is 0 or negative. A later score replaces it only when it is higher.
 
 Exercise games do not end when the player makes a mistake. A hit subtracts points, flashes or shakes the screen, and opens a short invulnerability window. Play continues. Ending the session is the End button, or the Timed clock reaching `00:00`.
 

@@ -260,9 +260,33 @@ test("shared tilt steers from the plank baseline", async function () {
   assert.equal(modesMod.clockParts("timed", 60, 60).done, true);
   assert.equal(bestMod.bestKey("core-pilot", "free", 60), "games.core-pilot.best.free");
   assert.equal(bestMod.bestKey("core-pilot", "timed", 60), "games.core-pilot.best.timed.60");
-  const none = bestMod.recordScore("core-pilot", "free", 60, 0, storage);
-  assert.equal(none.isNew, false);
+  const firstZero = bestMod.recordScore("core-pilot", "free", 60, 0, storage);
+  assert.equal(firstZero.isNew, true);
+  assert.equal(firstZero.best, 0);
+  assert.equal(bestMod.readBest("games.core-pilot.best.free", storage), 0);
   const saved = bestMod.recordScore("core-pilot", "free", 60, 20, storage);
   assert.equal(saved.isNew, true);
   assert.equal(bestMod.readBest("games.core-pilot.best.free", storage), 20);
+  const tied = bestMod.recordScore("core-pilot", "free", 60, 20, storage);
+  assert.equal(tied.isNew, false);
+  assert.equal(tied.best, 20);
+  const penalty = bestMod.recordScore("core-pilot", "timed", 120, -100, storage);
+  assert.equal(penalty.isNew, true);
+  assert.equal(penalty.key, "games.core-pilot.best.timed.120");
+  assert.equal(bestMod.readBest(penalty.key, storage), -100);
+  const worse = bestMod.recordScore("core-pilot", "timed", 120, -250, storage);
+  assert.equal(worse.isNew, false);
+  assert.equal(worse.best, -100);
+  const recovered = bestMod.recordScore("core-pilot", "timed", 120, -40, storage);
+  assert.equal(recovered.isNew, true);
+  assert.equal(bestMod.readBest(penalty.key, storage), -40);
+  const broken = {
+    getItem() { throw new Error("private"); },
+    setItem() { throw new Error("private"); },
+  };
+  const priv = bestMod.recordScore("core-pilot", "timed", 300, -30, broken);
+  assert.equal(priv.isNew, true);
+  assert.equal(priv.best, -30);
+  assert.equal(bestMod.readBest(priv.key, broken), -30);
+  assert.equal(bestMod.recordScore("core-pilot", "timed", 300, -90, broken).best, -30);
 });
