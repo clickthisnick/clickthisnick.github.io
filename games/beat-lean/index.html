@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Beat Lean</title>
+<meta name="description" content="Lean on the beat. A plank game.">
+<link rel="canonical" href="/games/beat-lean/">
+<link rel="stylesheet" href="/games/shared/game.css">
+</head>
+<body>
+<canvas id="gameCanvas">Beat Lean draws arrows traveling to a hit line.</canvas>
+<script type="module">
+import { mountGame } from "/games/shared/shell.js";
+import { bestKey, readBest } from "/games/shared/best.js";
+import { BEAT_SPEEDS, bpmAt, judgeLean, pointsFor } from "/games/shared/beat.js";
+
+const NAMES = ["up", "right", "down", "left"];
+const SPEED_KEY = "games.beat-lean.speed";
+
+function loadSpeed() {
+  try {
+    const saved = localStorage.getItem(SPEED_KEY);
+    if (BEAT_SPEEDS[saved]) return saved;
+  } catch (err) { /* private mode */ }
+  return "slow";
+}
+function saveSpeed(name) {
+  try { localStorage.setItem(SPEED_KEY, name); } catch (err) { /* private mode */ }
+}
+function pointed(stick) {
+  if (Math.hypot(stick.x, stick.y) < 0.58) return -1;
+  if (Math.abs(stick.x) > Math.abs(stick.y)) return stick.x > 0 ? 1 : 3;
+  return stick.y > 0 ? 2 : 0;
+}
+function drawArrow(ctx, x, y, dir, size) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate([0, Math.PI / 2, Math.PI, -Math.PI / 2][dir]);
+  ctx.fillStyle = "#7dffe8";
+  ctx.strokeStyle = "#04241f";
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(0, -size);
+  ctx.lineTo(size * 0.7, size * 0.55);
+  ctx.lineTo(0, size * 0.15);
+  ctx.lineTo(-size * 0.7, size * 0.55);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+}
+
+let speedName = loadSpeed();
+let audio;
+
+function tick(freq) {
+  try {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return;
+    if (!audio) audio = new Ctx();
+    if (audio.state === "suspended") audio.resume();
+    const osc = audio.createOscillator();
+    const gain = audio.createGain();
+    osc.type = "square";
+    osc.frequency.value = freq;
+    const now = audio.currentTime;
+    gain.gain.setValueAtTime(0.05, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
+    osc.connect(gain);
+    gain.connect(audio.destination);
+    osc.start(now);
+    osc.stop(now + 0.06);
+  } catch (err) { /* this browser has no audio */ }
+}
+
+const game = {
+  notes: [],
+  elapsed: 0,
+  nextBeat: 0.6,
+  beatIndex: 0,
+  banner: "",
+  bannerT: 0,
+  needCenter: false,
+  begin: function () {
+    this.notes = [];
+    this.elapsed = 0;
+    this.nextBeat = 0.6;
+    this.beatIndex = 0;
+    this.banner = "";
+    this.needCenter = false;
+    tick(660);
+  },
+  step: function (view) {
+    this.elapsed += view.dt;
+    this.bannerT = Math.max(0, this.bannerT - view.dt);
+    const bpm = bpmAt(this.elapsed, BEAT_SPEEDS[speedName]);
+    const beat = 60 / bpm;
+    const dirNow = pointed(view.stick);
+    if (this.needCenter && dirNow === -1) this.needCenter = false;
+    if (this.elapsed >= this.nextBeat) {
+      this.nextBeat += beat;
+      this.beatIndex += 1;
+      this.notes.push({
+        dir: this.beatIndex % 4,
+        hitAt: this.elapsed + beat * 2,
+        judged: ""
+      });
+      tick(520);
+    }
+    const keep = [];
+    for (let i = 0; i < this.notes.length; i++) {
+      const note = this.notes[i];
+      const delta = this.elapsed - note.hitAt;
+      if (!note.judged && !this.needCenter && dirNow === note.dir && Math.abs(delta) <= 0.18) {
+        note.judged = judgeLean(delta);
+        view.add(pointsFor(note.judged));
+        this.banner = note.judged;
+        this.bannerT = 0.45;
+        this.needCenter = true;
+        tick(note.judged === "perfect" ? 880 : 700);
+      } else if (!note.judged && delta > 0.18) {
+        note.judged = "miss";
+        this.banner = "miss";
+        this.bannerT = 0.45;
+      }
+      if (delta < 0.45) keep.push(note);
+    }
+    this.notes = keep;
+    const ctx = view.ctx;
+    const line = view.h * 0.72;
+    ctx.strokeStyle = "#ffffff";
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(24, line);
+    ctx.lineTo(view.w - 24, line);
+    ctx.stroke();
+    for (let n = 0; n < this.notes.length; n++) {
+      const note = this.notes[n];
+      const travel = 60 / bpmAt(this.elapsed, BEAT_SPEEDS[speedName]) * 2;
+      const u = 1 - (note.hitAt - this.elapsed) / travel;
+      const y = view.safe + (line - view.safe) * Math.max(0, Math.min(1.15, u));
+      drawArrow(ctx, view.w / 2, y, note.dir, 28);
+    }
+    ctx.fillStyle = this.banner === "miss" ? "#ff4466" : "#7dffe8";
+    ctx.font = "700 28px sans-serif";
+    ctx.textAlign = "left";
+    if (this.bannerT > 0) ctx.fillText(this.banner, 16, view.safe + 28);
+    ctx.font = "700 18px sans-serif";
+    ctx.fillStyle = "#fff";
+    ctx.fillText(Math.round(bpm) + " bpm", 16, view.h - 24);
+  }
+};
+
+function paintSpeed(row) {
+  const buttons = row.querySelectorAll("button");
+  for (let i = 0; i < buttons.length; i++) {
+    buttons[i].setAttribute("aria-pressed", buttons[i].getAttribute("data-speed") === speedName ? "true" : "false");
+  }
+}
+
+mountGame({
+  slug: "beat-lean",
+  title: "Beat Lean",
+  blurb: "Arrows arrive on the beat. Lean that way as they cross the line. Come back to center between leans.",
+  bestExtra: function () { return speedName; },
+  decorate: function (screen) {
+    const row = document.createElement("div");
+    row.className = "choices";
+    row.setAttribute("role", "group");
+    row.setAttribute("aria-label", "Beat speed");
+    const names = ["slow", "medium", "fast"];
+    const labels = ["Slow", "Medium", "Fast"];
+    for (let i = 0; i < names.length; i++) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.textContent = labels[i];
+      btn.setAttribute("data-speed", names[i]);
+      btn.addEventListener("click", function () {
+        speedName = names[i];
+        saveSpeed(speedName);
+        paintSpeed(row);
+        const timed = document.getElementById("modeTimed").getAttribute("aria-pressed") === "true";
+        const picked = document.querySelector("#durationRow button[aria-pressed='true']");
+        const seconds = picked ? Number(picked.getAttribute("data-seconds")) : 60;
+        const best = readBest(bestKey("beat-lean", timed ? "timed" : "free", seconds, speedName));
+        document.getElementById("startBest").textContent = best == null ? "None yet" : String(best);
+      });
+      row.appendChild(btn);
+    }
+    paintSpeed(row);
+    screen.insertBefore(row, document.getElementById("startBtn"));
+  },
+  game: game
+});
+</script>
+</body>
+</html>
