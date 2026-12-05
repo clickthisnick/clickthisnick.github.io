@@ -5,8 +5,8 @@ Exercise games live in this folder. GitHub Pages serves the files as they are. T
 ## Folder layout
 
 - One game, one folder: `games/<slug>/index.html`.
-- That file is self-contained. Markup, style, and script all go in it.
-- Do not add a bundler, a second stylesheet, an image CDN, or a font request.
+- Markup, style, and the game rules go in that file. Import tilt, the clock, and best scores from `games/shared/`. Do not copy them.
+- Do not add a bundler, a second stylesheet, an image CDN, or a font request. `games/shared/package.json` only marks that folder as ES modules for the test runner.
 - The public URL is `/games/<slug>/`. Do not also publish the game as a root HTML file.
 - On a page the site links to, make the canonical tag root-relative (`href="/games/<slug>/"`). The link checker requests absolute `https://www.clickthisnick.com/...` URLs from the live site, and a new path 404s there until it is published. A root-relative canonical is checked against the local files instead. Do not put that absolute URL in `og:url` either.
 
@@ -22,6 +22,41 @@ Add one card to the list in `games/index.html`. The whole card is the link. Incl
 Give the card `data-best-prefix="games.<slug>.best."`. The script already on the index reads every `localStorage` key that starts with that prefix and shows the highest number. It shows `None yet` when nothing is stored. Do not add another script for a single game.
 
 `/games/` is already linked from the Projects page. Leave that link in place.
+
+## Shared modules
+
+Import these from the game page. Paths start with `/games/shared/` so they resolve on GitHub Pages.
+
+- `tilt.js` turns a flat phone into screen-relative steering. Control is the lean away from a baseline captured at Start (and again on Recenter or when the screen rotates), not an absolute angle. It maps beta/gamma through `screen.orientation.angle`, applies a small dead zone, keeps vertical sensitivity higher than horizontal, and can invert up/down. Settings are stored at `games.settings.tilt`. Keyboard and touch override the sensor.
+- `modes.js` builds the Free Play count-up and Timed count-down clock (`Elapsed ▲` / `Remaining ▼`).
+- `best.js` reads and writes `games.<slug>.best.free` and `games.<slug>.best.timed.<seconds>`.
+
+```javascript
+import { createTilt, bindTiltSettings } from "/games/shared/tilt.js";
+import { clockParts } from "/games/shared/modes.js";
+import { recordScore } from "/games/shared/best.js";
+
+const tilt = createTilt();
+tilt.attachKeyboard();
+tilt.attachPointer(document.querySelector("canvas"));
+bindTiltSettings(document.getElementById("tiltSettings"), tilt);
+
+document.getElementById("startBtn").addEventListener("click", () => {
+  tilt.requestPermission().then(() => {
+    tilt.start();
+    tilt.recenter();
+  });
+});
+document.getElementById("recenterBtn").addEventListener("click", () => tilt.recenter());
+
+function frame(mode, elapsed, duration) {
+  const stick = tilt.read(); // stick.x and stick.y are -1..1
+  const clock = clockParts(mode, elapsed, duration);
+  clock.text; // "Elapsed ▲ 03:12" or "Remaining ▼ 00:45"
+}
+```
+
+`createTilt()` also returns `calibrate` (same as `recenter`), `settings`, `updateSettings`, and `usingMotion`. `bindTiltSettings` adds the up/down sensitivity buttons and the invert toggle. Put a `type="button"` Recenter control in the HUD.
 
 ## Required behavior
 
@@ -56,7 +91,7 @@ No remote script, image, or stylesheet.
 
 ## Checklist
 
-- [ ] `games/<slug>/index.html` is one self-contained file.
+- [ ] `games/<slug>/index.html` imports `/games/shared/tilt.js`, `modes.js`, and `best.js`.
 - [ ] The game is a card on `games/index.html` with name, description, exercise, and `data-best-prefix`.
 - [ ] Portrait and landscape both work, and a live resize does not wipe the session.
 - [ ] Free Play counts up (`Elapsed ▲`) and Timed counts down (`Remaining ▼`) in a different color.
@@ -153,89 +188,83 @@ Replace `SLUG` and the copy, then fill in the playfield.
   <p>Best <span id="finalBest">None yet</span></p>
   <button type="button" id="againBtn">Play again</button>
 </div>
-<script>
-(function () {
-  "use strict";
-  var SLUG = "SLUG";
-  var mode = "free";
-  var duration = 60;
-  var running = false;
-  var score = 0;
-  var elapsedMs = 0;
-  var canvas = document.getElementById("gameCanvas");
-  var ctx = canvas.getContext("2d");
+<script type="module">
+import { createTilt, bindTiltSettings } from "/games/shared/tilt.js";
+import { clockParts } from "/games/shared/modes.js";
+import { recordScore } from "/games/shared/best.js";
 
-  function bestKey() {
-    if (mode === "timed") return "games." + SLUG + ".best.timed." + duration;
-    return "games." + SLUG + ".best.free";
-  }
+const SLUG = "SLUG";
+let mode = "free";
+let duration = 60;
+let running = false;
+let score = 0;
+let elapsedMs = 0;
+const canvas = document.getElementById("gameCanvas");
+const ctx = canvas.getContext("2d");
+const tilt = createTilt();
+tilt.attachKeyboard();
+tilt.attachPointer(canvas);
+bindTiltSettings(document.getElementById("tiltSettings"), tilt);
 
-  function formatClock(totalSeconds) {
-    var s = Math.max(0, Math.floor(totalSeconds));
-    return String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0");
-  }
+function onResize() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 3);
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  canvas.width = Math.round(w * dpr);
+  canvas.height = Math.round(h * dpr);
+  canvas.style.width = w + "px";
+  canvas.style.height = h + "px";
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  /* Reposition the playfield. Do not reset score, elapsedMs, or mode. */
+}
 
-  function onResize() {
-    var dpr = Math.min(window.devicePixelRatio || 1, 3);
-    var w = window.innerWidth;
-    var h = window.innerHeight;
-    canvas.width = Math.round(w * dpr);
-    canvas.height = Math.round(h * dpr);
-    canvas.style.width = w + "px";
-    canvas.style.height = h + "px";
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    /* Reposition the playfield. Do not reset score, elapsedMs, or mode. */
-  }
+function penalize() {
+  score = Math.max(0, score - 100);
+  /* Flash or shake, then a short invulnerability window. Do not end the session. */
+}
 
-  function penalize() {
-    score = Math.max(0, score - 100);
-    /* Flash or shake, then a short invulnerability window. Do not end the session. */
-  }
+function finishSession() {
+  if (!running) return;
+  running = false;
+  recordScore(SLUG, mode, duration, score);
+  document.getElementById("summaryScreen").hidden = false;
+}
 
-  function finishSession() {
-    if (!running) return;
-    running = false;
-    var key = bestKey();
-    var prev = parseInt(localStorage.getItem(key) || "", 10);
-    var had = !isNaN(prev);
-    if (score > (had ? prev : 0)) localStorage.setItem(key, String(score));
-    document.getElementById("summaryScreen").hidden = false;
-  }
-
-  document.getElementById("endBtn").addEventListener("click", finishSession);
-  document.getElementById("startBtn").addEventListener("click", function () {
+document.getElementById("endBtn").addEventListener("click", finishSession);
+document.getElementById("recenterBtn").addEventListener("click", () => tilt.recenter());
+document.getElementById("startBtn").addEventListener("click", () => {
+  tilt.requestPermission().then(() => {
+    tilt.start();
+    tilt.recenter();
     running = true;
     elapsedMs = 0;
     score = 0;
     document.getElementById("endBtn").hidden = false;
     document.getElementById("startScreen").hidden = true;
   });
-  window.addEventListener("resize", onResize);
-  window.addEventListener("orientationchange", onResize);
-  if (screen.orientation) screen.orientation.addEventListener("change", onResize);
-  onResize();
+});
+window.addEventListener("resize", onResize);
+window.addEventListener("orientationchange", onResize);
+if (screen.orientation) screen.orientation.addEventListener("change", onResize);
+onResize();
 
-  var last = 0;
-  function loop(now) {
-    var dt = Math.min(0.05, (now - last) / 1000);
-    last = now;
-    if (running && !document.hidden) {
-      elapsedMs += dt * 1000;
-      var left = duration - elapsedMs / 1000;
-      if (mode === "timed" && left <= 0) {
-        elapsedMs = duration * 1000;
-        finishSession();
-      }
-      var label = mode === "timed" ? "Remaining ▼ " : "Elapsed ▲ ";
-      var shown = mode === "timed" ? Math.max(0, left) : elapsedMs / 1000;
-      var clock = document.getElementById("clock");
-      clock.className = mode === "timed" ? "clock-down" : "clock-up";
-      clock.textContent = label + formatClock(shown);
-    }
-    requestAnimationFrame(loop);
+let last = 0;
+function loop(now) {
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  if (running && !document.hidden) {
+    const stick = tilt.read();
+    elapsedMs += dt * 1000;
+    const clock = clockParts(mode, elapsedMs / 1000, duration);
+    if (clock.done) finishSession();
+    const el = document.getElementById("clock");
+    el.className = clock.className;
+    el.textContent = clock.text;
+    /* Move the player with stick.x and stick.y. Both are -1..1. */
   }
   requestAnimationFrame(loop);
-})();
+}
+requestAnimationFrame(loop);
 </script>
 </body>
 </html>
