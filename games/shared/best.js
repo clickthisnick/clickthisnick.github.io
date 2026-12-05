@@ -18,9 +18,10 @@ function remembered(key) {
   return memory.has(key) ? memory.get(key) : null;
 }
 
-export function bestKey(slug, mode, durationSeconds) {
-  if (mode === "timed") return "games." + slug + ".best.timed." + durationSeconds;
-  return "games." + slug + ".best.free";
+export function bestKey(slug, mode, durationSeconds, extra) {
+  const tail = extra ? "." + extra : "";
+  if (mode === "timed") return "games." + slug + ".best.timed." + durationSeconds + tail;
+  return "games." + slug + ".best.free" + tail;
 }
 
 export function readBest(key, storage) {
@@ -54,8 +55,8 @@ export function writeBest(key, value, storage) {
  * If localStorage throws, the value is kept in memory for this page load.
  * @returns {{ key: string, prev: number|null, best: number|null, isNew: boolean }}
  */
-export function recordScore(slug, mode, durationSeconds, score, storage) {
-  const key = bestKey(slug, mode, durationSeconds);
+export function recordScore(slug, mode, durationSeconds, score, storage, extra) {
+  const key = bestKey(slug, mode, durationSeconds, extra);
   const prev = readBest(key, storage);
   const isNew = prev == null || score > prev;
   if (isNew) writeBest(key, score, storage);
