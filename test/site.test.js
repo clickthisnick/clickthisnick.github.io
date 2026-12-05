@@ -229,6 +229,27 @@ test("plank games share the shell", function () {
   }
 });
 
+test("marble mazes stay solvable", async function () {
+  const maze = await import(pathToFileURL(path.join(root, "games/shared/maze.js")).href);
+  const html = read("games/marble-maze/index.html");
+  assert.ok(html.includes('from "/games/shared/maze.js"'));
+  assert.ok(html.includes("BALL_RADIUS"));
+  assert.ok(maze.BALL_RADIUS > 0 && maze.BALL_RADIUS < 0.5);
+  for (let level = 0; level < 6; level++) {
+    for (let seed = 1; seed <= 24; seed++) {
+      const grid = maze.generateMaze(seed * 17 + level, level);
+      assert.ok(maze.pathIsPlayable(grid, maze.BALL_RADIUS), "level " + level + " seed " + seed);
+      const path = maze.solutionPath(grid);
+      const onPath = new Set(path.map(function (p) { return p[0] + "," + p[1]; }));
+      for (let r = 0; r < grid.length; r++) {
+        for (let c = 0; c < grid[r].length; c++) {
+          if (grid[r][c] === "h") assert.equal(onPath.has(c + "," + r), false, "hole on path");
+        }
+      }
+    }
+  }
+});
+
 test("shared tilt steers from the plank baseline", async function () {
   const tiltMod = await import(pathToFileURL(path.join(root, "games/shared/tilt.js")).href);
   const bestMod = await import(pathToFileURL(path.join(root, "games/shared/best.js")).href);

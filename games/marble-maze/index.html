@@ -12,12 +12,7 @@
 <canvas id="gameCanvas">Marble Maze draws the ball and the maze here.</canvas>
 <script type="module">
 import { mountGame } from "/games/shared/shell.js";
-
-const LEVELS = [
-  "########|#S.....#|#.##.#.#|#h...#.#|###.##.#|#....#G#|#.##...#|########",
-  "########|#S#....#|#.#.##.#|#.#h...#|#.###h.#|#....#.#|#.##.G.#|########",
-  "########|#S.....#|###.##.#|#h..#..#|#.##.#h#|#.....##|#..G...#|########"
-];
+import { generateMaze, BALL_RADIUS } from "/games/shared/maze.js";
 
 const game = {
   grid: [],
@@ -26,7 +21,7 @@ const game = {
   levelTime: 0,
   mute: 0,
   load: function (n) {
-    this.grid = LEVELS[n % LEVELS.length].split("|").map(function (row) { return row.split(""); });
+    this.grid = generateMaze(10007 + n * 97, n);
     for (let y = 0; y < this.grid.length; y++) {
       for (let x = 0; x < this.grid[y].length; x++) {
         if (this.grid[y][x] === "S") this.ball = { x: x + 0.5, y: y + 0.5, vx: 0, vy: 0 };
@@ -76,7 +71,7 @@ const game = {
     const b = this.ball;
     const nx = b.x + (axis === "x" ? b.vx * dt : 0);
     const ny = b.y + (axis === "y" ? b.vy * dt : 0);
-    const rad = 0.28;
+    const rad = BALL_RADIUS;
     const spots = [[nx, ny], [nx + rad, ny], [nx - rad, ny], [nx, ny + rad], [nx, ny - rad]];
     for (let i = 0; i < spots.length; i++) {
       if (this.blocked(Math.floor(spots[i][0]), Math.floor(spots[i][1]))) {
