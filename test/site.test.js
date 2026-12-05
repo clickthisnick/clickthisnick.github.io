@@ -42,6 +42,11 @@ test("pages do not call Google Fonts", function () {
     "games/trace/index.html",
     "games/lean-simon/index.html",
     "games/basket-catch/index.html",
+    "games/spirit-level/index.html",
+    "games/sky-glide/index.html",
+    "games/beat-lean/index.html",
+    "games/lock-on/index.html",
+    "games/spotlight-hunt/index.html",
   ];
   for (const file of files) {
     const text = read(file);
@@ -117,6 +122,11 @@ test("project apps and local files resolve", function () {
     "games/trace/index.html",
     "games/lean-simon/index.html",
     "games/basket-catch/index.html",
+    "games/spirit-level/index.html",
+    "games/sky-glide/index.html",
+    "games/beat-lean/index.html",
+    "games/lock-on/index.html",
+    "games/spotlight-hunt/index.html",
   ];
   const hostedApps = new Set(["/itinerary/", "/dynamic-release-checklist/"]);
   for (const file of htmlFiles) {
@@ -202,6 +212,11 @@ test("plank games share the shell", function () {
     ["trace", "Trace", "Stay on the moving line"],
     ["lean-simon", "Lean Simon", "Watch the leans"],
     ["basket-catch", "Basket Catch", "Catch the amber fruit"],
+    ["spirit-level", "Spirit Level", "the bubble sits in the ring"],
+    ["sky-glide", "Sky Glide", "The glider moves forward"],
+    ["beat-lean", "Beat Lean", "Arrows arrive on the beat"],
+    ["lock-on", "Lock-On", "Lean the crosshair"],
+    ["spotlight-hunt", "Spotlight Hunt", "Study the shapes"],
   ];
   const index = read("games/index.html");
   const shell = read("games/shared/shell.js");
@@ -241,6 +256,69 @@ test("trace defaults to a slower path", function () {
   assert.ok(html.includes('btn.type = "button"'));
   assert.ok(read("games/shared/shell.js").includes("bestExtra"));
   assert.ok(read("games/shared/best.js").includes("function bestKey(slug, mode, durationSeconds, extra)"));
+});
+
+test("five more games keep a gentle start", async function () {
+  const spirit = await import(pathToFileURL(path.join(root, "games/shared/spirit.js")).href);
+  const glide = await import(pathToFileURL(path.join(root, "games/shared/glide.js")).href);
+  const beat = await import(pathToFileURL(path.join(root, "games/shared/beat.js")).href);
+  const lock = await import(pathToFileURL(path.join(root, "games/shared/lock.js")).href);
+  const hunt = await import(pathToFileURL(path.join(root, "games/shared/hunt.js")).href);
+
+  assert.equal(spirit.insideZone(0, 0, 3, 4, 5), true);
+  assert.equal(spirit.insideZone(0, 0, 10, 0, 5), false);
+  assert.ok(spirit.stepGauge(0, true, 1) > 0.4 && spirit.stepGauge(0, true, 1) < 1);
+  assert.ok(spirit.stepGauge(0.5, false, 1) < 0.5);
+  assert.equal(spirit.stepGauge(0, false, 5), 0);
+  assert.equal(spirit.stepGauge(1, true, 5), 1);
+  assert.ok(spirit.zoneRadius(0) > spirit.zoneRadius(6));
+  assert.equal(spirit.zoneRadius(40), 26);
+  assert.ok(spirit.zoneSpeed(4) > spirit.zoneSpeed(0));
+
+  assert.ok(glide.glideSpeed(0) < 40);
+  assert.ok(glide.glideSpeed(10) > glide.glideSpeed(0));
+  assert.equal(glide.glideSpeed(1000), 96);
+  assert.equal(glide.circlesHit(0, 0, 10, 15, 0, 10), true);
+  assert.equal(glide.circlesHit(0, 0, 10, 30, 0, 10), false);
+
+  assert.equal(beat.bpmAt(0, beat.BEAT_SPEEDS.slow), 60);
+  assert.ok(beat.bpmAt(45, beat.BEAT_SPEEDS.slow) > 60);
+  assert.ok(beat.bpmAt(90, beat.BEAT_SPEEDS.slow) <= 84);
+  assert.ok(beat.BEAT_SPEEDS.fast.start < beat.BEAT_SPEEDS.fast.cap);
+  assert.equal(beat.judgeLean(0.05), "perfect");
+  assert.equal(beat.judgeLean(-0.12), "good");
+  assert.equal(beat.judgeLean(0.2), "miss");
+  assert.equal(beat.pointsFor("perfect"), 10);
+  assert.equal(beat.pointsFor("good"), 5);
+  assert.equal(beat.pointsFor("miss"), 0);
+  const beatHtml = read("games/beat-lean/index.html");
+  assert.ok(beatHtml.includes("games.beat-lean.speed"));
+  assert.ok(beatHtml.includes('return "slow"'));
+  assert.ok(beatHtml.includes("AudioContext"));
+  assert.ok(beatHtml.includes("bestExtra"));
+  assert.equal(beatHtml.includes(".mp3"), false);
+  assert.equal(beatHtml.includes(".wav"), false);
+  assert.equal(beatHtml.includes(".ogg"), false);
+
+  assert.equal(lock.holdSeconds(0), 2);
+  assert.equal(lock.holdSeconds(1), 3);
+  assert.equal(lock.holdSeconds(2), 4);
+  assert.equal(lock.holdSeconds(5), 4);
+  assert.equal(lock.lockedOn(0, 0, 10, 0, 12), true);
+  assert.equal(lock.lockedOn(0, 0, 40, 0, 12), false);
+
+  const scene = hunt.makeScene(7);
+  assert.equal(scene.objects.includes(scene.target), true);
+  assert.ok(scene.target.name.indexOf(scene.target.shape) > 0);
+  assert.equal(hunt.onTarget(10, 10, 20, 10, 12), true);
+  assert.equal(hunt.onTarget(0, 0, 40, 0, 10), false);
+  const again = hunt.makeScene(7);
+  assert.equal(again.target.name, scene.target.name);
+  assert.ok(read("games/spirit-level/index.html").includes('from "/games/shared/spirit.js"'));
+  assert.ok(read("games/sky-glide/index.html").includes('from "/games/shared/glide.js"'));
+  assert.ok(read("games/beat-lean/index.html").includes('from "/games/shared/beat.js"'));
+  assert.ok(read("games/lock-on/index.html").includes('from "/games/shared/lock.js"'));
+  assert.ok(read("games/spotlight-hunt/index.html").includes('from "/games/shared/hunt.js"'));
 });
 
 test("marble mazes stay solvable", async function () {

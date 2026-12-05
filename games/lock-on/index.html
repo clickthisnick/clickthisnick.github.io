@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Lock-On</title>
+<meta name="description" content="Tilt a crosshair onto targets. A plank game.">
+<link rel="canonical" href="/games/lock-on/">
+<link rel="stylesheet" href="/games/shared/game.css">
+</head>
+<body>
+<canvas id="gameCanvas">Lock-On draws a crosshair and targets here.</canvas>
+<script type="module">
+import { mountGame } from "/games/shared/shell.js";
+import { holdSeconds, lockedOn } from "/games/shared/lock.js";
+
+const game = {
+  targets: [],
+  wait: 0.4,
+  born: 0,
+  begin: function () {
+    this.targets = [
+      { x: 0.3, y: 0.38, armored: false, need: 2, hold: 0, life: 8 },
+      { x: 0.7, y: 0.58, armored: true, need: holdSeconds(1), hold: 0, life: 9 }
+    ];
+    this.wait = 2.2;
+    this.born = 2;
+  },
+  step: function (view) {
+    this.wait -= view.dt;
+    if (this.wait <= 0 && this.targets.length < 2) {
+      this.wait = 2.4;
+      const armored = this.born % 3 === 2;
+      this.targets.push({
+        x: 0.2 + Math.random() * 0.6,
+        y: 0.22 + Math.random() * 0.5,
+        armored: armored,
+        need: holdSeconds(this.born),
+        hold: 0,
+        life: armored ? 9 : 6.5
+      });
+      this.born += 1;
+    }
+    const cx = view.w * (0.5 + view.stick.x * 0.38);
+    const cy = view.safe + (view.h - view.safe) * (0.5 + view.stick.y * 0.36);
+    const keep = [];
+    for (let i = 0; i < this.targets.length; i++) {
+      const target = this.targets[i];
+      target.life -= view.dt;
+      const tx = target.x * view.w;
+      const ty = view.safe + target.y * (view.h - view.safe);
+      const on = lockedOn(cx, cy, tx, ty, 36);
+      if (target.armored) {
+        target.hold = on ? target.hold + view.dt : Math.max(0, target.hold - view.dt * 0.45);
+        if (target.hold >= target.need) view.add(20);
+        else if (target.life > 0) keep.push(target);
+      } else if (on) {
+        view.add(8);
+      } else if (target.life > 0) {
+        keep.push(target);
+      }
+    }
+    this.targets = keep;
+    const ctx = view.ctx;
+    for (let j = 0; j < this.targets.length; j++) {
+      const target = this.targets[j];
+      const tx = target.x * view.w;
+      const ty = view.safe + target.y * (view.h - view.safe);
+      ctx.fillStyle = target.armored ? "#d7dde8" : "#ff7a18";
+      ctx.beginPath();
+      ctx.arc(tx, ty, 28, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = target.life < 1.5 ? "#ff4466" : "#ffffff";
+      ctx.lineWidth = 4;
+      ctx.stroke();
+      if (target.armored) {
+        ctx.strokeStyle = "rgba(255, 176, 32, 0.55)";
+        ctx.lineWidth = 6;
+        ctx.beginPath();
+        ctx.arc(tx, ty, 36, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.strokeStyle = "#ffb020";
+        ctx.beginPath();
+        ctx.arc(tx, ty, 36, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, target.hold / target.need));
+        ctx.stroke();
+      }
+    }
+    ctx.strokeStyle = "#ffffff";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(cx - 22, cy);
+    ctx.lineTo(cx + 22, cy);
+    ctx.moveTo(cx, cy - 22);
+    ctx.lineTo(cx, cy + 22);
+    ctx.stroke();
+    ctx.strokeStyle = "#7dffe8";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 10, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+};
+
+mountGame({
+  slug: "lock-on",
+  title: "Lock-On",
+  blurb: "Lean the crosshair onto a target. Orange targets pop on contact. Pale armored targets need a steady hold.",
+  game: game
+});
+</script>
+</body>
+</html>

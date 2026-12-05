@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Spirit Level</title>
+<meta name="description" content="Hold the bubble in the drifting zone. A plank game.">
+<link rel="canonical" href="/games/spirit-level/">
+<link rel="stylesheet" href="/games/shared/game.css">
+</head>
+<body>
+<canvas id="gameCanvas">Spirit Level draws a bubble and a target zone here.</canvas>
+<script type="module">
+import { mountGame } from "/games/shared/shell.js";
+import { insideZone, stepGauge, zoneRadius, zoneSpeed } from "/games/shared/spirit.js";
+
+const game = {
+  t: 0,
+  gauge: 0,
+  clears: 0,
+  zx: 0.5,
+  zy: 0.5,
+  begin: function () { this.t = 0; this.gauge = 0; this.clears = 0; },
+  step: function (view) {
+    this.t += view.dt;
+    const speed = zoneSpeed(this.clears);
+    this.zx = 0.5 + Math.sin(this.t * speed / 90) * 0.28;
+    this.zy = 0.5 + Math.cos(this.t * speed / 70) * 0.22;
+    const cx = view.w / 2;
+    const cy = (view.h + view.safe) / 2;
+    const vial = Math.min(view.w, view.h - view.safe) * 0.34;
+    const bx = cx + view.stick.x * vial * 0.82;
+    const by = cy + view.stick.y * vial * 0.82;
+    const zx = cx + (this.zx - 0.5) * vial * 1.7;
+    const zy = cy + (this.zy - 0.5) * vial * 1.35;
+    const radius = zoneRadius(this.clears);
+    const inside = insideZone(bx, by, zx, zy, radius);
+    this.gauge = stepGauge(this.gauge, inside, view.dt);
+    if (this.gauge >= 1) {
+      view.add(10);
+      this.gauge = 0;
+      this.clears += 1;
+    }
+    const ctx = view.ctx;
+    ctx.strokeStyle = "#7dffe8";
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.arc(cx, cy, vial, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = inside ? "#7dffe8" : "#ffb020";
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(zx, zy, radius, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = "rgba(125, 255, 232, 0.18)";
+    ctx.beginPath();
+    ctx.arc(zx, zy, radius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#f4fbff";
+    ctx.beginPath();
+    ctx.arc(bx, by, 18, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = "#7ec8ff";
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    const barW = Math.min(280, view.w - 32);
+    const barX = (view.w - barW) / 2;
+    const barY = view.h - 52;
+    ctx.fillStyle = "#1c2740";
+    ctx.fillRect(barX, barY, barW, 16);
+    ctx.fillStyle = inside ? "#7dffe8" : "#ffb020";
+    ctx.fillRect(barX, barY, barW * this.gauge, 16);
+    ctx.fillStyle = "#fff";
+    ctx.font = "700 20px sans-serif";
+    ctx.textAlign = "left";
+    ctx.fillText(inside ? "Hold the bubble" : "Find the ring", 16, view.h - 68);
+  }
+};
+
+mountGame({
+  slug: "spirit-level",
+  title: "Spirit Level",
+  blurb: "Lean until the bubble sits in the ring. Hold it there until the gauge fills.",
+  game: game
+});
+</script>
+</body>
+</html>

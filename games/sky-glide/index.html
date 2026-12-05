@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Sky Glide</title>
+<meta name="description" content="Bank a glider around obstacles. A plank game.">
+<link rel="canonical" href="/games/sky-glide/">
+<link rel="stylesheet" href="/games/shared/game.css">
+</head>
+<body>
+<canvas id="gameCanvas">Sky Glide draws a glider, trees, and rings here.</canvas>
+<script type="module">
+import { mountGame } from "/games/shared/shell.js";
+import { glideSpeed, circlesHit } from "/games/shared/glide.js";
+
+function drawGlider(ctx, x, y) {
+  ctx.fillStyle = "#e8fbff";
+  ctx.beginPath();
+  ctx.moveTo(x, y - 18);
+  ctx.lineTo(x + 28, y + 8);
+  ctx.lineTo(x, y);
+  ctx.lineTo(x - 28, y + 8);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = "#7dffe8";
+  ctx.fillRect(x - 4, y - 6, 8, 18);
+}
+
+function drawTree(ctx, x, y) {
+  ctx.fillStyle = "#8a5a22";
+  ctx.fillRect(x - 6, y - 10, 12, 28);
+  ctx.fillStyle = "#3ddc6a";
+  ctx.beginPath();
+  ctx.arc(x, y - 18, 22, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = "#eafff0";
+  ctx.lineWidth = 2;
+  ctx.stroke();
+}
+
+function drawBird(ctx, x, y) {
+  ctx.strokeStyle = "#ffffff";
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(x - 16, y);
+  ctx.quadraticCurveTo(x - 6, y - 12, x, y);
+  ctx.quadraticCurveTo(x + 6, y - 12, x + 16, y);
+  ctx.stroke();
+}
+
+function drawBalloon(ctx, x, y) {
+  ctx.strokeStyle = "#fff";
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(x, y + 16);
+  ctx.lineTo(x, y + 34);
+  ctx.stroke();
+  ctx.fillStyle = "#ffe14a";
+  ctx.beginPath();
+  ctx.ellipse(x, y, 16, 20, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = "#fff";
+  ctx.stroke();
+}
+
+function drawRing(ctx, x, y) {
+  ctx.strokeStyle = "#ffb020";
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.arc(x, y, 18, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.strokeStyle = "#fff6d0";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(x, y, 12, 0, Math.PI * 2);
+  ctx.stroke();
+}
+
+const game = {
+  things: [],
+  wait: 0.2,
+  elapsed: 0,
+  boost: 0,
+  hurt: 0,
+  lives: 3,
+  seeded: false,
+  begin: function () {
+    this.things = [];
+    this.seeded = false;
+    this.wait = 2.4;
+    this.elapsed = 0;
+    this.boost = 0;
+    this.hurt = 0;
+    this.lives = 3;
+  },
+  step: function (view) {
+    if (!this.seeded) {
+      this.seeded = true;
+      this.things.push(
+        { kind: "tree", x: view.w * 0.22, y: view.h * 0.46, r: 22 },
+        { kind: "balloon", x: view.w * 0.78, y: view.h * 0.34, r: 20 },
+        { kind: "ring", x: view.w * 0.58, y: view.h * 0.56, r: 18 },
+        { kind: "bird", x: view.w * 0.4, y: view.h * 0.28, r: 16 }
+      );
+    }
+    this.elapsed += view.dt;
+    this.boost = Math.max(0, this.boost - view.dt);
+    this.hurt = Math.max(0, this.hurt - view.dt);
+    const speed = glideSpeed(this.elapsed) * (this.boost > 0 ? 1.35 : 1);
+    this.wait -= view.dt;
+    if (this.wait <= 0) {
+      this.wait = 1.15;
+      const kind = ["tree", "bird", "balloon", "ring"][Math.floor(Math.random() * 4)];
+      this.things.push({ kind: kind, x: 40 + Math.random() * (view.w - 80), y: view.safe - 20, r: kind === "ring" ? 18 : 20 });
+    }
+    const px = view.w * (0.5 + view.stick.x * 0.38);
+    const py = view.h * 0.72;
+    const keep = [];
+    for (let i = 0; i < this.things.length; i++) {
+      const thing = this.things[i];
+      thing.y += speed * view.dt;
+      const hit = circlesHit(px, py, 16, thing.x, thing.y, thing.r);
+      if (hit && thing.kind === "ring") {
+        view.add(8);
+        this.boost = 2;
+      } else if (hit && this.hurt === 0) {
+        view.add(-25);
+        this.hurt = 1.1;
+        this.lives -= 1;
+        if (this.lives <= 0) {
+          this.lives = 3;
+          view.add(-10);
+        }
+      } else if (thing.y < view.h + 40) {
+        keep.push(thing);
+      }
+    }
+    this.things = keep;
+    const ctx = view.ctx;
+    for (let j = 0; j < this.things.length; j++) {
+      const thing = this.things[j];
+      if (thing.kind === "tree") drawTree(ctx, thing.x, thing.y);
+      else if (thing.kind === "bird") drawBird(ctx, thing.x, thing.y);
+      else if (thing.kind === "balloon") drawBalloon(ctx, thing.x, thing.y);
+      else drawRing(ctx, thing.x, thing.y);
+    }
+    if (this.hurt === 0 || Math.floor(this.hurt * 10) % 2 === 0) drawGlider(ctx, px, py);
+    ctx.fillStyle = "#fff";
+    ctx.font = "700 20px sans-serif";
+    ctx.textAlign = "left";
+    ctx.fillText("Lives " + this.lives, 16, view.h - 24);
+  }
+};
+
+mountGame({
+  slug: "sky-glide",
+  title: "Sky Glide",
+  blurb: "The glider moves forward. Lean left and right to bank around trees, birds, and balloons. Gold rings add a short boost.",
+  game: game
+});
+</script>
+</body>
+</html>
