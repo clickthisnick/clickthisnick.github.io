@@ -34,7 +34,6 @@ test("pages do not call Google Fonts", function () {
     "projects/index.html",
     "games/index.html",
     "games/core-pilot/index.html",
-    "core-pilot.html",
   ];
   for (const file of files) {
     const text = read(file);
@@ -104,7 +103,6 @@ test("project apps and local files resolve", function () {
     "404.html",
     "games/index.html",
     "games/core-pilot/index.html",
-    "core-pilot.html",
   ];
   const hostedApps = new Set(["/itinerary/", "/dynamic-release-checklist/"]);
   for (const file of htmlFiles) {
@@ -132,14 +130,8 @@ test("recruiter form still posts the known fields", function () {
   assert.equal(feed.includes("https://clickthisnick.com/"), false);
 });
 
-test("core pilot stays a plank and the old url redirects", function () {
-  const redirect = read("core-pilot.html");
-  assert.ok(redirect.includes('http-equiv="refresh"'));
-  assert.ok(redirect.includes("url=/games/core-pilot/"));
-  assert.ok(redirect.includes('rel="canonical"'));
-  assert.ok(redirect.includes('href="https://www.clickthisnick.com/games/core-pilot/"'));
-  assert.ok(redirect.includes('href="/games/core-pilot/"'));
-  assert.equal(/<script\b/i.test(redirect), false);
+test("core pilot stays a plank at games/core-pilot", function () {
+  assert.equal(fs.existsSync(path.join(root, "core-pilot.html")), false);
 
   const index = read("games/index.html");
   assert.ok(index.includes('href="/style.css"'));

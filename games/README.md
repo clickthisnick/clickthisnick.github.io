@@ -7,9 +7,8 @@ Exercise games live in this folder. GitHub Pages serves the files as they are. T
 - One game, one folder: `games/<slug>/index.html`.
 - That file is self-contained. Markup, style, and script all go in it.
 - Do not add a bundler, a second stylesheet, an image CDN, or a font request.
-- The public URL is `/games/<slug>/`.
-- If a game moves, leave the old URL in place. Redirect with a meta refresh, a normal link, and a canonical tag. Do not use JavaScript for the redirect. `/core-pilot.html` points at `/games/core-pilot/` this way.
-- On a page the site links to, make the canonical tag root-relative (`href="/games/<slug>/"`). The link checker requests absolute `https://www.clickthisnick.com/...` URLs from the live site, and a new path 404s there until it is published. A root-relative canonical is checked against the local files instead. Do not put that absolute URL in `og:url` either. The redirect page can use an absolute canonical, because nothing links to the old file, so the checker never opens it.
+- The public URL is `/games/<slug>/`. Do not also publish the game as a root HTML file.
+- On a page the site links to, make the canonical tag root-relative (`href="/games/<slug>/"`). The link checker requests absolute `https://www.clickthisnick.com/...` URLs from the live site, and a new path 404s there until it is published. A root-relative canonical is checked against the local files instead. Do not put that absolute URL in `og:url` either.
 
 ## Register the game
 
@@ -67,7 +66,7 @@ No remote script, image, or stylesheet.
 - [ ] No Google Fonts, no CDN.
 - [ ] `npm ci` then `npm run check` passes.
 - [ ] `node script/size-budget.js` prints the served size. Set `size-budget.json` `maxBytes` to that number plus 1024. `games/README.md` counts toward the size. Do not raise the budget past that.
-- [ ] If `test/site.test.js` lists pages or URLs, add the new page. Keep `/<old>.html` redirects covered.
+- [ ] If `test/site.test.js` lists pages or URLs, add the new page.
 
 ## Starter skeleton
 
