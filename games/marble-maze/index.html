@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Marble Maze</title>
+<meta name="description" content="Tilt a ball through a maze. A plank game.">
+<link rel="canonical" href="/games/marble-maze/">
+<link rel="stylesheet" href="/games/shared/game.css">
+</head>
+<body>
+<canvas id="gameCanvas">Marble Maze draws the ball and the maze here.</canvas>
+<script type="module">
+import { mountGame } from "/games/shared/shell.js";
+
+const LEVELS = [
+  "########|#S.....#|#.##.#.#|#h...#.#|###.##.#|#....#G#|#.##...#|########",
+  "########|#S#....#|#.#.##.#|#.#h...#|#.###h.#|#....#.#|#.##.G.#|########",
+  "########|#S.....#|###.##.#|#h..#..#|#.##.#h#|#.....##|#..G...#|########"
+];
+
+const game = {
+  grid: [],
+  ball: { x: 1.5, y: 1.5, vx: 0, vy: 0 },
+  level: 0,
+  levelTime: 0,
+  mute: 0,
+  load: function (n) {
+    this.grid = LEVELS[n % LEVELS.length].split("|").map(function (row) { return row.split(""); });
+    for (let y = 0; y < this.grid.length; y++) {
+      for (let x = 0; x < this.grid[y].length; x++) {
+        if (this.grid[y][x] === "S") this.ball = { x: x + 0.5, y: y + 0.5, vx: 0, vy: 0 };
+      }
+    }
+    this.levelTime = 0;
+    this.mute = 0.4;
+  },
+  blocked: function (c, r) {
+    const g = this.grid;
+    if (r < 0 || c < 0 || r >= g.length || c >= g[0].length) return true;
+    return g[r][c] === "#";
+  },
+  begin: function () {
+    this.level = 0;
+    this.load(0);
+  },
+  step: function (view) {
+    const b = this.ball;
+    const dt = view.dt;
+    this.levelTime += dt;
+    this.mute = Math.max(0, this.mute - dt);
+    b.vx += view.stick.x * 26 * dt;
+    b.vy += view.stick.y * 26 * dt;
+    const drag = Math.exp(-2.4 * dt);
+    b.vx *= drag;
+    b.vy *= drag;
+    const cap = 5;
+    const sp = Math.hypot(b.vx, b.vy);
+    if (sp > cap) { b.vx *= cap / sp; b.vy *= cap / sp; }
+    this.slide(dt, "x");
+    this.slide(dt, "y");
+    const c = Math.floor(b.x);
+    const r = Math.floor(b.y);
+    const cell = this.grid[r] && this.grid[r][c];
+    if (this.mute === 0 && cell === "h") {
+      view.add(-25);
+      this.load(this.level);
+    } else if (this.mute === 0 && cell === "G") {
+      view.add(Math.max(15, 70 - Math.floor(this.levelTime)));
+      this.level += 1;
+      this.load(this.level);
+    }
+    this.draw(view);
+  },
+  slide: function (dt, axis) {
+    const b = this.ball;
+    const nx = b.x + (axis === "x" ? b.vx * dt : 0);
+    const ny = b.y + (axis === "y" ? b.vy * dt : 0);
+    const rad = 0.28;
+    const spots = [[nx, ny], [nx + rad, ny], [nx - rad, ny], [nx, ny + rad], [nx, ny - rad]];
+    for (let i = 0; i < spots.length; i++) {
+      if (this.blocked(Math.floor(spots[i][0]), Math.floor(spots[i][1]))) {
+        if (axis === "x") b.vx = 0;
+        else b.vy = 0;
+        return;
+      }
+    }
+    b.x = nx;
+    b.y = ny;
+  },
+  draw: function (view) {
+    const g = this.grid;
+    const cols = g[0].length;
+    const rows = g.length;
+    const size = Math.min((view.w - 16) / cols, (view.h - view.safe - 16) / rows);
+    const ox = (view.w - cols * size) / 2;
+    const oy = view.safe + (view.h - view.safe - rows * size) / 2;
+    const ctx = view.ctx;
+    for (let y = 0; y < rows; y++) {
+      for (let x = 0; x < cols; x++) {
+        const ch = g[y][x];
+        ctx.fillStyle = ch === "#" ? "#243044" : "#12182a";
+        ctx.fillRect(ox + x * size, oy + y * size, size - 1, size - 1);
+        if (ch === "h") {
+          ctx.fillStyle = "#1a0a14";
+          ctx.beginPath();
+          ctx.arc(ox + (x + 0.5) * size, oy + (y + 0.5) * size, size * 0.28, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (ch === "G") {
+          ctx.fillStyle = "#7dffe8";
+          ctx.fillRect(ox + (x + 0.25) * size, oy + (y + 0.25) * size, size * 0.5, size * 0.5);
+        }
+      }
+    }
+    ctx.fillStyle = "#00f0ff";
+    ctx.beginPath();
+    ctx.arc(ox + this.ball.x * size, oy + this.ball.y * size, size * 0.26, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#fff";
+    ctx.font = "700 20px sans-serif";
+    ctx.textAlign = "left";
+    ctx.fillText("Level " + (this.level + 1), 16, view.safe - 8);
+  }
+};
+
+mountGame({
+  slug: "marble-maze",
+  title: "Marble Maze",
+  blurb: "Tilt the ball through the maze. Holes cost points. The exit starts the next level.",
+  game: game
+});
+</script>
+</body>
+</html>

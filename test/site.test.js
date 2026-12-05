@@ -35,6 +35,13 @@ test("pages do not call Google Fonts", function () {
     "projects/index.html",
     "games/index.html",
     "games/core-pilot/index.html",
+    "games/shared/game.css",
+    "games/marble-maze/index.html",
+    "games/tilt-snake/index.html",
+    "games/stacker/index.html",
+    "games/trace/index.html",
+    "games/lean-simon/index.html",
+    "games/basket-catch/index.html",
   ];
   for (const file of files) {
     const text = read(file);
@@ -104,6 +111,12 @@ test("project apps and local files resolve", function () {
     "404.html",
     "games/index.html",
     "games/core-pilot/index.html",
+    "games/marble-maze/index.html",
+    "games/tilt-snake/index.html",
+    "games/stacker/index.html",
+    "games/trace/index.html",
+    "games/lean-simon/index.html",
+    "games/basket-catch/index.html",
   ];
   const hostedApps = new Set(["/itinerary/", "/dynamic-release-checklist/"]);
   for (const file of htmlFiles) {
@@ -179,6 +192,41 @@ test("core pilot stays a plank at games/core-pilot", function () {
   const resize = fnBody(game, "onResize");
   assert.equal(resize.includes("score"), false);
   assert.equal(resize.includes("elapsedMs"), false);
+});
+
+test("plank games share the shell", function () {
+  const games = [
+    ["marble-maze", "Marble Maze", "Tilt the ball through the maze"],
+    ["tilt-snake", "Tilt Snake", "Lean to turn the snake"],
+    ["stacker", "Stacker", "Overhang is trimmed"],
+    ["trace", "Trace", "Stay on the moving line"],
+    ["lean-simon", "Lean Simon", "Watch the leans"],
+    ["basket-catch", "Basket Catch", "Catch the amber fruit"],
+  ];
+  const index = read("games/index.html");
+  const shell = read("games/shared/shell.js");
+  assert.ok(shell.includes('from "./tilt.js"'));
+  assert.ok(shell.includes('from "./modes.js"'));
+  assert.ok(shell.includes('from "./best.js"'));
+  assert.ok(shell.includes('type="button"'));
+  assert.ok(shell.includes('data-seconds="60"'));
+  assert.ok(shell.includes('data-seconds="300"'));
+  assert.ok(shell.includes("Recenter"));
+  assert.ok(shell.includes("recordScore"));
+  assert.ok(shell.includes("clockParts"));
+  for (const [slug, name, blurb] of games) {
+    const file = "games/" + slug + "/index.html";
+    const html = read(file);
+    assert.ok(html.includes('from "/games/shared/shell.js"'), file);
+    assert.ok(html.includes('href="/games/shared/game.css"'), file);
+    assert.ok(html.includes('href="/games/' + slug + '/"'), file);
+    assert.ok(html.includes("<title>" + name), file);
+    assert.equal(html.includes("fonts.googleapis.com"), false, file);
+    assert.ok(index.includes('href="/games/' + slug + '/"'), slug);
+    assert.ok(index.includes('data-best-prefix="games.' + slug + '.best."'), slug);
+    assert.ok(index.includes(name), name);
+    assert.ok(html.includes(blurb), file + " blurb");
+  }
 });
 
 test("shared tilt steers from the plank baseline", async function () {
@@ -260,9 +308,33 @@ test("shared tilt steers from the plank baseline", async function () {
   assert.equal(modesMod.clockParts("timed", 60, 60).done, true);
   assert.equal(bestMod.bestKey("core-pilot", "free", 60), "games.core-pilot.best.free");
   assert.equal(bestMod.bestKey("core-pilot", "timed", 60), "games.core-pilot.best.timed.60");
-  const none = bestMod.recordScore("core-pilot", "free", 60, 0, storage);
-  assert.equal(none.isNew, false);
+  const firstZero = bestMod.recordScore("core-pilot", "free", 60, 0, storage);
+  assert.equal(firstZero.isNew, true);
+  assert.equal(firstZero.best, 0);
+  assert.equal(bestMod.readBest("games.core-pilot.best.free", storage), 0);
   const saved = bestMod.recordScore("core-pilot", "free", 60, 20, storage);
   assert.equal(saved.isNew, true);
   assert.equal(bestMod.readBest("games.core-pilot.best.free", storage), 20);
+  const tied = bestMod.recordScore("core-pilot", "free", 60, 20, storage);
+  assert.equal(tied.isNew, false);
+  assert.equal(tied.best, 20);
+  const penalty = bestMod.recordScore("core-pilot", "timed", 120, -100, storage);
+  assert.equal(penalty.isNew, true);
+  assert.equal(penalty.key, "games.core-pilot.best.timed.120");
+  assert.equal(bestMod.readBest(penalty.key, storage), -100);
+  const worse = bestMod.recordScore("core-pilot", "timed", 120, -250, storage);
+  assert.equal(worse.isNew, false);
+  assert.equal(worse.best, -100);
+  const recovered = bestMod.recordScore("core-pilot", "timed", 120, -40, storage);
+  assert.equal(recovered.isNew, true);
+  assert.equal(bestMod.readBest(penalty.key, storage), -40);
+  const broken = {
+    getItem() { throw new Error("private"); },
+    setItem() { throw new Error("private"); },
+  };
+  const priv = bestMod.recordScore("core-pilot", "timed", 300, -30, broken);
+  assert.equal(priv.isNew, true);
+  assert.equal(priv.best, -30);
+  assert.equal(bestMod.readBest(priv.key, broken), -30);
+  assert.equal(bestMod.recordScore("core-pilot", "timed", 300, -90, broken).best, -30);
 });

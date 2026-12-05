@@ -416,7 +416,7 @@ import { bestKey, readBest, recordScore } from "/games/shared/best.js";
   }
 
   function penalize(x, y) {
-    score = Math.max(0, score - HIT_PENALTY);
+    score -= HIT_PENALTY;
     invuln = INVULN_S;
     shake = SHAKE_S;
     flash = FLASH_S;

@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Basket Catch</title>
+<meta name="description" content="Lean to catch fruit and dodge bombs. A plank game.">
+<link rel="canonical" href="/games/basket-catch/">
+<link rel="stylesheet" href="/games/shared/game.css">
+</head>
+<body>
+<canvas id="gameCanvas">Basket Catch draws falling fruit and a basket here.</canvas>
+<script type="module">
+import { mountGame } from "/games/shared/shell.js";
+
+const game = {
+  items: [],
+  wait: 0.4,
+  begin: function () { this.items = []; this.wait = 0.4; },
+  step: function (view) {
+    this.wait -= view.dt;
+    if (this.wait <= 0) {
+      this.wait = 0.85;
+      this.items.push({
+        x: 0.12 + Math.random() * 0.76,
+        y: view.safe,
+        bomb: Math.random() < 0.28,
+        vy: 120 + Math.random() * 90
+      });
+    }
+    const bx = view.w * (0.5 + view.stick.x * 0.4);
+    const by = view.h - 56;
+    const next = [];
+    for (let i = 0; i < this.items.length; i++) {
+      const item = this.items[i];
+      item.y += item.vy * view.dt;
+      const ix = item.x * view.w;
+      const caught = item.y > by - 10 && item.y < by + 28 && Math.abs(ix - bx) < 54;
+      if (caught) view.add(item.bomb ? -30 : 12);
+      else if (item.y < view.h + 20) next.push(item);
+    }
+    this.items = next;
+    const ctx = view.ctx;
+    ctx.fillStyle = "#7dffe8";
+    ctx.fillRect(bx - 48, by, 96, 16);
+    for (let j = 0; j < this.items.length; j++) {
+      const item = this.items[j];
+      ctx.fillStyle = item.bomb ? "#ff4466" : "#ffb020";
+      ctx.beginPath();
+      ctx.arc(item.x * view.w, item.y, 16, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = "#fff";
+    ctx.font = "700 20px sans-serif";
+    ctx.textAlign = "left";
+    ctx.fillText("Amber fruit, red bombs", 16, view.safe - 8);
+  }
+};
+
+mountGame({
+  slug: "basket-catch",
+  title: "Basket Catch",
+  blurb: "Lean to slide the basket. Catch the amber fruit. Red bombs cost points, and the round keeps going.",
+  game: game
+});
+</script>
+</body>
+</html>
