@@ -28,7 +28,14 @@ function links(html, from) {
 }
 
 test("pages do not call Google Fonts", function () {
-  const files = ["style.css", "index.html", "projects/index.html"];
+  const files = [
+    "style.css",
+    "index.html",
+    "projects/index.html",
+    "games/index.html",
+    "games/core-pilot/index.html",
+    "core-pilot.html",
+  ];
   for (const file of files) {
     const text = read(file);
     assert.equal(text.includes("fonts.googleapis.com"), false, file);
@@ -60,6 +67,7 @@ test("pages keep their urls, names, and one stylesheet", function () {
     "hyREOVPtbabaoyLOQbqaserONMvsRMlt/index.html": ["Next Steps", "/resources/Nicholas.Smith.Resume.pdf", "calendly.com/clickthisnick"],
     "2017/03/14/Pi-Day.html": ["Happy Pi Day", "https://www.clickthisnick.com/2017/03/14/Pi-Day.html", "Back To Blog"],
     "404.html": ["Page not found", 'id="back-home" href="/"', "Page not found"],
+    "games/index.html": ["Games", 'href="/games/"', "Core Pilot"],
   };
   assert.equal(fs.existsSync(path.join(root, "foo.html")), false);
   for (const [file, bits] of Object.entries(pages)) {
@@ -82,6 +90,7 @@ test("project apps and local files resolve", function () {
   const projects = read("projects/index.html");
   assert.ok(projects.includes('href="/dynamic-release-checklist/"'));
   assert.ok(projects.includes('href="/itinerary/">Itinerary</a>'));
+  assert.ok(projects.includes('href="/games/"'));
   assert.equal(projects.includes("Intinerary"), false);
   assert.equal(projects.match(/\/resources\/projects\//g).length, 6);
   const htmlFiles = [
@@ -93,6 +102,9 @@ test("project apps and local files resolve", function () {
     "hyREOVPtbabaoyLOQbqaserONMvsRMlt/index.html",
     "2017/03/14/Pi-Day.html",
     "404.html",
+    "games/index.html",
+    "games/core-pilot/index.html",
+    "core-pilot.html",
   ];
   const hostedApps = new Set(["/itinerary/", "/dynamic-release-checklist/"]);
   for (const file of htmlFiles) {
@@ -118,4 +130,53 @@ test("recruiter form still posts the known fields", function () {
   const feed = read("feed.xml");
   assert.ok(feed.includes("https://www.clickthisnick.com/"));
   assert.equal(feed.includes("https://clickthisnick.com/"), false);
+});
+
+test("core pilot stays a plank and the old url redirects", function () {
+  const redirect = read("core-pilot.html");
+  assert.ok(redirect.includes('http-equiv="refresh"'));
+  assert.ok(redirect.includes("url=/games/core-pilot/"));
+  assert.ok(redirect.includes('rel="canonical"'));
+  assert.ok(redirect.includes('href="https://www.clickthisnick.com/games/core-pilot/"'));
+  assert.ok(redirect.includes('href="/games/core-pilot/"'));
+  assert.equal(/<script\b/i.test(redirect), false);
+
+  const index = read("games/index.html");
+  assert.ok(index.includes('href="/style.css"'));
+  assert.ok(index.includes("Exercise: plank"));
+  assert.ok(index.includes('data-best-prefix="games.core-pilot.best."'));
+  assert.ok(index.includes("localStorage"));
+
+  const game = read("games/core-pilot/index.html");
+  assert.equal(game.includes("Game Over"), false);
+  assert.ok(game.includes("Elapsed"));
+  assert.ok(game.includes("Remaining"));
+  assert.ok(game.includes("▲"));
+  assert.ok(game.includes("▼"));
+  assert.ok(game.includes("games.core-pilot.best.free"));
+  assert.ok(game.includes("games.core-pilot.best.timed."));
+  assert.ok(game.includes("orientationchange"));
+  assert.ok(game.includes("devicePixelRatio"));
+  assert.ok(game.includes('data-seconds="60"'));
+  assert.ok(game.includes('data-seconds="120"'));
+  assert.ok(game.includes('data-seconds="180"'));
+  assert.ok(game.includes('data-seconds="300"'));
+  const buttons = game.match(/<button\b[^>]*>/g) || [];
+  assert.ok(buttons.length >= 9);
+  for (const tag of buttons) assert.ok(tag.includes('type="button"'), tag);
+
+  function fnBody(source, name) {
+    const marker = "function " + name + "(";
+    const start = source.indexOf(marker);
+    assert.ok(start !== -1, marker);
+    const next = source.indexOf("\n  function ", start + marker.length);
+    return source.slice(start, next === -1 ? undefined : next);
+  }
+  const penalty = fnBody(game, "penalize");
+  assert.equal(penalty.includes("finishSession"), false);
+  assert.ok(penalty.includes("INVULN_S"));
+  assert.ok(penalty.includes("HIT_PENALTY"));
+  const resize = fnBody(game, "onResize");
+  assert.equal(resize.includes("score"), false);
+  assert.equal(resize.includes("elapsedMs"), false);
 });
