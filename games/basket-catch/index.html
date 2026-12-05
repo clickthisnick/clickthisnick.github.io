@@ -58,26 +58,52 @@ function orange(ctx, x, y, r) {
 }
 
 function bomb(ctx, x, y, r, t) {
-  ctx.fillStyle = "#161616";
+  const pulse = 0.55 + 0.45 * Math.sin(t * 7);
+  ctx.fillStyle = "rgba(255, 36, 24, " + (0.28 + 0.38 * pulse) + ")";
+  ctx.beginPath();
+  ctx.arc(x, y, r * (1.7 + 0.28 * pulse), 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = pulse > 0.72 ? "#ffb020" : "#ff2d1a";
+  ctx.lineWidth = Math.max(4, r * 0.22);
+  ctx.beginPath();
+  ctx.arc(x, y, r * 1.22, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.fillStyle = "#2c2c2c";
   ctx.beginPath();
   ctx.arc(x, y, r, 0, Math.PI * 2);
   ctx.fill();
-  ctx.fillStyle = "#9a9a9a";
+  ctx.fillStyle = "#d5d8e0";
   ctx.beginPath();
-  ctx.arc(x - r * 0.32, y - r * 0.34, r * 0.2, 0, Math.PI * 2);
+  ctx.ellipse(x - r * 0.28, y - r * 0.32, r * 0.42, r * 0.24, -0.7, 0, Math.PI * 2);
   ctx.fill();
-  ctx.strokeStyle = "#c4a574";
-  ctx.lineWidth = Math.max(2, r * 0.1);
+  ctx.fillStyle = "#ffffff";
+  ctx.beginPath();
+  ctx.arc(x - r * 0.36, y - r * 0.4, r * 0.12, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = "#e2c48a";
+  ctx.lineWidth = Math.max(2, r * 0.12);
   ctx.lineCap = "round";
   ctx.beginPath();
   ctx.moveTo(x + r * 0.15, y - r * 0.82);
-  ctx.quadraticCurveTo(x + r * 0.55, y - r * 1.15, x + r * 0.72, y - r * 1.5);
+  ctx.quadraticCurveTo(x + r * 0.55, y - r * 1.2, x + r * 0.78, y - r * 1.62);
   ctx.stroke();
-  const spark = 0.5 + 0.5 * Math.sin(t * 16);
-  ctx.fillStyle = spark > 0.55 ? "#ffe14a" : "#ff7a18";
+  const flick = Math.abs(Math.sin(t * 28));
+  const hot = Math.sin(t * 17) > 0;
+  const sx = x + r * 0.78;
+  const sy = y - r * 1.62;
+  const sr = r * (0.34 + flick * 0.28);
+  ctx.fillStyle = hot ? "#fff6a0" : "#ff9a1a";
   ctx.beginPath();
-  ctx.arc(x + r * 0.72, y - r * 1.5, 2.5 + spark * 2.5, 0, Math.PI * 2);
+  ctx.arc(sx, sy, sr, 0, Math.PI * 2);
   ctx.fill();
+  ctx.strokeStyle = hot ? "#ffe14a" : "#ff4d1a";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(sx - sr * 1.7, sy);
+  ctx.lineTo(sx + sr * 1.7, sy);
+  ctx.moveTo(sx, sy - sr * 1.7);
+  ctx.lineTo(sx, sy + sr * 1.7);
+  ctx.stroke();
 }
 
 function basket(ctx, x, y, w) {
@@ -185,7 +211,7 @@ const game = {
     }
     this.bits = alive;
     const ctx = view.ctx;
-    const r = Math.max(16, Math.min(view.w, view.h) * 0.045);
+    const r = Math.max(22, Math.min(view.w, view.h) * 0.058);
     for (let j = 0; j < this.items.length; j++) {
       const item = this.items[j];
       const ix = item.x * view.w;
