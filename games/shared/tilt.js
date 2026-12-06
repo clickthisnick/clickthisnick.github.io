@@ -4,26 +4,18 @@
  *
  * Screen +x is to the right. Screen +y is toward the bottom.
  * At angle 0, +gamma (right side down) is +x and +beta is +y.
- * Settings live in localStorage under games.settings.tilt.
+ * Gain comes from games/shared/tuning.js. Right on the rotated screen stays right.
  */
 
-export const SETTINGS_KEY = "games.settings.tilt";
 export const LAYOUT_KEY = "games.settings.layout";
 
 export const DEFAULT_TILT = {
   sensitivityX: 1,
   sensitivityY: 1.8,
-  invertY: false,
   deadZone: 1.5,
   rangeX: 30,
   rangeY: 14
 };
-
-const LEVELS = [
-  ["Low", 1.2],
-  ["Medium", 1.8],
-  ["High", 2.6]
-];
 
 function norm(deg) {
   return ((deg % 360) + 360) % 360;
@@ -144,11 +136,9 @@ function axis(delta, range, sensitivity, dead) {
 export function steer(mapped, baseline, settings) {
   const s = Object.assign({}, DEFAULT_TILT, settings || {});
   const base = baseline || { x: 0, y: 0 };
-  let y = axis(mapped.y - base.y, s.rangeY, s.sensitivityY, s.deadZone);
-  if (s.invertY) y = -y;
   return {
     x: axis(mapped.x - base.x, s.rangeX, s.sensitivityX, s.deadZone),
-    y
+    y: axis(mapped.y - base.y, s.rangeY, s.sensitivityY, s.deadZone)
   };
 }
 
@@ -162,19 +152,19 @@ function storeOf(storage) {
   return null;
 }
 
-function loadSettings(storage) {
+function gain(tuning) {
+  const t = tuning || {};
+  const scale = typeof t.sensitivity === "number" ? t.sensitivity : 1;
+  return {
+    sensitivityX: typeof t.sensitivityX === "number" ? t.sensitivityX : DEFAULT_TILT.sensitivityX * scale,
+    sensitivityY: typeof t.sensitivityY === "number" ? t.sensitivityY : DEFAULT_TILT.sensitivityY * scale
+  };
+}
+
+function dropOldTiltKey(storage) {
   const store = storeOf(storage);
-  const settings = Object.assign({}, DEFAULT_TILT);
-  if (!store) return settings;
-  try {
-    const raw = store.getItem(SETTINGS_KEY);
-    if (!raw) return settings;
-    const parsed = JSON.parse(raw);
-    if (parsed && typeof parsed === "object") Object.assign(settings, parsed);
-  } catch (err) {
-    /* keep defaults */
-  }
-  return settings;
+  if (!store) return;
+  try { store.removeItem("games.settings.tilt"); } catch (err) { /* private mode */ }
 }
 
 function readLayout(storage) {
@@ -197,23 +187,6 @@ function writeLayout(storage, name) {
   }
 }
 
-function saveSettings(storage, settings) {
-  const store = storeOf(storage);
-  if (!store) return;
-  try {
-    store.setItem(SETTINGS_KEY, JSON.stringify({
-      sensitivityX: settings.sensitivityX,
-      sensitivityY: settings.sensitivityY,
-      invertY: !!settings.invertY,
-      deadZone: settings.deadZone,
-      rangeX: settings.rangeX,
-      rangeY: settings.rangeY
-    }));
-  } catch (err) {
-    /* storage blocked */
-  }
-}
-
 function nowMs(clock) {
   if (clock) return clock();
   if (typeof performance !== "undefined" && performance.now) return performance.now();
@@ -226,7 +199,8 @@ function nowMs(clock) {
 export function createTilt(options) {
   const opts = options || {};
   const win = opts.win || (typeof window !== "undefined" ? window : {});
-  const settings = loadSettings(opts.storage);
+  dropOldTiltKey(opts.storage);
+  const settings = Object.assign({}, DEFAULT_TILT, gain(opts.tuning));
   let layout = readLayout(opts.storage);
   let angle = screenAngle(win);
   let lastBeta = 0;
@@ -354,8 +328,9 @@ export function createTilt(options) {
   }
 
   function updateSettings(partial) {
-    Object.assign(settings, partial || {});
-    saveSettings(opts.storage, settings);
+    const next = Object.assign({}, partial || {});
+    delete next.invertY;
+    Object.assign(settings, next);
   }
 
   function attachKeyboard() {
@@ -393,51 +368,6 @@ export function createTilt(options) {
     attachKeyboard,
     attachPointer
   };
-}
-
-/** Up/down sensitivity and invert. Every button is type="button". */
-export function bindTiltSettings(container, tilt) {
-  if (!container || !tilt) return;
-  container.textContent = "";
-  const note = document.createElement("p");
-  note.textContent = "Up/down sensitivity";
-  const row = document.createElement("div");
-  row.className = "choices";
-  row.setAttribute("role", "group");
-  row.setAttribute("aria-label", "Up and down sensitivity");
-  const current = tilt.settings();
-  const buttons = [];
-  for (let i = 0; i < LEVELS.length; i++) {
-    const label = LEVELS[i][0];
-    const value = LEVELS[i][1];
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.textContent = label;
-    btn.setAttribute("aria-pressed", Math.abs(current.sensitivityY - value) < 0.05 ? "true" : "false");
-    btn.addEventListener("click", function () {
-      tilt.updateSettings({ sensitivityY: value });
-      for (let j = 0; j < buttons.length; j++) {
-        buttons[j].setAttribute("aria-pressed", buttons[j] === btn ? "true" : "false");
-      }
-    });
-    buttons.push(btn);
-    row.appendChild(btn);
-  }
-  const invert = document.createElement("button");
-  invert.type = "button";
-  invert.textContent = "Invert up/down";
-  invert.setAttribute("aria-pressed", current.invertY ? "true" : "false");
-  invert.addEventListener("click", function () {
-    const next = !tilt.settings().invertY;
-    tilt.updateSettings({ invertY: next });
-    invert.setAttribute("aria-pressed", next ? "true" : "false");
-  });
-  const invertRow = document.createElement("div");
-  invertRow.className = "choices";
-  invertRow.appendChild(invert);
-  container.appendChild(note);
-  container.appendChild(row);
-  container.appendChild(invertRow);
 }
 
 const LAYOUT_CHOICES = [

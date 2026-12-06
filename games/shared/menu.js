@@ -1,4 +1,4 @@
-import { LAYOUT_KEY, normalizeLayout, nextRotation, bindTiltSettings } from "./tilt.js";
+import { LAYOUT_KEY, normalizeLayout, nextRotation } from "./tilt.js";
 
 const DURATIONS = [60, 120, 180, 300];
 const LEGACY_MODE = "games.settings.mode";
@@ -230,13 +230,6 @@ export function renderOptions(container, hooks) {
     }
     container.appendChild(note);
     container.appendChild(row);
-  }
-
-  if (opts.tilt) {
-    const tiltHost = document.createElement("div");
-    tiltHost.id = "tiltSettings";
-    container.appendChild(tiltHost);
-    bindTiltSettings(tiltHost, opts.tilt);
   }
 
   function paint() {

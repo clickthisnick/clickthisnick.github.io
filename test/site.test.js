@@ -369,13 +369,14 @@ test("shared tilt steers from the plank baseline", async function () {
   assert.deepEqual(tiltMod.mapToScreen(4, 6, 180), { x: -6, y: -4 });
   assert.equal(tiltMod.screenAngle({ screen: { orientation: { angle: 90 } } }), 90);
   assert.equal(tiltMod.screenAngle({ orientation: 90, screen: {} }), 270);
-  const flipped = tiltMod.steer({ x: 0, y: 10 }, { x: 0, y: 0 }, Object.assign({}, tiltMod.DEFAULT_TILT, { invertY: true }));
-  assert.ok(flipped.y < 0);
+  const unflipped = tiltMod.steer({ x: 0, y: 10 }, { x: 0, y: 0 }, Object.assign({}, tiltMod.DEFAULT_TILT, { invertY: true }));
+  assert.ok(unflipped.y > 0);
 
   const data = new Map();
   const storage = {
     getItem(key) { return data.has(key) ? data.get(key) : null; },
     setItem(key, value) { data.set(key, String(value)); },
+    removeItem(key) { data.delete(key); },
   };
   const listeners = {};
   const screenListeners = {};
@@ -415,11 +416,16 @@ test("shared tilt steers from the plank baseline", async function () {
   assert.equal(tilt.read().x, -1);
   listeners.keyup.forEach((fn) => fn({ key: "ArrowLeft" }));
 
-  tilt.updateSettings({ sensitivityY: 2.6, invertY: true });
-  const again = tiltMod.createTilt({ storage, win: { addEventListener() {}, screen: { orientation: { angle: 0, addEventListener() {} } } } });
-  assert.equal(again.settings().sensitivityY, 2.6);
-  assert.equal(again.settings().invertY, true);
-  assert.equal(data.has("games.settings.tilt"), true);
+  data.set("games.settings.tilt", "{\"sensitivityY\":2.6,\"invertY\":true}");
+  const tuned = tiltMod.createTilt({
+    storage: storage,
+    tuning: { sensitivity: 1, sensitivityY: 1.8 },
+    win: { addEventListener() {}, screen: { orientation: { angle: 0, addEventListener() {} } } }
+  });
+  assert.equal(tuned.settings().sensitivityX, 1);
+  assert.equal(tuned.settings().sensitivityY, 1.8);
+  assert.equal(tuned.settings().invertY, undefined);
+  assert.equal(data.has("games.settings.tilt"), false);
   assert.equal(tiltMod.normalizeLayout("nope"), 0);
   assert.equal(tiltMod.normalizeLayout("left"), 90);
   assert.equal(tiltMod.normalizeLayout("right"), 270);

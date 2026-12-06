@@ -1,4 +1,5 @@
 import { createTilt, applyStage } from "./tilt.js";
+import { tuningFor } from "./tuning.js";
 import { formatClock, clockParts, modeName } from "./modes.js";
 import { bestKey, readBest, recordScore } from "./best.js";
 import { readGameSettings, writeGameSettings, settingsSummary, renderOptions, nextRotation, gameProfile, ROTATE_ICON } from "./menu.js";
@@ -91,7 +92,7 @@ export function mountGame(opts) {
     set: function (n) { view.score = n; }
   };
 
-  const tilt = createTilt();
+  const tilt = createTilt({ tuning: tuningFor(slug) });
   tilt.attachKeyboard();
   tilt.attachPointer(canvas);
   tilt.setLayout(saved.rotation, false);
@@ -104,7 +105,6 @@ export function mountGame(opts) {
 
   renderOptions(document.getElementById("optionChips"), {
     slug: slug,
-    tilt: tilt,
     onChange: function (next) {
       mode = next.mode;
       duration = next.duration;

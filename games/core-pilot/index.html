@@ -278,6 +278,7 @@
 
 <script type="module">
 import { createTilt, applyStage } from "/games/shared/tilt.js";
+import { tuningFor } from "/games/shared/tuning.js";
 import { formatClock, clockParts, modeName } from "/games/shared/modes.js";
 import { bestKey, readBest, recordScore } from "/games/shared/best.js";
 import { readGameSettings, writeGameSettings, settingsSummary, renderOptions, nextRotation, ROTATE_ICON } from "/games/shared/menu.js";
@@ -296,7 +297,7 @@ import { readGameSettings, writeGameSettings, settingsSummary, renderOptions, ne
   var startScreen = document.getElementById("startScreen");
   var pauseSheet = document.getElementById("pauseSheet");
   var recenterBtn = document.getElementById("recenterBtn");
-  var tilt = createTilt();
+  var tilt = createTilt({ tuning: tuningFor("core-pilot") });
   tilt.attachKeyboard();
   tilt.attachPointer(canvas);
   var hitAnnounce = document.getElementById("hitAnnounce");
@@ -793,7 +794,6 @@ import { readGameSettings, writeGameSettings, settingsSummary, renderOptions, ne
   }
   renderOptions(document.getElementById("optionChips"), {
     slug: "core-pilot",
-    tilt: tilt,
     onChange: function (next) {
       mode = next.mode;
       duration = next.duration;
