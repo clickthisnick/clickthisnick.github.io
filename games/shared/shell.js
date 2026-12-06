@@ -2,7 +2,7 @@ import { createTilt, applyStage } from "./tilt.js";
 import { tuningFor } from "./tuning.js";
 import { formatClock, clockParts, modeName } from "./modes.js";
 import { bestKey, readBest, recordScore } from "./best.js";
-import { readGameSettings, writeGameSettings, settingsSummary, renderOptions, nextRotation, gameProfile, ROTATE_ICON } from "./menu.js";
+import { readGameSettings, writeGameSettings, writeConsoleRotation, settingsSummary, renderOptions, nextRotation, gameProfile, runCountdown, ROTATE_ICON } from "./menu.js";
 
 function showBest(el, slug, mode, duration, extra) {
   const best = readBest(bestKey(slug, mode, duration, extra));
@@ -27,13 +27,15 @@ export function mountGame(opts) {
   }
   stage.insertAdjacentHTML("beforeend",
     '<div id="startScreen" class="screen">' +
+    '<div class="start-play">' +
     '<a class="back-link" href="/games/">Back</a>' +
     '<h1 id="gameTitle"></h1>' +
     '<p id="startSummary" class="settings-summary"></p>' +
     '<div class="play-row">' +
     '<button type="button" id="rotateBtn" class="rotate-btn" aria-label="Rotate">' + ROTATE_ICON + '</button>' +
-    '<button type="button" id="startBtn" class="play-btn">Play</button></div>' +
-    '<p id="gameBlurb"></p><div id="optionChips"></div></div>' +
+    '<button type="button" id="startBtn" class="play-btn">Play</button></div></div>' +
+    '<div class="start-options"><p id="gameBlurb"></p><div id="optionChips"></div></div></div>' +
+    '<div id="countOverlay" class="count-overlay" hidden><p id="countNum">3</p></div>' +
     '<div id="hud" hidden aria-hidden="true">' +
     '<p class="hud-stat">Score <span id="score">0</span></p>' +
     '<p class="hud-stat">Best <span id="best">None yet</span></p>' +
@@ -96,6 +98,7 @@ export function mountGame(opts) {
   tilt.attachKeyboard();
   tilt.attachPointer(canvas);
   tilt.setLayout(saved.rotation, false);
+  writeConsoleRotation(saved.rotation);
 
   function paintSummary() {
     const line = settingsSummary(readGameSettings(slug), profile);
@@ -257,9 +260,10 @@ export function mountGame(opts) {
     const locked = writeGameSettings(slug, {});
     mode = locked.mode;
     duration = locked.duration;
+    startScreen.hidden = true;
     engage(true).then(function () {
       resize();
-      begin();
+      runCountdown(document.getElementById("countOverlay"), document.getElementById("countNum"), begin);
     });
   });
   pauseBtn.addEventListener("click", pause);

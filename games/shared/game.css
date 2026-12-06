@@ -144,8 +144,75 @@ button:focus-visible, a:focus-visible { outline: 3px solid #fff; outline-offset:
   text-decoration: none;
 }
 .settings-summary { margin: 0; color: #c9e7ff; font-size: 16px; font-weight: 700; }
-.play-row { display: flex; align-items: center; justify-content: center; gap: 16px; width: min(100%, 420px); }
-.play-btn { min-height: 84px; min-width: 58%; font-size: 32px; }
+#startScreen { overflow: hidden; gap: 6px; padding: 8px 10px; justify-content: center; }
+#startScreen h1 { font-size: 32px; }
+#startScreen .play-btn { min-height: 64px; min-width: 52%; font-size: 28px; }
+#startScreen .rotate-btn { min-width: 64px; min-height: 64px; }
+.play-row { display: flex; align-items: center; justify-content: center; gap: 12px; width: min(100%, 420px); }
+.play-btn { min-height: 64px; min-width: 52%; font-size: 28px; }
+.stepper { display: flex; align-items: center; justify-content: center; gap: 8px; }
+.stepper button, #durInput {
+  min-width: 64px;
+  min-height: 48px;
+  font-size: 22px;
+  text-align: center;
+}
+#durValue { min-width: 84px; }
+#durInput {
+  width: 84px;
+  border: 0;
+  border-radius: 999px;
+  color: #0a0a1a;
+  background: #fff;
+  font-weight: 800;
+}
+.count-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 25;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(7, 7, 18, 0.78);
+}
+.count-overlay p {
+  margin: 0;
+  font-size: min(28vh, 140px);
+  font-weight: 800;
+  line-height: 1;
+  color: #7dffe8;
+}
+#stage[data-layout="90"] #startScreen,
+#stage[data-layout="270"] #startScreen {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: center;
+  align-content: center;
+  justify-items: center;
+  gap: 6px 10px;
+  overflow: hidden;
+  padding: 8px;
+}
+#stage[data-layout="90"] .start-play,
+#stage[data-layout="270"] .start-play,
+#stage[data-layout="90"] .start-options,
+#stage[data-layout="270"] .start-options {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+}
+#stage[data-layout="90"] #gameBlurb,
+#stage[data-layout="270"] #gameBlurb { display: none; }
+#stage[data-layout="90"] #startScreen h1,
+#stage[data-layout="270"] #startScreen h1 { font-size: 24px; }
+#stage[data-layout="90"] #startScreen .choices,
+#stage[data-layout="270"] #startScreen .choices { gap: 6px; }
+#stage[data-layout="90"] #startScreen .choices button,
+#stage[data-layout="270"] #startScreen .choices button { padding: 8px 10px; font-size: 16px; }
 .rotate-btn, .rotate-row {
   min-width: 84px;
   min-height: 84px;

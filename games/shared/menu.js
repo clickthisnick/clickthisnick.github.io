@@ -1,9 +1,12 @@
 import { LAYOUT_KEY, normalizeLayout, nextRotation } from "./tilt.js";
 
 const DURATIONS = [60, 120, 180, 300];
+const MIN_DURATION = 5;
+const MAX_DURATION = 600;
 const LEGACY_MODE = "games.settings.mode";
 const LEGACY_DURATION = "games.settings.duration";
 const LEGACY_SOUND = "games.settings.sound";
+export const CONSOLE_KEY = "games.settings.console";
 
 export { nextRotation };
 
@@ -66,10 +69,42 @@ function choiceOf(group, value) {
   return group.fallback;
 }
 
+export function clampDuration(value, fallback) {
+  const n = Math.round(Number(value));
+  if (!Number.isFinite(n)) return fallback == null ? 60 : fallback;
+  return Math.max(MIN_DURATION, Math.min(MAX_DURATION, n));
+}
+
+export function readConsoleRotation(storage) {
+  return normalizeLayout(get(storage, CONSOLE_KEY));
+}
+
+export function writeConsoleRotation(turn, storage) {
+  const next = normalizeLayout(turn);
+  setItem(storage, CONSOLE_KEY, next);
+  return next;
+}
+
+export function runCountdown(overlay, label, done) {
+  const steps = ["3", "2", "1"];
+  let i = 0;
+  overlay.hidden = false;
+  function tick() {
+    if (i >= steps.length) {
+      overlay.hidden = true;
+      done();
+      return;
+    }
+    label.textContent = steps[i];
+    i += 1;
+    setTimeout(tick, 700);
+  }
+  tick();
+}
+
 function legacyDefaults(storage, profile) {
   const mode = get(storage, LEGACY_MODE) === "timed" ? "timed" : "free";
-  const raw = Number(get(storage, LEGACY_DURATION));
-  const duration = DURATIONS.indexOf(raw) === -1 ? 60 : raw;
+  const duration = clampDuration(get(storage, LEGACY_DURATION), 60);
   const rotation = normalizeLayout(get(storage, LAYOUT_KEY));
   const sound = get(storage, LEGACY_SOUND) === "off" ? "off" : "on";
   const settings = { mode: mode, duration: duration, rotation: rotation, sound: sound };
@@ -89,7 +124,7 @@ export function readGameSettings(slug, storage, profile) {
   const rotation = saved.rotation != null ? saved.rotation : saved.layout;
   const settings = {
     mode: saved.mode === "timed" ? "timed" : saved.mode === "free" ? "free" : fallback.mode,
-    duration: DURATIONS.indexOf(Number(saved.duration)) === -1 ? fallback.duration : Number(saved.duration),
+    duration: clampDuration(saved.duration, fallback.duration),
     rotation: rotation != null ? normalizeLayout(rotation) : fallback.rotation,
     sound: saved.sound === "off" ? "off" : saved.sound === "on" ? "on" : fallback.sound
   };
@@ -101,7 +136,9 @@ export function writeGameSettings(slug, patch, storage, profile) {
   const options = profile || gameProfile(slug);
   const next = Object.assign(readGameSettings(slug, storage, options), patch || {});
   next.rotation = normalizeLayout(next.rotation);
+  next.duration = clampDuration(next.duration, 60);
   setItem(storage, settingsKey(slug), JSON.stringify(next));
+  writeConsoleRotation(next.rotation, storage);
   return next;
 }
 
@@ -173,9 +210,10 @@ export function renderOptions(container, hooks) {
 
   const durationRow = document.createElement("div");
   durationRow.id = "durationRow";
-  durationRow.className = "choices";
-  durationRow.setAttribute("role", "group");
-  durationRow.setAttribute("aria-label", "Duration");
+  const chipRow = document.createElement("div");
+  chipRow.className = "choices";
+  chipRow.setAttribute("role", "group");
+  chipRow.setAttribute("aria-label", "Quick durations");
   const minuteLabels = ["1 min", "2 min", "3 min", "5 min"];
   const durationButtons = [];
   for (let i = 0; i < DURATIONS.length; i++) {
@@ -183,9 +221,52 @@ export function renderOptions(container, hooks) {
     const btn = choiceButton(minuteLabels[i], false);
     btn.setAttribute("data-seconds", String(seconds));
     btn.addEventListener("click", function () { save({ duration: seconds }); });
-    durationRow.appendChild(btn);
+    chipRow.appendChild(btn);
     durationButtons.push(btn);
   }
+  const stepper = document.createElement("div");
+  stepper.className = "stepper";
+  stepper.setAttribute("role", "group");
+  stepper.setAttribute("aria-label", "Duration in seconds");
+  const minus = choiceButton("−", false);
+  minus.id = "durMinus";
+  minus.setAttribute("aria-label", "Decrease 10 seconds");
+  const valueBtn = choiceButton("60", false);
+  valueBtn.id = "durValue";
+  valueBtn.setAttribute("aria-label", "Type a duration in seconds");
+  const plus = choiceButton("+", false);
+  plus.id = "durPlus";
+  plus.setAttribute("aria-label", "Increase 10 seconds");
+  const input = document.createElement("input");
+  input.id = "durInput";
+  input.type = "text";
+  input.inputMode = "numeric";
+  input.setAttribute("aria-label", "Duration in seconds");
+  input.hidden = true;
+  stepper.appendChild(minus);
+  stepper.appendChild(valueBtn);
+  stepper.appendChild(input);
+  stepper.appendChild(plus);
+  durationRow.appendChild(chipRow);
+  durationRow.appendChild(stepper);
+  minus.addEventListener("click", function () { save({ duration: current().duration - 10 }); });
+  plus.addEventListener("click", function () { save({ duration: current().duration + 10 }); });
+  function commitInput() {
+    save({ duration: input.value });
+    input.hidden = true;
+    valueBtn.hidden = false;
+  }
+  valueBtn.addEventListener("click", function () {
+    input.value = String(current().duration);
+    valueBtn.hidden = true;
+    input.hidden = false;
+    input.focus();
+    input.select();
+  });
+  input.addEventListener("keydown", function (e) {
+    if (e.key === "Enter") { e.preventDefault(); input.blur(); }
+  });
+  input.addEventListener("blur", commitInput);
 
   container.appendChild(modeNote);
   container.appendChild(modeRow);
@@ -237,6 +318,7 @@ export function renderOptions(container, hooks) {
     freeBtn.setAttribute("aria-pressed", s.mode === "free" ? "true" : "false");
     timedBtn.setAttribute("aria-pressed", s.mode === "timed" ? "true" : "false");
     durationRow.hidden = s.mode !== "timed";
+    valueBtn.textContent = String(s.duration);
     for (let i = 0; i < durationButtons.length; i++) {
       const seconds = Number(durationButtons[i].getAttribute("data-seconds"));
       durationButtons[i].setAttribute("aria-pressed", seconds === s.duration ? "true" : "false");
