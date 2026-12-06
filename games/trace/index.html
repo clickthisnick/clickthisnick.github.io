@@ -58,7 +58,7 @@ const game = {
   point: function (view, time) {
     const cx = view.w / 2;
     const cy = (view.h + view.safe) / 2;
-    const rx = Math.max(40, view.w * 0.28);
+    const rx = Math.min(view.w * 0.4, Math.max(40, view.w * 0.28));
     const ry = Math.max(30, (view.h - view.safe) * 0.22);
     return {
       x: cx + Math.sin(time * OLD_X) * rx,
