@@ -12,7 +12,10 @@
 <canvas id="gameCanvas">Tilt Snake draws the snake here.</canvas>
 <script type="module">
 import { mountGame } from "/games/shared/shell.js";
-import { rampSpeed, tiltResponse, SPEED } from "/games/shared/tilt.js";
+import { rampSpeed, tiltResponse } from "/games/shared/tilt.js";
+import { tuningFor } from "/games/shared/tuning.js";
+
+const tune = tuningFor("tilt-snake");
 
 const game = {
   cols: 12,
@@ -63,9 +66,9 @@ const game = {
       const d = horiz ? [s.x > 0 ? 1 : -1, 0] : [0, s.y > 0 ? 1 : -1];
       if (d[0] !== -this.dir[0] || d[1] !== -this.dir[1]) this.next = d;
     }
-    const urge = Math.min(1, Math.hypot(tiltResponse(s.x), tiltResponse(s.y)));
-    this.pace = rampSpeed(this.pace, urge, view.dt, 1);
-    const interval = 0.16 / (1 + this.pace * (SPEED.boost - 1));
+    const urge = Math.min(1, Math.hypot(tiltResponse(s.x, tune.power, tune.dead), tiltResponse(s.y, tune.power, tune.dead)));
+    this.pace = rampSpeed(this.pace, urge, view.dt, 1, tune);
+    const interval = 0.16 / (1 + this.pace * (tune.boost - 1));
     this.acc += view.dt;
     if (this.acc > interval) {
       this.acc = 0;

@@ -12,21 +12,20 @@
 <canvas id="gameCanvas">Beat Lean draws arrows traveling to a hit line.</canvas>
 <script type="module">
 import { mountGame } from "/games/shared/shell.js";
-import { bestKey, readBest } from "/games/shared/best.js";
+import { soundOn, readGameSettings } from "/games/shared/menu.js";
 import { BEAT_SPEEDS, bpmAt, judgeLean, pointsFor } from "/games/shared/beat.js";
 
 const NAMES = ["up", "right", "down", "left"];
 const SPEED_KEY = "games.beat-lean.speed";
 
 function loadSpeed() {
+  const saved = readGameSettings("beat-lean").speed;
+  if (BEAT_SPEEDS[saved]) return saved;
   try {
-    const saved = localStorage.getItem(SPEED_KEY);
-    if (BEAT_SPEEDS[saved]) return saved;
+    const older = localStorage.getItem(SPEED_KEY);
+    if (BEAT_SPEEDS[older]) return older;
   } catch (err) { /* private mode */ }
   return "slow";
-}
-function saveSpeed(name) {
-  try { localStorage.setItem(SPEED_KEY, name); } catch (err) { /* private mode */ }
 }
 function pointed(stick) {
   if (Math.hypot(stick.x, stick.y) < 0.58) return -1;
@@ -51,10 +50,10 @@ function drawArrow(ctx, x, y, dir, size) {
   ctx.restore();
 }
 
-let speedName = loadSpeed();
 let audio;
 
 function tick(freq) {
+  if (!soundOn("beat-lean")) return;
   try {
     const Ctx = window.AudioContext || window.webkitAudioContext;
     if (!Ctx) return;
@@ -94,7 +93,7 @@ const game = {
   step: function (view) {
     this.elapsed += view.dt;
     this.bannerT = Math.max(0, this.bannerT - view.dt);
-    const bpm = bpmAt(this.elapsed, BEAT_SPEEDS[speedName]);
+    const bpm = bpmAt(this.elapsed, BEAT_SPEEDS[loadSpeed()]);
     const beat = 60 / bpm;
     const dirNow = pointed(view.stick);
     if (this.needCenter && dirNow === -1) this.needCenter = false;
@@ -137,7 +136,7 @@ const game = {
     ctx.stroke();
     for (let n = 0; n < this.notes.length; n++) {
       const note = this.notes[n];
-      const travel = 60 / bpmAt(this.elapsed, BEAT_SPEEDS[speedName]) * 2;
+      const travel = 60 / bpmAt(this.elapsed, BEAT_SPEEDS[loadSpeed()]) * 2;
       const u = 1 - (note.hitAt - this.elapsed) / travel;
       const y = view.safe + (line - view.safe) * Math.max(0, Math.min(1.15, u));
       drawArrow(ctx, view.w / 2, y, note.dir, 28);
@@ -152,45 +151,11 @@ const game = {
   }
 };
 
-function paintSpeed(row) {
-  const buttons = row.querySelectorAll("button");
-  for (let i = 0; i < buttons.length; i++) {
-    buttons[i].setAttribute("aria-pressed", buttons[i].getAttribute("data-speed") === speedName ? "true" : "false");
-  }
-}
-
 mountGame({
   slug: "beat-lean",
   title: "Beat Lean",
   blurb: "Arrows arrive on the beat. Lean that way as they cross the line. Come back to center between leans.",
-  bestExtra: function () { return speedName; },
-  decorate: function (screen) {
-    const row = document.createElement("div");
-    row.className = "choices";
-    row.setAttribute("role", "group");
-    row.setAttribute("aria-label", "Beat speed");
-    const names = ["slow", "medium", "fast"];
-    const labels = ["Slow", "Medium", "Fast"];
-    for (let i = 0; i < names.length; i++) {
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.textContent = labels[i];
-      btn.setAttribute("data-speed", names[i]);
-      btn.addEventListener("click", function () {
-        speedName = names[i];
-        saveSpeed(speedName);
-        paintSpeed(row);
-        const timed = document.getElementById("modeTimed").getAttribute("aria-pressed") === "true";
-        const picked = document.querySelector("#durationRow button[aria-pressed='true']");
-        const seconds = picked ? Number(picked.getAttribute("data-seconds")) : 60;
-        const best = readBest(bestKey("beat-lean", timed ? "timed" : "free", seconds, speedName));
-        document.getElementById("startBest").textContent = best == null ? "None yet" : String(best);
-      });
-      row.appendChild(btn);
-    }
-    paintSpeed(row);
-    screen.insertBefore(row, document.getElementById("startBtn"));
-  },
+  bestExtra: function () { return loadSpeed(); },
   game: game
 });
 </script>

@@ -12,7 +12,10 @@
 <canvas id="gameCanvas">Basket Catch draws falling fruit and a basket here.</canvas>
 <script type="module">
 import { mountGame } from "/games/shared/shell.js";
-import { rampSpeed, containSpeed, SPEED } from "/games/shared/tilt.js";
+import { rampSpeed, containSpeed } from "/games/shared/tilt.js";
+import { tuningFor } from "/games/shared/tuning.js";
+
+const tune = tuningFor("basket-catch");
 
 function apple(ctx, x, y, r) {
   ctx.fillStyle = "#d7261e";
@@ -185,7 +188,7 @@ const game = {
         vy: 120 + Math.random() * 90
       });
     }
-    this.vx = rampSpeed(this.vx, view.stick.x, view.dt, SPEED.cruise);
+    this.vx = rampSpeed(this.vx, view.stick.x, view.dt, tune.cruise, tune);
     const moved = containSpeed(this.x + this.vx * view.dt, this.vx, 0.08, 0.92);
     this.x = moved.pos;
     this.vx = moved.velocity;

@@ -1,29 +1,23 @@
+import { DEFAULT_TUNING } from "./tuning.js";
+
 /**
  * Plank-board steering. The phone lies roughly flat, so control is the
  * lean away from a calibrated pose, not an absolute pitch.
  *
  * Screen +x is to the right. Screen +y is toward the bottom.
  * At angle 0, +gamma (right side down) is +x and +beta is +y.
- * Settings live in localStorage under games.settings.tilt.
+ * Gain comes from games/shared/tuning.js. Right on the rotated screen stays right.
  */
 
-export const SETTINGS_KEY = "games.settings.tilt";
 export const LAYOUT_KEY = "games.settings.layout";
 
 export const DEFAULT_TILT = {
   sensitivityX: 1,
   sensitivityY: 1.8,
-  invertY: false,
   deadZone: 1.5,
   rangeX: 30,
   rangeY: 14
 };
-
-const LEVELS = [
-  ["Low", 1.2],
-  ["Medium", 1.8],
-  ["High", 2.6]
-];
 
 function norm(deg) {
   return ((deg % 360) + 360) % 360;
@@ -50,21 +44,33 @@ function signed(n) {
   return value;
 }
 
+/** 0, 90, 180, or 270. Older names still resolve: left is 90, right is 270. */
 export function normalizeLayout(name) {
-  if (name === "left" || name === "right") return name;
-  return "portrait";
+  if (name === "left" || name === 90 || name === "90") return 90;
+  if (name === "right" || name === 270 || name === "270") return 270;
+  if (name === 180 || name === "180") return 180;
+  return 0;
+}
+
+export function nextRotation(name) {
+  const turn = normalizeLayout(name);
+  if (turn === 0) return 90;
+  if (turn === 90) return 180;
+  if (turn === 180) return 270;
+  return 0;
 }
 
 /**
- * Player view on top of the browser axes. Rotation lock keeps the browser
- * in portrait, so Landscape left and Landscape right swap the axes and
- * differ by a sign. Portrait leaves the axes alone.
+ * Player view on top of the browser axes. The stage is rotated clockwise
+ * by this many degrees, so each step swaps or flips the tilt axes.
  */
 export function applyLayout(mapped, layout) {
   const x = signed(mapped && mapped.x);
   const y = signed(mapped && mapped.y);
-  if (layout === "left") return { x: y, y: signed(-x) };
-  if (layout === "right") return { x: signed(-y), y: x };
+  const turn = normalizeLayout(layout);
+  if (turn === 90) return { x: y, y: signed(-x) };
+  if (turn === 270) return { x: signed(-y), y: x };
+  if (turn === 180) return { x: signed(-x), y: signed(-y) };
   return { x: x, y: y };
 }
 
@@ -76,14 +82,7 @@ export function applyLayout(mapped, layout) {
  * cruise is the full-lean speed for games that used to pin position to the
  * stick, in playfield-widths per second.
  */
-export const SPEED = {
-  power: 1.8,
-  dead: 0.06,
-  accel: 1.15,
-  brake: 5.5,
-  boost: 2.5,
-  cruise: 2.4
-};
+export const SPEED = DEFAULT_TUNING;
 
 export function tiltResponse(stick, power, dead) {
   const curve = power == null ? SPEED.power : power;
@@ -132,27 +131,31 @@ export function mapToScreen(beta, gamma, angle, layout) {
 
 /** Where the rotated stage sits so a portrait viewport shows a landscape playfield. */
 export function stagePlacement(layout, vw, vh) {
-  const name = normalizeLayout(layout);
+  const turn = normalizeLayout(layout);
   const width = Math.max(1, Number(vw) || 1);
   const height = Math.max(1, Number(vh) || 1);
-  if (name === "left") {
-    return { layout: name, w: height, h: width, top: 0, left: width, transform: "rotate(90deg)" };
+  if (turn === 90) {
+    return { layout: 90, w: height, h: width, top: 0, left: width, transform: "rotate(90deg)", origin: "top left" };
   }
-  if (name === "right") {
-    return { layout: name, w: height, h: width, top: height, left: 0, transform: "rotate(-90deg)" };
+  if (turn === 270) {
+    return { layout: 270, w: height, h: width, top: height, left: 0, transform: "rotate(270deg)", origin: "top left" };
   }
-  return { layout: "portrait", w: width, h: height, top: 0, left: 0, transform: "none" };
+  if (turn === 180) {
+    return { layout: 180, w: width, h: height, top: 0, left: 0, transform: "rotate(180deg)", origin: "center center" };
+  }
+  return { layout: 0, w: width, h: height, top: 0, left: 0, transform: "none", origin: "top left" };
 }
 
 export function applyStage(el, layout, vw, vh) {
   const place = stagePlacement(layout, vw, vh);
   if (!el) return place;
-  el.setAttribute("data-layout", place.layout);
+  el.setAttribute("data-layout", String(place.layout));
   el.style.width = place.w + "px";
   el.style.height = place.h + "px";
   el.style.top = place.top + "px";
   el.style.left = place.left + "px";
   el.style.transform = place.transform;
+  el.style.transformOrigin = place.origin;
   return place;
 }
 
@@ -161,8 +164,10 @@ export function pointerNorm(layout, clientX, clientY, rect) {
   const box = rect || { left: 0, top: 0, width: 1, height: 1 };
   const u = (clientX - box.left) / Math.max(1, box.width);
   const v = (clientY - box.top) / Math.max(1, box.height);
-  if (layout === "left") return { x: clamp(v * 2 - 1), y: clamp((1 - u) * 2 - 1) };
-  if (layout === "right") return { x: clamp((1 - v) * 2 - 1), y: clamp(u * 2 - 1) };
+  const turn = normalizeLayout(layout);
+  if (turn === 90) return { x: clamp(v * 2 - 1), y: clamp((1 - u) * 2 - 1) };
+  if (turn === 270) return { x: clamp((1 - v) * 2 - 1), y: clamp(u * 2 - 1) };
+  if (turn === 180) return { x: clamp((1 - u) * 2 - 1), y: clamp((1 - v) * 2 - 1) };
   return { x: clamp(u * 2 - 1), y: clamp(v * 2 - 1) };
 }
 
@@ -176,11 +181,9 @@ function axis(delta, range, sensitivity, dead) {
 export function steer(mapped, baseline, settings) {
   const s = Object.assign({}, DEFAULT_TILT, settings || {});
   const base = baseline || { x: 0, y: 0 };
-  let y = axis(mapped.y - base.y, s.rangeY, s.sensitivityY, s.deadZone);
-  if (s.invertY) y = -y;
   return {
     x: axis(mapped.x - base.x, s.rangeX, s.sensitivityX, s.deadZone),
-    y
+    y: axis(mapped.y - base.y, s.rangeY, s.sensitivityY, s.deadZone)
   };
 }
 
@@ -194,19 +197,19 @@ function storeOf(storage) {
   return null;
 }
 
-function loadSettings(storage) {
+function gain(tuning) {
+  const t = tuning || {};
+  const scale = typeof t.sensitivity === "number" ? t.sensitivity : 1;
+  return {
+    sensitivityX: typeof t.sensitivityX === "number" ? t.sensitivityX : DEFAULT_TILT.sensitivityX * scale,
+    sensitivityY: typeof t.sensitivityY === "number" ? t.sensitivityY : DEFAULT_TILT.sensitivityY * scale
+  };
+}
+
+function dropOldTiltKey(storage) {
   const store = storeOf(storage);
-  const settings = Object.assign({}, DEFAULT_TILT);
-  if (!store) return settings;
-  try {
-    const raw = store.getItem(SETTINGS_KEY);
-    if (!raw) return settings;
-    const parsed = JSON.parse(raw);
-    if (parsed && typeof parsed === "object") Object.assign(settings, parsed);
-  } catch (err) {
-    /* keep defaults */
-  }
-  return settings;
+  if (!store) return;
+  try { store.removeItem("games.settings.tilt"); } catch (err) { /* private mode */ }
 }
 
 function readLayout(storage) {
@@ -229,23 +232,6 @@ function writeLayout(storage, name) {
   }
 }
 
-function saveSettings(storage, settings) {
-  const store = storeOf(storage);
-  if (!store) return;
-  try {
-    store.setItem(SETTINGS_KEY, JSON.stringify({
-      sensitivityX: settings.sensitivityX,
-      sensitivityY: settings.sensitivityY,
-      invertY: !!settings.invertY,
-      deadZone: settings.deadZone,
-      rangeX: settings.rangeX,
-      rangeY: settings.rangeY
-    }));
-  } catch (err) {
-    /* storage blocked */
-  }
-}
-
 function nowMs(clock) {
   if (clock) return clock();
   if (typeof performance !== "undefined" && performance.now) return performance.now();
@@ -258,7 +244,8 @@ function nowMs(clock) {
 export function createTilt(options) {
   const opts = options || {};
   const win = opts.win || (typeof window !== "undefined" ? window : {});
-  const settings = loadSettings(opts.storage);
+  dropOldTiltKey(opts.storage);
+  const settings = Object.assign({}, DEFAULT_TILT, gain(opts.tuning));
   let layout = readLayout(opts.storage);
   let angle = screenAngle(win);
   let lastBeta = 0;
@@ -277,9 +264,9 @@ export function createTilt(options) {
     return mapToScreen(lastBeta, lastGamma, angle, layout);
   }
 
-  function setLayout(name) {
+  function setLayout(name, persist) {
     const next = normalizeLayout(name);
-    writeLayout(opts.storage, next);
+    if (persist !== false) writeLayout(opts.storage, next);
     if (next === layout) return;
     layout = next;
     out.x = 0;
@@ -386,8 +373,9 @@ export function createTilt(options) {
   }
 
   function updateSettings(partial) {
-    Object.assign(settings, partial || {});
-    saveSettings(opts.storage, settings);
+    const next = Object.assign({}, partial || {});
+    delete next.invertY;
+    Object.assign(settings, next);
   }
 
   function attachKeyboard() {
@@ -425,51 +413,6 @@ export function createTilt(options) {
     attachKeyboard,
     attachPointer
   };
-}
-
-/** Up/down sensitivity and invert. Every button is type="button". */
-export function bindTiltSettings(container, tilt) {
-  if (!container || !tilt) return;
-  container.textContent = "";
-  const note = document.createElement("p");
-  note.textContent = "Up/down sensitivity";
-  const row = document.createElement("div");
-  row.className = "choices";
-  row.setAttribute("role", "group");
-  row.setAttribute("aria-label", "Up and down sensitivity");
-  const current = tilt.settings();
-  const buttons = [];
-  for (let i = 0; i < LEVELS.length; i++) {
-    const label = LEVELS[i][0];
-    const value = LEVELS[i][1];
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.textContent = label;
-    btn.setAttribute("aria-pressed", Math.abs(current.sensitivityY - value) < 0.05 ? "true" : "false");
-    btn.addEventListener("click", function () {
-      tilt.updateSettings({ sensitivityY: value });
-      for (let j = 0; j < buttons.length; j++) {
-        buttons[j].setAttribute("aria-pressed", buttons[j] === btn ? "true" : "false");
-      }
-    });
-    buttons.push(btn);
-    row.appendChild(btn);
-  }
-  const invert = document.createElement("button");
-  invert.type = "button";
-  invert.textContent = "Invert up/down";
-  invert.setAttribute("aria-pressed", current.invertY ? "true" : "false");
-  invert.addEventListener("click", function () {
-    const next = !tilt.settings().invertY;
-    tilt.updateSettings({ invertY: next });
-    invert.setAttribute("aria-pressed", next ? "true" : "false");
-  });
-  const invertRow = document.createElement("div");
-  invertRow.className = "choices";
-  invertRow.appendChild(invert);
-  container.appendChild(note);
-  container.appendChild(row);
-  container.appendChild(invertRow);
 }
 
 const LAYOUT_CHOICES = [

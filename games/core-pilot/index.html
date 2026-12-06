@@ -79,15 +79,47 @@
   }
   .clock-up { color: #04241f; background: #7dffe8; }
   .clock-down { color: #2a1600; background: #ffb020; }
-  #recenterBtn,
-  #endBtn {
-    pointer-events: auto;
-    margin: 0;
+  .pause-btn {
+    position: absolute;
+    right: max(12px, env(safe-area-inset-right));
+    bottom: max(12px, env(safe-area-inset-bottom));
+    z-index: 12;
+    min-width: 112px;
+    min-height: 56px;
+    font-size: 22px;
   }
-  #recenterBtn { margin-left: auto; }
+  .sheet {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 30;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    max-height: 100%;
+    overflow: auto;
+    padding: 16px 16px max(16px, env(safe-area-inset-bottom));
+    background: rgba(10, 10, 26, 0.97);
+  }
+  .sheet h2 { margin: 0; font-size: 28px; }
+  .sheet button, .sheet a.sheet-link {
+    width: 100%;
+    min-height: 48px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .sheet a.sheet-link { color: #9ad7ff; font-weight: 700; text-decoration: none; font-size: 18px; }
+  .settings-summary { margin: 0; color: #c9e7ff; font-weight: 700; }
+  .play-row { display: flex; align-items: center; justify-content: center; gap: 16px; width: min(100%, 420px); }
+  .play-btn { min-height: 84px; min-width: 58%; font-size: 32px; }
+  .rotate-btn, .rotate-row { min-width: 84px; min-height: 84px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+  .rotate-row { width: 100%; min-height: 56px; font-size: 20px; }
+  #stage[data-layout="90"] .screen, #stage[data-layout="270"] .screen { justify-content: flex-start; }
   button {
-    min-height: 44px;
-    min-width: 44px;
+    min-height: 48px;
+    min-width: 48px;
     padding: 10px 18px;
     font: 700 18px/1.2 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     color: #0a0a1a;
@@ -203,38 +235,33 @@
 <body data-running="false">
 <div id="stage">
 <canvas id="gameCanvas">Core Pilot draws the ship, orbs, and asteroids here.</canvas>
+<div id="startScreen" class="screen">
+  <a class="back-link" href="/games/">Back</a>
+  <h1>Core Pilot</h1>
+  <p id="startSummary" class="settings-summary"></p>
+  <div class="play-row">
+    <button type="button" id="rotateBtn" class="rotate-btn" aria-label="Rotate"></button>
+    <button type="button" id="startBtn" class="play-btn">Play</button>
+  </div>
+  <p>Tilt the phone to steer. Collect orbs. A hit costs points, then you keep the plank.</p>
+  <div id="optionChips"></div>
+</div>
 <div id="hud" hidden aria-hidden="true">
   <p class="hud-stat">Score <span id="score">0</span></p>
   <p class="hud-stat">Best <span id="best">None yet</span></p>
   <p id="clock" class="clock-up"><span id="clockLabel">Elapsed</span> <span id="clockArrow">▲</span> <span id="clockTime">00:00</span></p>
-  <button type="button" id="recenterBtn" hidden>Recenter</button>
-  <button type="button" id="endBtn" hidden>End</button>
+</div>
+<button type="button" id="pauseBtn" class="pause-btn" hidden>Pause</button>
+<div id="pauseSheet" class="sheet" hidden>
+  <p id="pauseSummary" class="settings-summary"></p>
+  <button type="button" id="resumeBtn">Resume</button>
+  <button type="button" id="pauseRotate" class="rotate-row">Rotate</button>
+  <button type="button" id="recenterBtn">Recenter</button>
+  <button type="button" id="restartBtn">Restart</button>
+  <a class="sheet-link" href="/games/">Back to games</a>
 </div>
 <p id="hitAnnounce" class="sr-only" aria-live="assertive"></p>
 
-<div id="startScreen" class="screen">
-  <h1>Core Pilot</h1>
-  <p>Tilt the phone to steer. Collect orbs. A hit costs points, then you keep the plank.</p>
-  <p>Works in portrait or landscape. Hold your plank, then tap Start. That pose is the center. Lean to steer, and tap Recenter if you shift.</p>
-  <div id="tiltSettings"></div>
-  <div id="layoutSettings"></div>
-  <div class="choices" role="group" aria-label="Mode">
-    <button type="button" id="modeFree" aria-pressed="true">Free Play</button>
-    <button type="button" id="modeTimed" aria-pressed="false">Timed</button>
-  </div>
-  <p id="modeHelp">No time limit. The clock counts up until you tap End.</p>
-  <div id="durationRow" class="choices" role="group" aria-label="Duration" hidden>
-    <button type="button" data-seconds="60" aria-pressed="true">1 min</button>
-    <button type="button" data-seconds="120" aria-pressed="false">2 min</button>
-    <button type="button" data-seconds="180" aria-pressed="false">3 min</button>
-    <button type="button" data-seconds="300" aria-pressed="false">5 min</button>
-  </div>
-  <p id="clockPreview" class="clock-up">Elapsed ▲ 00:00</p>
-  <p>Best <span id="startBest">None yet</span></p>
-  <button type="button" id="startBtn" class="primary">Start</button>
-  <p id="permNote">Motion sensors required. Allow access when prompted.</p>
-  <a class="back-link" href="/games/">All games</a>
-</div>
 
 <div id="summaryScreen" class="screen" hidden>
   <h1 id="summaryTitle" tabindex="-1">Plank complete</h1>
@@ -250,9 +277,11 @@
 </div>
 
 <script type="module">
-import { createTilt, bindTiltSettings, bindLayoutSettings, applyStage, rampSpeed, SPEED } from "/games/shared/tilt.js";
+import { createTilt, applyStage, rampSpeed } from "/games/shared/tilt.js";
+import { tuningFor } from "/games/shared/tuning.js";
 import { formatClock, clockParts, modeName } from "/games/shared/modes.js";
 import { bestKey, readBest, recordScore } from "/games/shared/best.js";
+import { readGameSettings, writeGameSettings, settingsSummary, renderOptions, nextRotation, ROTATE_ICON } from "/games/shared/menu.js";
 
   var stage = document.getElementById("stage");
   var canvas = document.getElementById("gameCanvas");
@@ -264,27 +293,16 @@ import { bestKey, readBest, recordScore } from "/games/shared/best.js";
   var clockLabelEl = document.getElementById("clockLabel");
   var clockArrowEl = document.getElementById("clockArrow");
   var clockTimeEl = document.getElementById("clockTime");
-  var endBtn = document.getElementById("endBtn");
+  var pauseBtn = document.getElementById("pauseBtn");
+  var startScreen = document.getElementById("startScreen");
+  var pauseSheet = document.getElementById("pauseSheet");
   var recenterBtn = document.getElementById("recenterBtn");
-  var tilt = createTilt();
+  var tune = tuningFor("core-pilot");
+  var tilt = createTilt({ tuning: tune });
   tilt.attachKeyboard();
   tilt.attachPointer(canvas);
-  bindTiltSettings(document.getElementById("tiltSettings"), tilt);
-  bindLayoutSettings(document.getElementById("layoutSettings"), function (name) {
-    tilt.setLayout(name);
-    onResize();
-  });
   var hitAnnounce = document.getElementById("hitAnnounce");
-  var startScreen = document.getElementById("startScreen");
   var summaryScreen = document.getElementById("summaryScreen");
-  var modeFreeBtn = document.getElementById("modeFree");
-  var modeTimedBtn = document.getElementById("modeTimed");
-  var modeHelp = document.getElementById("modeHelp");
-  var durationRow = document.getElementById("durationRow");
-  var clockPreview = document.getElementById("clockPreview");
-  var startBestEl = document.getElementById("startBest");
-  var startBtn = document.getElementById("startBtn");
-  var permNote = document.getElementById("permNote");
   var summaryTitle = document.getElementById("summaryTitle");
   var summaryMode = document.getElementById("summaryMode");
   var newBestEl = document.getElementById("newBest");
@@ -293,7 +311,10 @@ import { bestKey, readBest, recordScore } from "/games/shared/best.js";
   var finalTimeEl = document.getElementById("finalTime");
   var finalBestEl = document.getElementById("finalBest");
   var againBtn = document.getElementById("againBtn");
-  var durationButtons = Array.prototype.slice.call(durationRow.querySelectorAll("button"));
+  document.getElementById("rotateBtn").innerHTML = ROTATE_ICON;
+  document.getElementById("pauseRotate").insertAdjacentHTML("afterbegin", ROTATE_ICON);
+  var opened = readGameSettings("core-pilot");
+  tilt.setLayout(opened.rotation, false);
 
   var HIT_PENALTY = 100;
   var ORB_POINTS = 50;
@@ -305,9 +326,10 @@ import { bestKey, readBest, recordScore } from "/games/shared/best.js";
   var W = 0;
   var H = 0;
   var dpr = 1;
-  var mode = "free";
-  var duration = 60;
+  var mode = opened.mode;
+  var duration = opened.duration;
   var running = false;
+  var paused = false;
   var score = 0;
   var elapsedMs = 0;
   var awardedSeconds = 0;
@@ -347,31 +369,25 @@ import { bestKey, readBest, recordScore } from "/games/shared/best.js";
     paintClock(clockEl, clockLabelEl, clockArrowEl, clockTimeEl);
   }
 
-  function paintPreview() {
-    var parts = clockParts(mode, 0, duration);
-    clockPreview.className = parts.className;
-    clockPreview.textContent = parts.text;
-    modeHelp.textContent = mode === "timed"
-      ? "The clock counts down and the plank ends at 0:00."
-      : "No time limit. The clock counts up until you tap End.";
-    var best = readBest(bestKey("core-pilot", mode, duration));
-    startBestEl.textContent = best == null ? "None yet" : String(best);
+  function paintSummary() {
+    var line = settingsSummary(readGameSettings("core-pilot"));
+    document.getElementById("startSummary").textContent = line;
+    document.getElementById("pauseSummary").textContent = line;
   }
-
-  function setMode(next) {
-    mode = next;
-    modeFreeBtn.setAttribute("aria-pressed", next === "free" ? "true" : "false");
-    modeTimedBtn.setAttribute("aria-pressed", next === "timed" ? "true" : "false");
-    durationRow.hidden = next !== "timed";
-    paintPreview();
+  function rotateGame() {
+    var next = writeGameSettings("core-pilot", { rotation: nextRotation(tilt.layout()) });
+    tilt.setLayout(next.rotation, false);
+    onResize();
+    paintSummary();
   }
-
-  function setDuration(seconds) {
-    duration = seconds;
-    durationButtons.forEach(function (btn) {
-      btn.setAttribute("aria-pressed", Number(btn.getAttribute("data-seconds")) === seconds ? "true" : "false");
-    });
-    paintPreview();
+  function showStart() {
+    running = false;
+    paused = false;
+    pauseSheet.hidden = true;
+    summaryScreen.hidden = true;
+    setRunning(false);
+    startScreen.hidden = false;
+    document.getElementById("startBtn").focus();
   }
 
   function scaleList(list, sx, sy) {
@@ -499,8 +515,7 @@ import { bestKey, readBest, recordScore } from "/games/shared/best.js";
   function setRunning(next) {
     running = next;
     document.body.dataset.running = next ? "true" : "false";
-    endBtn.hidden = !next;
-    recenterBtn.hidden = !next;
+    pauseBtn.hidden = !next;
     hud.hidden = !next;
     hud.setAttribute("aria-hidden", next ? "false" : "true");
   }
@@ -520,8 +535,10 @@ import { bestKey, readBest, recordScore } from "/games/shared/best.js";
     var parts = clockParts(mode, elapsedSeconds(), duration);
     finalClock.className = parts.className;
     finalClock.textContent = parts.text;
-    summaryScreen.hidden = false;
+    paused = false;
+    pauseSheet.hidden = true;
     startScreen.hidden = true;
+    summaryScreen.hidden = false;
     paintHud();
     summaryTitle.focus();
   }
@@ -546,6 +563,8 @@ import { bestKey, readBest, recordScore } from "/games/shared/best.js";
     shipVy = 0;
     ship.x = W / 2;
     ship.y = Math.min(H * 0.72, H - ship.size - 16);
+    paused = false;
+    pauseSheet.hidden = true;
     startScreen.hidden = true;
     summaryScreen.hidden = true;
     setRunning(true);
@@ -562,7 +581,7 @@ import { bestKey, readBest, recordScore } from "/games/shared/best.js";
   }
 
   function update(dt) {
-    if (!running) return;
+    if (!running || paused) return;
     elapsedMs += dt * 1000;
     if (mode === "timed" && elapsedMs >= duration * 1000) {
       elapsedMs = duration * 1000;
@@ -576,9 +595,9 @@ import { bestKey, readBest, recordScore } from "/games/shared/best.js";
     tiltX = stick.x;
     tiltY = stick.y;
 
-    var speed = 420 * SPEED.boost;
-    shipVx = rampSpeed(shipVx, tiltX, dt, speed);
-    shipVy = rampSpeed(shipVy, tiltY, dt, speed);
+    var speed = 420 * tune.boost;
+    shipVx = rampSpeed(shipVx, tiltX, dt, speed, tune);
+    shipVy = rampSpeed(shipVy, tiltY, dt, speed, tune);
     ship.x += shipVx * dt;
     ship.y += shipVy * dt;
     clampShip();
@@ -764,37 +783,60 @@ import { bestKey, readBest, recordScore } from "/games/shared/best.js";
     requestAnimationFrame(loop);
   }
 
-  modeFreeBtn.addEventListener("click", function () { setMode("free"); });
-  modeTimedBtn.addEventListener("click", function () { setMode("timed"); });
-  durationButtons.forEach(function (btn) {
-    btn.addEventListener("click", function () {
-      setDuration(Number(btn.getAttribute("data-seconds")));
-    });
-  });
-  startBtn.addEventListener("click", function () {
-    tilt.requestPermission().then(function (ok) {
+  function engage(recenter) {
+    return tilt.requestPermission().then(function () {
       tilt.start();
-      tilt.recenter();
-      if (!ok) {
-        permNote.textContent = "Motion sensors unavailable. Arrow keys, WASD, or touch steer instead.";
-      }
+      if (recenter) tilt.recenter();
+    });
+  }
+  function pauseGame() {
+    if (!running || paused) return;
+    paused = true;
+    pauseBtn.hidden = true;
+    paintSummary();
+    pauseSheet.hidden = false;
+    document.getElementById("resumeBtn").focus();
+  }
+  function resumeGame() {
+    paused = false;
+    pauseSheet.hidden = true;
+    pauseBtn.hidden = !running;
+    lastStamp = 0;
+  }
+  renderOptions(document.getElementById("optionChips"), {
+    slug: "core-pilot",
+    onChange: function (next) {
+      mode = next.mode;
+      duration = next.duration;
+      paintSummary();
+    }
+  });
+  paintSummary();
+  document.getElementById("rotateBtn").addEventListener("click", rotateGame);
+  document.getElementById("pauseRotate").addEventListener("click", rotateGame);
+  document.getElementById("startBtn").addEventListener("click", function () {
+    var locked = writeGameSettings("core-pilot", {});
+    mode = locked.mode;
+    duration = locked.duration;
+    engage(true).then(function () {
+      onResize();
       startGame();
     });
   });
+  pauseBtn.addEventListener("click", pauseGame);
+  document.getElementById("resumeBtn").addEventListener("click", resumeGame);
   recenterBtn.addEventListener("click", function () { tilt.recenter(); });
-  endBtn.addEventListener("click", finishSession);
-  againBtn.addEventListener("click", function () {
-    summaryScreen.hidden = true;
-    startScreen.hidden = false;
-    setRunning(false);
-    paintPreview();
-    startBtn.focus();
+  document.getElementById("restartBtn").addEventListener("click", showStart);
+  againBtn.addEventListener("click", showStart);
+  window.addEventListener("pagehide", function () {
+    if (running) recordScore("core-pilot", mode, duration, score);
   });
   window.addEventListener("keydown", function (e) {
     if (running && e.key.indexOf("Arrow") === 0) e.preventDefault();
     if (e.key === "Escape" && running) {
       e.preventDefault();
-      finishSession();
+      if (paused) resumeGame();
+      else pauseGame();
     }
   });
   window.addEventListener("resize", onResize);
@@ -803,10 +845,9 @@ import { bestKey, readBest, recordScore } from "/games/shared/best.js";
   if (screen.orientation && screen.orientation.addEventListener) {
     screen.orientation.addEventListener("change", onResize);
   }
+  stage.addEventListener("pointerdown", function () { engage(false); });
 
   onResize();
-  setMode("free");
-  setDuration(60);
   paintHud();
   requestAnimationFrame(loop);
 </script>

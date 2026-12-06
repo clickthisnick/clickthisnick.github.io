@@ -13,7 +13,10 @@
 <script type="module">
 import { mountGame } from "/games/shared/shell.js";
 import { makeScene, onTarget } from "/games/shared/hunt.js";
-import { rampSpeed, containSpeed, SPEED } from "/games/shared/tilt.js";
+import { rampSpeed, containSpeed } from "/games/shared/tilt.js";
+import { tuningFor } from "/games/shared/tuning.js";
+
+const tune = tuningFor("spotlight-hunt");
 
 function drawShape(ctx, obj, x, y, size) {
   ctx.fillStyle = obj.color;
@@ -72,8 +75,8 @@ const game = {
       const obj = this.scene.objects[i];
       drawShape(ctx, obj, obj.x * view.w, view.safe + obj.y * (view.h - view.safe), size);
     }
-    this.vx = rampSpeed(this.vx, view.stick.x, view.dt, SPEED.cruise);
-    this.vy = rampSpeed(this.vy, view.stick.y, view.dt, SPEED.cruise);
+    this.vx = rampSpeed(this.vx, view.stick.x, view.dt, tune.cruise, tune);
+    this.vy = rampSpeed(this.vy, view.stick.y, view.dt, tune.cruise, tune);
     const movedX = containSpeed(this.x + this.vx * view.dt, this.vx, 0.06, 0.94);
     const movedY = containSpeed(this.y + this.vy * view.dt, this.vy, 0.08, 0.92);
     this.x = movedX.pos;

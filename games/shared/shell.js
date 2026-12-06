@@ -1,8 +1,8 @@
-import { createTilt, bindTiltSettings, bindLayoutSettings, applyStage } from "./tilt.js";
+import { createTilt, applyStage } from "./tilt.js";
+import { tuningFor } from "./tuning.js";
 import { formatClock, clockParts, modeName } from "./modes.js";
 import { bestKey, readBest, recordScore } from "./best.js";
-
-const DURATIONS = [60, 120, 180, 300];
+import { readGameSettings, writeGameSettings, settingsSummary, renderOptions, nextRotation, gameProfile, ROTATE_ICON } from "./menu.js";
 
 function showBest(el, slug, mode, duration, extra) {
   const best = readBest(bestKey(slug, mode, duration, extra));
@@ -10,8 +10,8 @@ function showBest(el, slug, mode, duration, extra) {
 }
 
 /**
- * Shared plank-game frame: tilt, Free Play / Timed clock, best score, Recenter.
- * opts.game.begin / layout / step receive the live view.
+ * Shared plank frame. The start screen has Play, Rotate, and this game's options.
+ * The only in-round control is Pause.
  */
 export function mountGame(opts) {
   const canvas = document.getElementById("gameCanvas");
@@ -21,42 +21,46 @@ export function mountGame(opts) {
   canvas.parentNode.insertBefore(stage, canvas);
   stage.appendChild(canvas);
   const slug = opts.slug;
+  const profile = gameProfile(slug);
   function extra() {
     return typeof opts.bestExtra === "function" ? opts.bestExtra() : "";
   }
   stage.insertAdjacentHTML("beforeend",
+    '<div id="startScreen" class="screen">' +
+    '<a class="back-link" href="/games/">Back</a>' +
+    '<h1 id="gameTitle"></h1>' +
+    '<p id="startSummary" class="settings-summary"></p>' +
+    '<div class="play-row">' +
+    '<button type="button" id="rotateBtn" class="rotate-btn" aria-label="Rotate">' + ROTATE_ICON + '</button>' +
+    '<button type="button" id="startBtn" class="play-btn">Play</button></div>' +
+    '<p id="gameBlurb"></p><div id="optionChips"></div></div>' +
     '<div id="hud" hidden aria-hidden="true">' +
     '<p class="hud-stat">Score <span id="score">0</span></p>' +
     '<p class="hud-stat">Best <span id="best">None yet</span></p>' +
-    '<p id="clock" class="clock-up"><span id="clockLabel">Elapsed</span> <span id="clockArrow">▲</span> <span id="clockTime">00:00</span></p>' +
-    '<button type="button" id="recenterBtn" hidden>Recenter</button>' +
-    '<button type="button" id="endBtn" hidden>End</button></div>' +
-    '<div id="startScreen" class="screen"><h1 id="gameTitle"></h1><p id="gameBlurb"></p>' +
-    '<div class="choices" role="group" aria-label="Mode">' +
-    '<button type="button" id="modeFree" aria-pressed="true">Free Play</button>' +
-    '<button type="button" id="modeTimed" aria-pressed="false">Timed</button></div>' +
-    '<p id="modeHelp"></p>' +
-    '<div id="durationRow" class="choices" role="group" aria-label="Duration" hidden>' +
-    '<button type="button" data-seconds="60" aria-pressed="true">1 min</button>' +
-    '<button type="button" data-seconds="120" aria-pressed="false">2 min</button>' +
-    '<button type="button" data-seconds="180" aria-pressed="false">3 min</button>' +
-    '<button type="button" data-seconds="300" aria-pressed="false">5 min</button></div>' +
-    '<p id="clockPreview" class="clock-up">Elapsed ▲ 00:00</p>' +
-    '<p>Best <span id="startBest">None yet</span></p><div id="tiltSettings"></div><div id="layoutSettings"></div>' +
-    '<button type="button" id="startBtn" class="primary">Start</button>' +
-    '<p id="permNote">Hold the plank, then tap Start. That pose is center. Motion sensors are requested then.</p>' +
-    '<a class="back-link" href="/games/">All games</a></div>' +
+    '<p id="clock" class="clock-up"><span id="clockLabel">Elapsed</span> <span id="clockArrow">▲</span> <span id="clockTime">00:00</span></p></div>' +
+    '<button type="button" id="pauseBtn" class="pause-btn" hidden>Pause</button>' +
+    '<div id="pauseSheet" class="sheet" hidden>' +
+    '<p id="pauseSummary" class="settings-summary"></p>' +
+    '<button type="button" id="resumeBtn">Resume</button>' +
+    '<button type="button" id="pauseRotate" class="rotate-row">Rotate</button>' +
+    '<button type="button" id="recenterBtn">Recenter</button>' +
+    '<button type="button" id="restartBtn">Restart</button>' +
+    '<a class="sheet-link" href="/games/">Back to games</a></div>' +
     '<div id="summaryScreen" class="screen" hidden><h1 id="summaryTitle" tabindex="-1">Plank complete</h1>' +
     '<p id="summaryMode">Free Play</p><p id="newBest" hidden>You beat your best for this mode.</p>' +
     '<p id="finalClock" class="clock-up">Elapsed ▲ 00:00</p>' +
     '<p class="scoreBig">Score <span id="finalScore">0</span></p>' +
     '<p id="finalTime">Time 00:00</p><p>Best <span id="finalBest">None yet</span></p>' +
     '<button type="button" id="againBtn" class="primary">Play again</button>' +
-    '<a class="back-link" href="/games/">All games</a></div>'
+    '<a class="back-link" href="/games/">Back</a></div>'
   );
+  document.getElementById("pauseRotate").insertAdjacentHTML("afterbegin", ROTATE_ICON);
 
   document.getElementById("gameTitle").textContent = opts.title;
   document.getElementById("gameBlurb").textContent = opts.blurb;
+  const saved = readGameSettings(slug);
+  let mode = saved.mode;
+  let duration = saved.duration;
   const scoreEl = document.getElementById("score");
   const bestEl = document.getElementById("best");
   const clockEl = document.getElementById("clock");
@@ -65,17 +69,11 @@ export function mountGame(opts) {
   const clockTime = document.getElementById("clockTime");
   const hud = document.getElementById("hud");
   const startScreen = document.getElementById("startScreen");
+  const pauseBtn = document.getElementById("pauseBtn");
+  const pauseSheet = document.getElementById("pauseSheet");
   const summaryScreen = document.getElementById("summaryScreen");
-  const modeHelp = document.getElementById("modeHelp");
-  const durationRow = document.getElementById("durationRow");
-  const clockPreview = document.getElementById("clockPreview");
-  const startBest = document.getElementById("startBest");
-  const endBtn = document.getElementById("endBtn");
-  const recenterBtn = document.getElementById("recenterBtn");
-  const buttons = Array.prototype.slice.call(durationRow.querySelectorAll("button"));
-  let mode = "free";
-  let duration = 60;
   let running = false;
+  let paused = false;
   let elapsedMs = 0;
   let last = 0;
   let w = 1;
@@ -94,14 +92,26 @@ export function mountGame(opts) {
     set: function (n) { view.score = n; }
   };
 
-  const tilt = createTilt();
+  const tilt = createTilt({ tuning: tuningFor(slug) });
   tilt.attachKeyboard();
   tilt.attachPointer(canvas);
-  bindTiltSettings(document.getElementById("tiltSettings"), tilt);
-  bindLayoutSettings(document.getElementById("layoutSettings"), function (name) {
-    tilt.setLayout(name);
-    resize();
+  tilt.setLayout(saved.rotation, false);
+
+  function paintSummary() {
+    const line = settingsSummary(readGameSettings(slug), profile);
+    document.getElementById("startSummary").textContent = line;
+    document.getElementById("pauseSummary").textContent = line;
+  }
+
+  renderOptions(document.getElementById("optionChips"), {
+    slug: slug,
+    onChange: function (next) {
+      mode = next.mode;
+      duration = next.duration;
+      paintSummary();
+    }
   });
+  paintSummary();
 
   function paintClock(parts, el, label, arrow, time) {
     el.className = parts.className;
@@ -109,31 +119,6 @@ export function mountGame(opts) {
     if (arrow) arrow.textContent = parts.arrow;
     if (time) time.textContent = parts.time;
     else el.textContent = parts.text;
-  }
-
-  function paintPreview() {
-    const parts = clockParts(mode, 0, duration);
-    paintClock(parts, clockPreview);
-    modeHelp.textContent = mode === "timed"
-      ? "The clock counts down and the plank ends at 0:00."
-      : "No time limit. The clock counts up until you tap End.";
-    showBest(startBest, slug, mode, duration, extra());
-  }
-
-  function setMode(next) {
-    mode = next;
-    document.getElementById("modeFree").setAttribute("aria-pressed", next === "free" ? "true" : "false");
-    document.getElementById("modeTimed").setAttribute("aria-pressed", next === "timed" ? "true" : "false");
-    durationRow.hidden = next !== "timed";
-    paintPreview();
-  }
-
-  function setDuration(seconds) {
-    duration = seconds;
-    buttons.forEach(function (btn) {
-      btn.setAttribute("aria-pressed", Number(btn.getAttribute("data-seconds")) === seconds ? "true" : "false");
-    });
-    paintPreview();
   }
 
   function resize() {
@@ -160,17 +145,37 @@ export function mountGame(opts) {
     if (opts.game.layout) opts.game.layout(view);
   }
 
+  function rotate() {
+    const next = writeGameSettings(slug, { rotation: nextRotation(tilt.layout()) });
+    tilt.setLayout(next.rotation, false);
+    resize();
+    paintSummary();
+  }
+
   function setPlay(on) {
     running = on;
     hud.hidden = !on;
-    endBtn.hidden = !on;
-    recenterBtn.hidden = !on;
+    pauseBtn.hidden = !on;
     hud.setAttribute("aria-hidden", on ? "false" : "true");
+  }
+
+  function showStart() {
+    running = false;
+    paused = false;
+    pauseSheet.hidden = true;
+    summaryScreen.hidden = true;
+    setPlay(false);
+    startScreen.hidden = false;
+    document.getElementById("startBtn").focus();
   }
 
   function finish() {
     if (!running) return;
+    running = false;
+    paused = false;
+    pauseSheet.hidden = true;
     setPlay(false);
+    startScreen.hidden = true;
     if (mode === "timed") elapsedMs = Math.min(elapsedMs, duration * 1000);
     const result = recordScore(slug, mode, duration, view.score, undefined, extra());
     const title = document.getElementById("summaryTitle");
@@ -184,24 +189,42 @@ export function mountGame(opts) {
     const parts = clockParts(mode, elapsedMs / 1000, duration);
     paintClock(parts, document.getElementById("finalClock"));
     summaryScreen.hidden = false;
-    startScreen.hidden = true;
     title.focus();
   }
 
   function begin() {
     view.score = 0;
     elapsedMs = 0;
-    if (opts.game.begin) opts.game.begin(view);
-    startScreen.hidden = true;
+    last = 0;
+    paused = false;
+    pauseSheet.hidden = true;
     summaryScreen.hidden = true;
+    startScreen.hidden = true;
+    if (opts.game.begin) opts.game.begin(view);
     setPlay(true);
+  }
+
+  function pause() {
+    if (!running || paused) return;
+    paused = true;
+    pauseBtn.hidden = true;
+    paintSummary();
+    pauseSheet.hidden = false;
+    document.getElementById("resumeBtn").focus();
+  }
+
+  function resume() {
+    paused = false;
+    pauseSheet.hidden = true;
+    pauseBtn.hidden = !running;
+    last = 0;
   }
 
   function frame(now) {
     if (!last) last = now;
     const dt = Math.min(0.05, (now - last) / 1000);
     last = now;
-    if (!document.hidden && running) {
+    if (!document.hidden && running && !paused) {
       elapsedMs += dt * 1000;
       const parts = clockParts(mode, elapsedMs / 1000, duration);
       paintClock(parts, clockEl, clockLabel, clockArrow, clockTime);
@@ -221,44 +244,43 @@ export function mountGame(opts) {
     requestAnimationFrame(frame);
   }
 
-  document.getElementById("modeFree").addEventListener("click", function () { setMode("free"); });
-  document.getElementById("modeTimed").addEventListener("click", function () { setMode("timed"); });
-  buttons.forEach(function (btn) {
-    btn.addEventListener("click", function () { setDuration(Number(btn.getAttribute("data-seconds"))); });
-  });
-  document.getElementById("startBtn").addEventListener("click", function () {
-    tilt.requestPermission().then(function (ok) {
+  function engage(recenter) {
+    return tilt.requestPermission().then(function () {
       tilt.start();
-      tilt.recenter();
-      if (!ok) {
-        document.getElementById("permNote").textContent = "Motion sensors unavailable. Arrow keys, WASD, or touch steer instead.";
-      }
+      if (recenter) tilt.recenter();
+    });
+  }
+
+  document.getElementById("rotateBtn").addEventListener("click", rotate);
+  document.getElementById("pauseRotate").addEventListener("click", rotate);
+  document.getElementById("startBtn").addEventListener("click", function () {
+    const locked = writeGameSettings(slug, {});
+    mode = locked.mode;
+    duration = locked.duration;
+    engage(true).then(function () {
       resize();
       begin();
     });
   });
-  recenterBtn.addEventListener("click", function () { tilt.recenter(); });
-  endBtn.addEventListener("click", finish);
-  document.getElementById("againBtn").addEventListener("click", function () {
-    summaryScreen.hidden = true;
-    startScreen.hidden = false;
-    setPlay(false);
-    paintPreview();
-    document.getElementById("startBtn").focus();
+  pauseBtn.addEventListener("click", pause);
+  document.getElementById("resumeBtn").addEventListener("click", resume);
+  document.getElementById("recenterBtn").addEventListener("click", function () { tilt.recenter(); });
+  document.getElementById("restartBtn").addEventListener("click", showStart);
+  document.getElementById("againBtn").addEventListener("click", showStart);
+  window.addEventListener("pagehide", function () {
+    if (running) recordScore(slug, mode, duration, view.score, undefined, extra());
   });
   window.addEventListener("keydown", function (e) {
     if (running && e.key.indexOf("Arrow") === 0) e.preventDefault();
     if (e.key === "Escape" && running) {
       e.preventDefault();
-      finish();
+      if (paused) resume();
+      else pause();
     }
   });
   window.addEventListener("resize", resize);
   window.addEventListener("orientationchange", resize);
   if (window.visualViewport) window.visualViewport.addEventListener("resize", resize);
   resize();
-  setMode("free");
-  setDuration(60);
-  if (typeof opts.decorate === "function") opts.decorate(startScreen);
   requestAnimationFrame(frame);
 }

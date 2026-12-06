@@ -13,7 +13,10 @@
 <script type="module">
 import { mountGame } from "/games/shared/shell.js";
 import { glideSpeed, circlesHit } from "/games/shared/glide.js";
-import { rampSpeed, containSpeed, SPEED } from "/games/shared/tilt.js";
+import { rampSpeed, containSpeed } from "/games/shared/tilt.js";
+import { tuningFor } from "/games/shared/tuning.js";
+
+const tune = tuningFor("sky-glide");
 
 function drawGlider(ctx, x, y) {
   ctx.fillStyle = "#e8fbff";
@@ -119,7 +122,7 @@ const game = {
       const kind = ["tree", "bird", "balloon", "ring"][Math.floor(Math.random() * 4)];
       this.things.push({ kind: kind, x: 40 + Math.random() * (view.w - 80), y: view.safe - 20, r: kind === "ring" ? 18 : 20 });
     }
-    this.vx = rampSpeed(this.vx, view.stick.x, view.dt, SPEED.cruise);
+    this.vx = rampSpeed(this.vx, view.stick.x, view.dt, tune.cruise, tune);
     const moved = containSpeed(this.x + this.vx * view.dt, this.vx, 0.08, 0.92);
     this.x = moved.pos;
     this.vx = moved.velocity;

@@ -87,7 +87,7 @@ test("pages keep their urls, names, and one stylesheet", function () {
     for (const bit of bits) assert.ok(html.includes(bit), file + " missing " + bit);
     assert.equal(html.includes("/style.min.css"), false, file);
     assert.equal(html.includes("/lib/css/bootswatch.css"), false, file);
-    assert.ok(html.includes('href="/style.css"'), file);
+    if (file !== "games/index.html") assert.ok(html.includes('href="/style.css"'), file);
   }
   const home = read("index.html");
   assert.ok(home.includes('id="nav-home" href="/" aria-current="page"'));
@@ -158,8 +158,10 @@ test("core pilot stays a plank at games/core-pilot", function () {
   assert.equal(fs.existsSync(path.join(root, "core-pilot.html")), false);
 
   const index = read("games/index.html");
-  assert.ok(index.includes('href="/style.css"'));
-  assert.ok(index.includes("Exercise: plank"));
+  assert.equal(index.includes('href="/style.css"'), false);
+  assert.equal(index.includes("nav-home"), false);
+  assert.ok(index.includes('src="/games/shots/core-pilot.webp"'));
+  assert.ok(index.includes('loading="lazy"'));
   assert.ok(index.includes('data-best-prefix="games.core-pilot.best."'));
   assert.ok(index.includes("localStorage"));
 
@@ -174,18 +176,22 @@ test("core pilot stays a plank at games/core-pilot", function () {
   assert.ok(game.includes('from "/games/shared/modes.js"'));
   assert.ok(game.includes('from "/games/shared/best.js"'));
   assert.ok(game.includes('id="recenterBtn"'));
+  assert.ok(game.includes('id="pauseBtn"'));
   assert.ok(game.includes("tilt.recenter"));
+  assert.ok(game.includes("renderOptions"));
+  assert.ok(game.includes('id="startBtn"'));
+  assert.ok(game.includes('id="rotateBtn"'));
+  assert.ok(game.includes('href="/games/"'));
   for (const spec of game.matchAll(/from "(\/games\/shared\/[^"]+)"/g)) {
     assert.ok(fs.existsSync(path.join(root, spec[1].slice(1))), spec[1]);
   }
   assert.ok(game.includes("orientationchange"));
   assert.ok(game.includes("devicePixelRatio"));
-  assert.ok(game.includes('data-seconds="60"'));
-  assert.ok(game.includes('data-seconds="120"'));
-  assert.ok(game.includes('data-seconds="180"'));
-  assert.ok(game.includes('data-seconds="300"'));
+  const menu = read("games/shared/menu.js");
+  assert.ok(menu.includes('setAttribute("data-seconds"'));
+  assert.ok(menu.includes("60, 120, 180, 300"));
   const buttons = game.match(/<button\b[^>]*>/g) || [];
-  assert.ok(buttons.length >= 9);
+  assert.ok(buttons.length >= 6);
   for (const tag of buttons) assert.ok(tag.includes('type="button"'), tag);
 
   function fnBody(source, name) {
@@ -224,8 +230,8 @@ test("plank games share the shell", function () {
   assert.ok(shell.includes('from "./modes.js"'));
   assert.ok(shell.includes('from "./best.js"'));
   assert.ok(shell.includes('type="button"'));
-  assert.ok(shell.includes('data-seconds="60"'));
-  assert.ok(shell.includes('data-seconds="300"'));
+  assert.ok(shell.includes('id="pauseBtn"'));
+  assert.ok(read("games/shared/menu.js").includes("60, 120, 180, 300"));
   assert.ok(shell.includes("Recenter"));
   assert.ok(shell.includes("recordScore"));
   assert.ok(shell.includes("clockParts"));
@@ -253,7 +259,7 @@ test("trace defaults to a slower path", function () {
   assert.ok(html.includes("const OLD_X = 0.7"));
   assert.ok(html.includes("const OLD_Y = 1.4"));
   assert.ok(html.includes("bestExtra"));
-  assert.ok(html.includes('btn.type = "button"'));
+  assert.ok(read("games/shared/menu.js").includes('btn.type = "button"'));
   assert.ok(read("games/shared/shell.js").includes("bestExtra"));
   assert.ok(read("games/shared/best.js").includes("function bestKey(slug, mode, durationSeconds, extra)"));
 });
@@ -363,13 +369,14 @@ test("shared tilt steers from the plank baseline", async function () {
   assert.deepEqual(tiltMod.mapToScreen(4, 6, 180), { x: -6, y: -4 });
   assert.equal(tiltMod.screenAngle({ screen: { orientation: { angle: 90 } } }), 90);
   assert.equal(tiltMod.screenAngle({ orientation: 90, screen: {} }), 270);
-  const flipped = tiltMod.steer({ x: 0, y: 10 }, { x: 0, y: 0 }, Object.assign({}, tiltMod.DEFAULT_TILT, { invertY: true }));
-  assert.ok(flipped.y < 0);
+  const unflipped = tiltMod.steer({ x: 0, y: 10 }, { x: 0, y: 0 }, Object.assign({}, tiltMod.DEFAULT_TILT, { invertY: true }));
+  assert.ok(unflipped.y > 0);
 
   const data = new Map();
   const storage = {
     getItem(key) { return data.has(key) ? data.get(key) : null; },
     setItem(key, value) { data.set(key, String(value)); },
+    removeItem(key) { data.delete(key); },
   };
   const listeners = {};
   const screenListeners = {};
@@ -409,12 +416,21 @@ test("shared tilt steers from the plank baseline", async function () {
   assert.equal(tilt.read().x, -1);
   listeners.keyup.forEach((fn) => fn({ key: "ArrowLeft" }));
 
-  tilt.updateSettings({ sensitivityY: 2.6, invertY: true });
-  const again = tiltMod.createTilt({ storage, win: { addEventListener() {}, screen: { orientation: { angle: 0, addEventListener() {} } } } });
-  assert.equal(again.settings().sensitivityY, 2.6);
-  assert.equal(again.settings().invertY, true);
-  assert.equal(data.has("games.settings.tilt"), true);
-  assert.equal(tiltMod.normalizeLayout("nope"), "portrait");
+  data.set("games.settings.tilt", "{\"sensitivityY\":2.6,\"invertY\":true}");
+  const tuned = tiltMod.createTilt({
+    storage: storage,
+    tuning: { sensitivity: 1, sensitivityY: 1.8 },
+    win: { addEventListener() {}, screen: { orientation: { angle: 0, addEventListener() {} } } }
+  });
+  assert.equal(tuned.settings().sensitivityX, 1);
+  assert.equal(tuned.settings().sensitivityY, 1.8);
+  assert.equal(tuned.settings().invertY, undefined);
+  assert.equal(data.has("games.settings.tilt"), false);
+  assert.equal(tiltMod.normalizeLayout("nope"), 0);
+  assert.equal(tiltMod.normalizeLayout("left"), 90);
+  assert.equal(tiltMod.normalizeLayout("right"), 270);
+  assert.equal(tiltMod.nextRotation(0), 90);
+  assert.equal(tiltMod.nextRotation(270), 0);
   assert.deepEqual(tiltMod.mapToScreen(6, 4, 0, "portrait"), { x: 4, y: 6 });
   assert.deepEqual(tiltMod.mapToScreen(6, 4, 0, "left"), { x: 6, y: -4 });
   assert.deepEqual(tiltMod.mapToScreen(6, 4, 0, "right"), { x: -6, y: 4 });
@@ -422,8 +438,10 @@ test("shared tilt steers from the plank baseline", async function () {
   assert.deepEqual(tiltMod.applyLayout({ x: 3, y: -5 }, "right"), { x: 5, y: 3 });
   const placedLeft = tiltMod.stagePlacement("left", 390, 844);
   const placedRight = tiltMod.stagePlacement("right", 390, 844);
-  assert.deepEqual(placedLeft, { layout: "left", w: 844, h: 390, top: 0, left: 390, transform: "rotate(90deg)" });
-  assert.deepEqual(placedRight, { layout: "right", w: 844, h: 390, top: 844, left: 0, transform: "rotate(-90deg)" });
+  assert.deepEqual(placedLeft, { layout: 90, w: 844, h: 390, top: 0, left: 390, transform: "rotate(90deg)", origin: "top left" });
+  assert.deepEqual(placedRight, { layout: 270, w: 844, h: 390, top: 844, left: 0, transform: "rotate(270deg)", origin: "top left" });
+  assert.deepEqual(tiltMod.stagePlacement(180, 390, 844).transform, "rotate(180deg)");
+  assert.deepEqual(tiltMod.applyLayout({ x: 4, y: 6 }, 180), { x: -4, y: -6 });
   assert.equal(placedLeft.w > placedLeft.h, true);
   const box = { left: 0, top: 0, width: 390, height: 844 };
   assert.ok(tiltMod.pointerNorm("left", 195, 844, box).x > 0.9);
@@ -433,11 +451,11 @@ test("shared tilt steers from the plank baseline", async function () {
   angle = 0;
   screenListeners.change.forEach((fn) => fn());
   listeners.deviceorientation.forEach((fn) => fn({ beta: 10, gamma: 2 }));
-  tilt.setLayout("left");
+  tilt.setLayout(90);
   clock.t += 400;
   const relaid = tilt.read();
-  assert.equal(tilt.layout(), "left");
-  assert.equal(data.get("games.settings.layout"), "left");
+  assert.equal(tilt.layout(), 90);
+  assert.equal(data.get("games.settings.layout"), "90");
   assert.ok(Math.abs(relaid.x) < 0.05 && Math.abs(relaid.y) < 0.05, JSON.stringify(relaid));
   listeners.deviceorientation.forEach((fn) => fn({ beta: 26, gamma: 2 }));
   let leaned = { x: 0, y: 0 };
@@ -452,12 +470,14 @@ test("shared tilt steers from the plank baseline", async function () {
   assert.ok(Math.abs(recentered.x) < 0.05 && Math.abs(recentered.y) < 0.05, JSON.stringify(recentered));
   assert.equal(read("games/shared/tilt.js").includes("orientation.lock"), false);
   assert.equal(read("games/shared/shell.js").includes("orientation.lock"), false);
-  assert.ok(read("games/shared/shell.js").includes('id="layoutSettings"'));
+  assert.ok(read("games/shared/menu.js").includes("Rotated "));
   assert.ok(read("games/shared/shell.js").includes("applyStage"));
-  assert.ok(read("games/core-pilot/index.html").includes("bindLayoutSettings"));
+  assert.ok(read("games/shared/shell.js").includes('id="rotateBtn"'));
+  assert.ok(read("games/shared/shell.js").includes('href="/games/"'));
+  assert.ok(read("games/core-pilot/index.html").includes("renderOptions"));
   assert.ok(read("games/core-pilot/index.html").includes('id="stage"'));
-  assert.ok(read("games/index.html").includes('id="layoutSettings"'));
-  assert.ok(read("games/index.html").includes("bindLayoutSettings"));
+  assert.ok(read("games/index.html").includes('loading="lazy"'));
+  assert.equal(read("games/index.html").includes("masthead"), false);
   assert.ok(read("games/shared/tilt.js").includes('LAYOUT_KEY = "games.settings.layout"'));
   assert.ok(fs.readFileSync(path.join(root, "games/shared/tilt.js"), "utf8").includes('btn.type = "button"'));
 
@@ -497,6 +517,38 @@ test("shared tilt steers from the plank baseline", async function () {
   assert.equal(bestMod.recordScore("core-pilot", "timed", 300, -90, broken).best, -30);
 });
 
+test("play settings summarize in one line", async function () {
+  const menu = await import(pathToFileURL(path.join(root, "games/shared/menu.js")).href);
+  const memory = new Map();
+  const storage = {
+    getItem(key) { return memory.has(key) ? memory.get(key) : null; },
+    setItem(key, value) { memory.set(key, String(value)); },
+  };
+  assert.equal(menu.settingsSummary(menu.readGameSettings("core-pilot", storage)), "Free Play · Portrait");
+  storage.setItem("games.settings.mode", "timed");
+  storage.setItem("games.settings.duration", "60");
+  storage.setItem("games.settings.layout", "left");
+  assert.equal(menu.settingsSummary(menu.readGameSettings("basket-catch", storage)), "Timed 60s · Rotated 90°");
+  storage.setItem("games.trace.speed", "fast");
+  const trace = menu.readGameSettings("trace", storage);
+  assert.equal(trace.speed, "fast");
+  assert.equal(menu.settingsSummary(trace, menu.gameProfile("trace")), "Timed 60s · Rotated 90° · Fast");
+  menu.writeGameSettings("basket-catch", { rotation: 180, mode: "free" }, storage);
+  assert.equal(menu.readGameSettings("basket-catch", storage).rotation, 180);
+  assert.equal(menu.readGameSettings("lock-on", storage).rotation, 90);
+  assert.equal(menu.soundOn("beat-lean", storage), true);
+  storage.setItem("games.settings.sound", "off");
+  assert.equal(menu.soundOn("beat-lean", storage), false);
+  assert.equal(menu.nextRotation(90), 180);
+  const tuning = await import(pathToFileURL(path.join(root, "games/shared/tuning.js")).href);
+  assert.equal(tuning.DEFAULT_TUNING.sensitivity, 1);
+  assert.equal(tuning.DEFAULT_TUNING.sensitivityY, 1.8);
+  assert.equal(tuning.DEFAULT_TUNING.boost, 2.5);
+  assert.equal(tuning.DEFAULT_TUNING.cruise, 2.4);
+  assert.deepEqual(tuning.OVERRIDES, {});
+  assert.equal(tuning.tuningFor("core-pilot").accel, tuning.DEFAULT_TUNING.accel);
+});
+
 test("tilt speed builds, then stops without overshoot", async function () {
   const tiltMod = await import(pathToFileURL(path.join(root, "games/shared/tilt.js")).href);
   const speed = tiltMod.SPEED;
@@ -529,7 +581,9 @@ test("tilt speed builds, then stops without overshoot", async function () {
   ]) {
     assert.ok(read(file).includes("rampSpeed"), file);
   }
-  assert.ok(read("games/core-pilot/index.html").includes("420 * SPEED.boost"));
-  assert.ok(read("games/marble-maze/index.html").includes("5 * SPEED.boost"));
-  assert.ok(read("games/tilt-snake/index.html").includes("0.16 / (1 + this.pace * (SPEED.boost - 1))"));
+  assert.ok(read("games/core-pilot/index.html").includes("420 * tune.boost"));
+  assert.ok(read("games/marble-maze/index.html").includes("5 * tune.boost"));
+  assert.ok(read("games/tilt-snake/index.html").includes("0.16 / (1 + this.pace * (tune.boost - 1))"));
+  assert.equal(read("games/shared/menu.js").includes("Invert"), false);
+  assert.equal(read("games/shared/tilt.js").includes("bindTiltSettings"), false);
 });

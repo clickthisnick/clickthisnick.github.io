@@ -27,10 +27,12 @@ Give the card `data-best-prefix="games.<slug>.best."`. The script already on the
 
 Import these from the game page. Paths start with `/games/shared/` so they resolve on GitHub Pages.
 
-- `tilt.js` turns a flat phone into screen-relative steering. Control is the lean away from a baseline captured at Start (and again on Recenter, when the screen rotates, or when the layout changes), not an absolute angle. It maps beta/gamma through `screen.orientation.angle`, applies a small dead zone, keeps vertical sensitivity higher than horizontal, and can invert up/down. Settings are stored at `games.settings.tilt`. Layout is a separate global choice, `games.settings.layout`: Portrait, Landscape left, or Landscape right. Landscape rotates the stage with CSS when rotation lock keeps the browser in portrait, and remaps the tilt axes so the player's right stays right. `bindLayoutSettings` draws that control. Keyboard and touch override the sensor. Games that slide or fly use `rampSpeed`: a power curve keeps small leans slow, speed builds while the lean is held (`SPEED.accel`), and release or reverse stops promptly (`SPEED.brake`) without passing the new target. Full-lean speed is `SPEED.boost` (2.5) times the old rate, or `SPEED.cruise` widths per second when the old control pinned position to the stick.
+- `tilt.js` turns a flat phone into screen-relative steering. Control is the lean away from a baseline captured at Start (and again on Recenter, when the screen rotates, or when the rotation changes), not an absolute angle. It maps beta/gamma through `screen.orientation.angle`, applies a small dead zone, and keeps the gain from `tuning.js`. Right on the rotated screen stays right. There is no invert control. Games that slide or fly use `rampSpeed` with that same tuning: a power curve keeps small leans slow, speed builds while the lean is held, and release or reverse stops without passing the new target. Keyboard and touch override the sensor.
+- `tuning.js` holds `DEFAULT_TUNING`. Every game uses it. `OVERRIDES` is a small per-slug map for the few numbers that should differ. `sensitivity` is `1` and `sensitivityY` is `1.8`. The speed ramp lives there too: `power` 1.8, `dead` 0.06, `accel` 1.15, `brake` 5.5, `boost` 2.5, `cruise` 2.4.
 - `modes.js` builds the Free Play count-up and Timed count-down clock (`Elapsed ▲` / `Remaining ▼`).
 - `best.js` reads and writes `games.<slug>.best.free` and `games.<slug>.best.timed.<seconds>`. The first finished score is stored even when it is 0 or negative.
-- `shell.js` and `game.css` are the shared HUD, start screen, and summary. A new tilt game should call `mountGame` instead of copying that frame. The shell uses tilt, modes, and best, offers Free Play and Timed (1, 2, 3, and 5 minutes), puts Recenter and End on the HUD, and includes the shared layout control. Gameplay must not require a tap during the round.
+- `menu.js` stores each game at `games.<slug>.settings`. A game with no record yet inherits `games.settings.mode`, `games.settings.duration`, and `games.settings.layout` (`left` is 90°, `right` is 270°). `settingsSummary` renders a line such as `Timed 60s · Rotated 90°`.
+- `shell.js` and `game.css` are the shared start screen, HUD, pause sheet, and summary. A new tilt game should call `mountGame`. The start screen has Play, a Rotate button that turns the stage 90° clockwise, and that game's one-tap options. The only in-round control is Pause. The pause sheet has Resume, Rotate, Recenter, Restart, and Back to games. Gameplay must not require a tap during the round.
 
 ```javascript
 import { mountGame } from "/games/shared/shell.js";
@@ -55,14 +57,14 @@ mountGame({
 Current plank games: Core Pilot, Marble Maze, Tilt Snake, Stacker, Trace, Lean Simon, Basket Catch, Spirit Level, Sky Glide, Beat Lean, Lock-On, and Spotlight Hunt. Marble Maze builds each level with `generateMaze` in `games/shared/maze.js`. That is a perfect maze: one corridor from start to exit, wide enough for the ball, and holes only off that path.
 
 ```javascript
-import { createTilt, bindTiltSettings } from "/games/shared/tilt.js";
+import { createTilt } from "/games/shared/tilt.js";
+import { tuningFor } from "/games/shared/tuning.js";
 import { clockParts } from "/games/shared/modes.js";
 import { recordScore } from "/games/shared/best.js";
 
-const tilt = createTilt();
+const tilt = createTilt({ tuning: tuningFor("your-slug") });
 tilt.attachKeyboard();
 tilt.attachPointer(document.querySelector("canvas"));
-bindTiltSettings(document.getElementById("tiltSettings"), tilt);
 
 document.getElementById("startBtn").addEventListener("click", () => {
   tilt.requestPermission().then(() => {
@@ -79,7 +81,7 @@ function frame(mode, elapsed, duration) {
 }
 ```
 
-`createTilt()` also returns `calibrate` (same as `recenter`), `settings`, `updateSettings`, and `usingMotion`. `bindTiltSettings` adds the up/down sensitivity buttons and the invert toggle. Put a `type="button"` Recenter control in the HUD.
+`createTilt()` also returns `calibrate` (same as `recenter`), `settings`, and `usingMotion`. Put a `type="button"` Recenter control in the pause sheet. Gain lives in `games/shared/tuning.js`.
 
 ## Required behavior
 
@@ -212,7 +214,8 @@ Replace `SLUG` and the copy, then fill in the playfield.
   <button type="button" id="againBtn">Play again</button>
 </div>
 <script type="module">
-import { createTilt, bindTiltSettings } from "/games/shared/tilt.js";
+import { createTilt } from "/games/shared/tilt.js";
+import { tuningFor } from "/games/shared/tuning.js";
 import { clockParts } from "/games/shared/modes.js";
 import { recordScore } from "/games/shared/best.js";
 
@@ -224,10 +227,9 @@ let score = 0;
 let elapsedMs = 0;
 const canvas = document.getElementById("gameCanvas");
 const ctx = canvas.getContext("2d");
-const tilt = createTilt();
+const tilt = createTilt({ tuning: tuningFor(SLUG) });
 tilt.attachKeyboard();
 tilt.attachPointer(canvas);
-bindTiltSettings(document.getElementById("tiltSettings"), tilt);
 
 function onResize() {
   const dpr = Math.min(window.devicePixelRatio || 1, 3);
