@@ -190,6 +190,11 @@ test("core pilot stays a plank at games/core-pilot", function () {
   const menu = read("games/shared/menu.js");
   assert.ok(menu.includes('setAttribute("data-seconds"'));
   assert.ok(menu.includes("60, 120, 180, 300"));
+  assert.ok(menu.includes('id = "durMinus"'));
+  assert.ok(menu.includes("Decrease 10 seconds"));
+  assert.ok(index.includes('id="consoleRotate"'));
+  assert.ok(index.includes('class="shot-land"'));
+  assert.ok(index.includes("/games/shots/core-pilot-land.webp"));
   const buttons = game.match(/<button\b[^>]*>/g) || [];
   assert.ok(buttons.length >= 6);
   for (const tag of buttons) assert.ok(tag.includes('type="button"'), tag);
@@ -540,6 +545,13 @@ test("play settings summarize in one line", async function () {
   storage.setItem("games.settings.sound", "off");
   assert.equal(menu.soundOn("beat-lean", storage), false);
   assert.equal(menu.nextRotation(90), 180);
+  assert.equal(menu.clampDuration(36), 36);
+  assert.equal(menu.clampDuration(1), 5);
+  assert.equal(menu.clampDuration(900), 600);
+  assert.equal(menu.clampDuration("nope", 60), 60);
+  menu.writeGameSettings("trace", { duration: 36 }, storage);
+  assert.equal(menu.readGameSettings("trace", storage).duration, 36);
+  assert.equal(menu.readConsoleRotation(storage), 90);
   const tuning = await import(pathToFileURL(path.join(root, "games/shared/tuning.js")).href);
   assert.equal(tuning.DEFAULT_TUNING.sensitivity, 1);
   assert.equal(tuning.DEFAULT_TUNING.sensitivityY, 1.8);

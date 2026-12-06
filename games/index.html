@@ -10,21 +10,17 @@
   * { box-sizing: border-box; }
   html, body {
     margin: 0;
-    min-height: 100%;
+    height: 100%;
     background: #070712;
     color: #fff;
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    overflow: hidden;
   }
-  main {
-    padding: max(16px, env(safe-area-inset-top)) 12px max(24px, env(safe-area-inset-bottom));
-    max-width: 1100px;
-    margin: 0 auto;
-  }
-  h1 {
-    margin: 0 0 14px;
-    font-size: 28px;
-    letter-spacing: 0.04em;
-  }
+  #stage { position: fixed; top: 0; left: 0; overflow: auto; background: #070712; transform-origin: top left; }
+  main { padding: 12px 12px 20px; }
+  .bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 10px; }
+  h1 { margin: 0; font-size: 26px; }
+  #consoleRotate { min-width: 48px; min-height: 48px; border: 0; border-radius: 999px; background: #fff; color: #111; display: inline-flex; align-items: center; justify-content: center; }
   .grid {
     display: grid;
     grid-template-columns: 1fr 1fr;
@@ -33,9 +29,12 @@
     margin: 0;
     padding: 0;
   }
-  @media (min-width: 840px) {
-    .grid { grid-template-columns: 1fr 1fr 1fr; gap: 16px; }
-  }
+  #stage[data-layout="90"] .grid,
+  #stage[data-layout="270"] .grid { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; }
+  #stage[data-layout="90"] .tile-name,
+  #stage[data-layout="270"] .tile-name { font-size: 14px; padding: 6px 8px 0; }
+  #stage[data-layout="90"] .tile-best,
+  #stage[data-layout="270"] .tile-best { font-size: 12px; padding: 0 8px 6px; }
   .tile {
     display: flex;
     flex-direction: column;
@@ -46,36 +45,57 @@
     border-radius: 16px;
     overflow: hidden;
   }
-  .tile img {
-    display: block;
-    width: 100%;
-    height: auto;
-    aspect-ratio: 390 / 844;
-    object-fit: cover;
-    background: #0a0a1a;
-  }
-  .tile-name { margin: 0; padding: 10px 12px 0; font-size: 18px; font-weight: 800; }
-  .tile-best { margin: 0; padding: 4px 12px 12px; color: #9ad7ff; font-size: 15px; font-weight: 700; }
+  .tile img { display: block; width: 100%; height: auto; object-fit: cover; background: #0a0a1a; }
+  .tile img.shot-port { aspect-ratio: 390 / 844; }
+  .tile img.shot-land { aspect-ratio: 844 / 390; display: none; }
+  #stage[data-layout="90"] .tile img.shot-port,
+  #stage[data-layout="270"] .tile img.shot-port { display: none; }
+  #stage[data-layout="90"] .tile img.shot-land,
+  #stage[data-layout="270"] .tile img.shot-land { display: block; }
+  .tile-name { margin: 0; padding: 8px 10px 0; font-size: 16px; font-weight: 800; }
+  .tile-best { margin: 0; padding: 2px 10px 10px; color: #9ad7ff; font-size: 14px; font-weight: 700; }
 </style>
 </head>
 <body>
+<div id="stage">
 <main>
-  <h1>Games</h1>
+  <div class="bar">
+    <h1>Games</h1>
+    <button type="button" id="consoleRotate" aria-label="Rotate"></button>
+  </div>
   <ul class="grid">
-    <li><a class="tile" href="/games/core-pilot/" data-best-prefix="games.core-pilot.best."><img src="/games/shots/core-pilot.webp" alt="" width="400" height="866" loading="lazy" decoding="async"><h2 class="tile-name">Core Pilot</h2><p class="tile-best">Best <span data-best>None yet</span></p></a></li>
-    <li><a class="tile" href="/games/marble-maze/" data-best-prefix="games.marble-maze.best."><img src="/games/shots/marble-maze.webp" alt="" width="400" height="866" loading="lazy" decoding="async"><h2 class="tile-name">Marble Maze</h2><p class="tile-best">Best <span data-best>None yet</span></p></a></li>
-    <li><a class="tile" href="/games/tilt-snake/" data-best-prefix="games.tilt-snake.best."><img src="/games/shots/tilt-snake.webp" alt="" width="400" height="866" loading="lazy" decoding="async"><h2 class="tile-name">Tilt Snake</h2><p class="tile-best">Best <span data-best>None yet</span></p></a></li>
-    <li><a class="tile" href="/games/stacker/" data-best-prefix="games.stacker.best."><img src="/games/shots/stacker.webp" alt="" width="400" height="866" loading="lazy" decoding="async"><h2 class="tile-name">Stacker</h2><p class="tile-best">Best <span data-best>None yet</span></p></a></li>
-    <li><a class="tile" href="/games/trace/" data-best-prefix="games.trace.best."><img src="/games/shots/trace.webp" alt="" width="400" height="866" loading="lazy" decoding="async"><h2 class="tile-name">Trace</h2><p class="tile-best">Best <span data-best>None yet</span></p></a></li>
-    <li><a class="tile" href="/games/lean-simon/" data-best-prefix="games.lean-simon.best."><img src="/games/shots/lean-simon.webp" alt="" width="400" height="866" loading="lazy" decoding="async"><h2 class="tile-name">Lean Simon</h2><p class="tile-best">Best <span data-best>None yet</span></p></a></li>
-    <li><a class="tile" href="/games/basket-catch/" data-best-prefix="games.basket-catch.best."><img src="/games/shots/basket-catch.webp" alt="" width="400" height="866" loading="lazy" decoding="async"><h2 class="tile-name">Basket Catch</h2><p class="tile-best">Best <span data-best>None yet</span></p></a></li>
-    <li><a class="tile" href="/games/spirit-level/" data-best-prefix="games.spirit-level.best."><img src="/games/shots/spirit-level.webp" alt="" width="400" height="866" loading="lazy" decoding="async"><h2 class="tile-name">Spirit Level</h2><p class="tile-best">Best <span data-best>None yet</span></p></a></li>
-    <li><a class="tile" href="/games/sky-glide/" data-best-prefix="games.sky-glide.best."><img src="/games/shots/sky-glide.webp" alt="" width="400" height="866" loading="lazy" decoding="async"><h2 class="tile-name">Sky Glide</h2><p class="tile-best">Best <span data-best>None yet</span></p></a></li>
-    <li><a class="tile" href="/games/beat-lean/" data-best-prefix="games.beat-lean.best."><img src="/games/shots/beat-lean.webp" alt="" width="400" height="866" loading="lazy" decoding="async"><h2 class="tile-name">Beat Lean</h2><p class="tile-best">Best <span data-best>None yet</span></p></a></li>
-    <li><a class="tile" href="/games/lock-on/" data-best-prefix="games.lock-on.best."><img src="/games/shots/lock-on.webp" alt="" width="400" height="866" loading="lazy" decoding="async"><h2 class="tile-name">Lock-On</h2><p class="tile-best">Best <span data-best>None yet</span></p></a></li>
-    <li><a class="tile" href="/games/spotlight-hunt/" data-best-prefix="games.spotlight-hunt.best."><img src="/games/shots/spotlight-hunt.webp" alt="" width="400" height="866" loading="lazy" decoding="async"><h2 class="tile-name">Spotlight Hunt</h2><p class="tile-best">Best <span data-best>None yet</span></p></a></li>
+    <li><a class="tile" href="/games/core-pilot/" data-best-prefix="games.core-pilot.best."><img class="shot-port" src="/games/shots/core-pilot.webp" alt="" width="400" height="866" loading="lazy" decoding="async"><img class="shot-land" src="/games/shots/core-pilot-land.webp" alt="" width="400" height="185" loading="lazy" decoding="async"><h2 class="tile-name">Core Pilot</h2><p class="tile-best">Best <span data-best>None yet</span></p></a></li>
+    <li><a class="tile" href="/games/marble-maze/" data-best-prefix="games.marble-maze.best."><img class="shot-port" src="/games/shots/marble-maze.webp" alt="" width="400" height="866" loading="lazy" decoding="async"><img class="shot-land" src="/games/shots/marble-maze-land.webp" alt="" width="400" height="185" loading="lazy" decoding="async"><h2 class="tile-name">Marble Maze</h2><p class="tile-best">Best <span data-best>None yet</span></p></a></li>
+    <li><a class="tile" href="/games/tilt-snake/" data-best-prefix="games.tilt-snake.best."><img class="shot-port" src="/games/shots/tilt-snake.webp" alt="" width="400" height="866" loading="lazy" decoding="async"><img class="shot-land" src="/games/shots/tilt-snake-land.webp" alt="" width="400" height="185" loading="lazy" decoding="async"><h2 class="tile-name">Tilt Snake</h2><p class="tile-best">Best <span data-best>None yet</span></p></a></li>
+    <li><a class="tile" href="/games/stacker/" data-best-prefix="games.stacker.best."><img class="shot-port" src="/games/shots/stacker.webp" alt="" width="400" height="866" loading="lazy" decoding="async"><img class="shot-land" src="/games/shots/stacker-land.webp" alt="" width="400" height="185" loading="lazy" decoding="async"><h2 class="tile-name">Stacker</h2><p class="tile-best">Best <span data-best>None yet</span></p></a></li>
+    <li><a class="tile" href="/games/trace/" data-best-prefix="games.trace.best."><img class="shot-port" src="/games/shots/trace.webp" alt="" width="400" height="866" loading="lazy" decoding="async"><img class="shot-land" src="/games/shots/trace-land.webp" alt="" width="400" height="185" loading="lazy" decoding="async"><h2 class="tile-name">Trace</h2><p class="tile-best">Best <span data-best>None yet</span></p></a></li>
+    <li><a class="tile" href="/games/lean-simon/" data-best-prefix="games.lean-simon.best."><img class="shot-port" src="/games/shots/lean-simon.webp" alt="" width="400" height="866" loading="lazy" decoding="async"><img class="shot-land" src="/games/shots/lean-simon-land.webp" alt="" width="400" height="185" loading="lazy" decoding="async"><h2 class="tile-name">Lean Simon</h2><p class="tile-best">Best <span data-best>None yet</span></p></a></li>
+    <li><a class="tile" href="/games/basket-catch/" data-best-prefix="games.basket-catch.best."><img class="shot-port" src="/games/shots/basket-catch.webp" alt="" width="400" height="866" loading="lazy" decoding="async"><img class="shot-land" src="/games/shots/basket-catch-land.webp" alt="" width="400" height="185" loading="lazy" decoding="async"><h2 class="tile-name">Basket Catch</h2><p class="tile-best">Best <span data-best>None yet</span></p></a></li>
+    <li><a class="tile" href="/games/spirit-level/" data-best-prefix="games.spirit-level.best."><img class="shot-port" src="/games/shots/spirit-level.webp" alt="" width="400" height="866" loading="lazy" decoding="async"><img class="shot-land" src="/games/shots/spirit-level-land.webp" alt="" width="400" height="185" loading="lazy" decoding="async"><h2 class="tile-name">Spirit Level</h2><p class="tile-best">Best <span data-best>None yet</span></p></a></li>
+    <li><a class="tile" href="/games/sky-glide/" data-best-prefix="games.sky-glide.best."><img class="shot-port" src="/games/shots/sky-glide.webp" alt="" width="400" height="866" loading="lazy" decoding="async"><img class="shot-land" src="/games/shots/sky-glide-land.webp" alt="" width="400" height="185" loading="lazy" decoding="async"><h2 class="tile-name">Sky Glide</h2><p class="tile-best">Best <span data-best>None yet</span></p></a></li>
+    <li><a class="tile" href="/games/beat-lean/" data-best-prefix="games.beat-lean.best."><img class="shot-port" src="/games/shots/beat-lean.webp" alt="" width="400" height="866" loading="lazy" decoding="async"><img class="shot-land" src="/games/shots/beat-lean-land.webp" alt="" width="400" height="185" loading="lazy" decoding="async"><h2 class="tile-name">Beat Lean</h2><p class="tile-best">Best <span data-best>None yet</span></p></a></li>
+    <li><a class="tile" href="/games/lock-on/" data-best-prefix="games.lock-on.best."><img class="shot-port" src="/games/shots/lock-on.webp" alt="" width="400" height="866" loading="lazy" decoding="async"><img class="shot-land" src="/games/shots/lock-on-land.webp" alt="" width="400" height="185" loading="lazy" decoding="async"><h2 class="tile-name">Lock-On</h2><p class="tile-best">Best <span data-best>None yet</span></p></a></li>
+    <li><a class="tile" href="/games/spotlight-hunt/" data-best-prefix="games.spotlight-hunt.best."><img class="shot-port" src="/games/shots/spotlight-hunt.webp" alt="" width="400" height="866" loading="lazy" decoding="async"><img class="shot-land" src="/games/shots/spotlight-hunt-land.webp" alt="" width="400" height="185" loading="lazy" decoding="async"><h2 class="tile-name">Spotlight Hunt</h2><p class="tile-best">Best <span data-best>None yet</span></p></a></li>
   </ul>
 </main>
+</div>
+<script type="module">
+  import { applyStage } from "/games/shared/tilt.js";
+  import { readConsoleRotation, writeConsoleRotation, nextRotation, ROTATE_ICON } from "/games/shared/menu.js";
+  const stage = document.getElementById("stage");
+  const button = document.getElementById("consoleRotate");
+  button.innerHTML = ROTATE_ICON;
+  let turn = readConsoleRotation();
+  function paint() {
+    applyStage(stage, turn, window.innerWidth, window.innerHeight);
+  }
+  button.addEventListener("click", function () {
+    turn = writeConsoleRotation(nextRotation(turn));
+    paint();
+  });
+  window.addEventListener("resize", paint);
+  paint();
+</script>
 <script>
   (function () {
     var cards = document.querySelectorAll("[data-best-prefix]");
