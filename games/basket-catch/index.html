@@ -12,6 +12,7 @@
 <canvas id="gameCanvas">Basket Catch draws falling fruit and a basket here.</canvas>
 <script type="module">
 import { mountGame } from "/games/shared/shell.js";
+import { rampSpeed, containSpeed, SPEED } from "/games/shared/tilt.js";
 
 function apple(ctx, x, y, r) {
   ctx.fillStyle = "#d7261e";
@@ -154,11 +155,15 @@ const game = {
   wait: 0.4,
   time: 0,
   flash: 0,
+  x: 0.5,
+  vx: 0,
   begin: function () {
     this.items = [];
     this.bits = [];
     this.wait = 0.4;
     this.flash = 0;
+    this.x = 0.5;
+    this.vx = 0;
   },
   burst: function (x, y, color) {
     for (let i = 0; i < 8; i++) {
@@ -180,7 +185,11 @@ const game = {
         vy: 120 + Math.random() * 90
       });
     }
-    const bx = view.w * (0.5 + view.stick.x * 0.4);
+    this.vx = rampSpeed(this.vx, view.stick.x, view.dt, SPEED.cruise);
+    const moved = containSpeed(this.x + this.vx * view.dt, this.vx, 0.08, 0.92);
+    this.x = moved.pos;
+    this.vx = moved.velocity;
+    const bx = this.x * view.w;
     const by = view.h - 56;
     const next = [];
     for (let i = 0; i < this.items.length; i++) {

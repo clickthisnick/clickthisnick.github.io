@@ -496,3 +496,40 @@ test("shared tilt steers from the plank baseline", async function () {
   assert.equal(bestMod.readBest(priv.key, broken), -30);
   assert.equal(bestMod.recordScore("core-pilot", "timed", 300, -90, broken).best, -30);
 });
+
+test("tilt speed builds, then stops without overshoot", async function () {
+  const tiltMod = await import(pathToFileURL(path.join(root, "games/shared/tilt.js")).href);
+  const speed = tiltMod.SPEED;
+  assert.ok(speed.boost >= 2 && speed.boost <= 3);
+  assert.equal(tiltMod.tiltResponse(0.04), 0);
+  assert.equal(tiltMod.tiltResponse(1), 1);
+  assert.equal(tiltMod.tiltResponse(-1), -1);
+  const gentle = tiltMod.tiltResponse(0.3);
+  assert.ok(gentle > 0 && gentle < 0.15, String(gentle));
+  const early = tiltMod.rampSpeed(0, 1, 0.1, 100);
+  assert.ok(early > 8 && early < 20, String(early));
+  assert.equal(tiltMod.rampSpeed(0, 1, 5, 100), 100);
+  const braking = tiltMod.rampSpeed(100, 0, 0.02, 100);
+  assert.ok(braking < 100 && braking > 80, String(braking));
+  assert.equal(tiltMod.rampSpeed(100, 0, 2, 100), 0);
+  const reversing = tiltMod.rampSpeed(100, -1, 0.02, 100);
+  assert.ok(reversing > 0 && reversing < 100, String(reversing));
+  assert.equal(tiltMod.rampSpeed(-20, 1, 0.01, 100) > -20, true);
+  const edge = tiltMod.containSpeed(-1, -4, 0, 1);
+  assert.deepEqual(edge, { pos: 0, velocity: 0 });
+  assert.deepEqual(tiltMod.containSpeed(0.4, 2, 0, 1), { pos: 0.4, velocity: 2 });
+  for (const file of [
+    "games/core-pilot/index.html",
+    "games/basket-catch/index.html",
+    "games/tilt-snake/index.html",
+    "games/sky-glide/index.html",
+    "games/marble-maze/index.html",
+    "games/spotlight-hunt/index.html",
+    "games/lock-on/index.html",
+  ]) {
+    assert.ok(read(file).includes("rampSpeed"), file);
+  }
+  assert.ok(read("games/core-pilot/index.html").includes("420 * SPEED.boost"));
+  assert.ok(read("games/marble-maze/index.html").includes("5 * SPEED.boost"));
+  assert.ok(read("games/tilt-snake/index.html").includes("0.16 / (1 + this.pace * (SPEED.boost - 1))"));
+});
