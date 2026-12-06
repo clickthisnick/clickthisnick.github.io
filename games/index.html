@@ -66,6 +66,25 @@
       .game-exercise {
         font-weight: 700;
       }
+      .layout-panel {
+        margin: 0 0 20px;
+        text-align: center;
+        color: #eee;
+      }
+      .layout-panel p { margin: 0 0 8px; font-size: 16px; line-height: 1.35; }
+      .layout-panel .choices { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+      .layout-panel button {
+        min-height: 44px;
+        padding: 10px 14px;
+        border: 0;
+        border-radius: 999px;
+        background: #fff;
+        color: #111;
+        font: 700 16px/1.2 sans-serif;
+        cursor: pointer;
+      }
+      .layout-panel button[aria-pressed="false"] { opacity: 0.55; }
+      .layout-panel button[aria-pressed="true"] { box-shadow: 0 0 0 3px #7dffe8; }
       @media (min-width: 700px) {
         .game-list {
           display: grid;
@@ -107,6 +126,7 @@
     <div id="main" role="main" class="container">
       <h1 class="title" id="games-heading">Games</h1>
       <p class="games-lead">Phone games you play while you exercise.</p>
+      <div id="layoutSettings" class="layout-panel"></div>
       <ul class="game-list">
         <li>
           <a class="game-card" href="/games/core-pilot/" data-best-prefix="games.core-pilot.best.">
@@ -219,6 +239,10 @@
         </footer>
       </div>
     </div>
+    <script type="module">
+      import { bindLayoutSettings } from "/games/shared/tilt.js";
+      bindLayoutSettings(document.getElementById("layoutSettings"));
+    </script>
     <script>
       (function () {
         var cards = document.querySelectorAll("[data-best-prefix]");

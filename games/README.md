@@ -27,10 +27,10 @@ Give the card `data-best-prefix="games.<slug>.best."`. The script already on the
 
 Import these from the game page. Paths start with `/games/shared/` so they resolve on GitHub Pages.
 
-- `tilt.js` turns a flat phone into screen-relative steering. Control is the lean away from a baseline captured at Start (and again on Recenter or when the screen rotates), not an absolute angle. It maps beta/gamma through `screen.orientation.angle`, applies a small dead zone, keeps vertical sensitivity higher than horizontal, and can invert up/down. Settings are stored at `games.settings.tilt`. Keyboard and touch override the sensor.
+- `tilt.js` turns a flat phone into screen-relative steering. Control is the lean away from a baseline captured at Start (and again on Recenter, when the screen rotates, or when the layout changes), not an absolute angle. It maps beta/gamma through `screen.orientation.angle`, applies a small dead zone, keeps vertical sensitivity higher than horizontal, and can invert up/down. Settings are stored at `games.settings.tilt`. Layout is a separate global choice, `games.settings.layout`: Portrait, Landscape left, or Landscape right. Landscape rotates the stage with CSS when rotation lock keeps the browser in portrait, and remaps the tilt axes so the player's right stays right. `bindLayoutSettings` draws that control. Keyboard and touch override the sensor.
 - `modes.js` builds the Free Play count-up and Timed count-down clock (`Elapsed ▲` / `Remaining ▼`).
 - `best.js` reads and writes `games.<slug>.best.free` and `games.<slug>.best.timed.<seconds>`. The first finished score is stored even when it is 0 or negative.
-- `shell.js` and `game.css` are the shared HUD, start screen, and summary. A new tilt game should call `mountGame` instead of copying that frame. The shell uses tilt, modes, and best, offers Free Play and Timed (1, 2, 3, and 5 minutes), and puts Recenter and End on the HUD. Gameplay must not require a tap during the round.
+- `shell.js` and `game.css` are the shared HUD, start screen, and summary. A new tilt game should call `mountGame` instead of copying that frame. The shell uses tilt, modes, and best, offers Free Play and Timed (1, 2, 3, and 5 minutes), puts Recenter and End on the HUD, and includes the shared layout control. Gameplay must not require a tap during the round.
 
 ```javascript
 import { mountGame } from "/games/shared/shell.js";
