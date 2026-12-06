@@ -12,16 +12,18 @@
 <canvas id="gameCanvas">Beat Lean draws arrows traveling to a hit line.</canvas>
 <script type="module">
 import { mountGame } from "/games/shared/shell.js";
-import { soundOn } from "/games/shared/menu.js";
+import { soundOn, readGameSettings } from "/games/shared/menu.js";
 import { BEAT_SPEEDS, bpmAt, judgeLean, pointsFor } from "/games/shared/beat.js";
 
 const NAMES = ["up", "right", "down", "left"];
 const SPEED_KEY = "games.beat-lean.speed";
 
 function loadSpeed() {
+  const saved = readGameSettings("beat-lean").speed;
+  if (BEAT_SPEEDS[saved]) return saved;
   try {
-    const saved = localStorage.getItem(SPEED_KEY);
-    if (BEAT_SPEEDS[saved]) return saved;
+    const older = localStorage.getItem(SPEED_KEY);
+    if (BEAT_SPEEDS[older]) return older;
   } catch (err) { /* private mode */ }
   return "slow";
 }
@@ -51,7 +53,7 @@ function drawArrow(ctx, x, y, dir, size) {
 let audio;
 
 function tick(freq) {
-  if (!soundOn()) return;
+  if (!soundOn("beat-lean")) return;
   try {
     const Ctx = window.AudioContext || window.webkitAudioContext;
     if (!Ctx) return;
@@ -154,12 +156,6 @@ mountGame({
   title: "Beat Lean",
   blurb: "Arrows arrive on the beat. Lean that way as they cross the line. Come back to center between leans.",
   bestExtra: function () { return loadSpeed(); },
-  speeds: [{
-    label: "Beat speed",
-    key: SPEED_KEY,
-    fallback: "slow",
-    choices: [["slow", "Slow"], ["medium", "Medium"], ["fast", "Fast"]]
-  }],
   game: game
 });
 </script>

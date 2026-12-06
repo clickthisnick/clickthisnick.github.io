@@ -144,6 +144,20 @@ button:focus-visible, a:focus-visible { outline: 3px solid #fff; outline-offset:
   text-decoration: none;
 }
 .settings-summary { margin: 0; color: #c9e7ff; font-size: 16px; font-weight: 700; }
+.play-row { display: flex; align-items: center; justify-content: center; gap: 16px; width: min(100%, 420px); }
+.play-btn { min-height: 84px; min-width: 58%; font-size: 32px; }
+.rotate-btn, .rotate-row {
+  min-width: 84px;
+  min-height: 84px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+.rotate-row { width: 100%; min-height: 56px; font-size: 20px; }
+.rotate-btn svg, .rotate-row svg { display: block; }
+#stage[data-layout="90"] .screen,
+#stage[data-layout="270"] .screen { justify-content: flex-start; }
 @media (orientation: landscape), (max-height: 520px) {
   .screen { justify-content: flex-start; }
   .screen h1 { font-size: 30px; }

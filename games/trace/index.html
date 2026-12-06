@@ -12,6 +12,7 @@
 <canvas id="gameCanvas">Trace draws the path and your cursor here.</canvas>
 <script type="module">
 import { mountGame } from "/games/shared/shell.js";
+import { readGameSettings } from "/games/shared/menu.js";
 
 const SPEED_KEY = "games.trace.speed";
 const OLD_X = 0.7;
@@ -23,9 +24,11 @@ const SPEEDS = {
 };
 
 function loadSpeed() {
+  const saved = readGameSettings("trace").speed;
+  if (SPEEDS[saved]) return saved;
   try {
-    const saved = localStorage.getItem(SPEED_KEY);
-    if (SPEEDS[saved]) return saved;
+    const older = localStorage.getItem(SPEED_KEY);
+    if (SPEEDS[older]) return older;
   } catch (err) { /* private mode */ }
   return "slow";
 }
@@ -120,12 +123,6 @@ mountGame({
   title: "Trace",
   blurb: "Lean to move the ring. Stay on the moving line. Score is how long you hold the path.",
   bestExtra: function () { return loadSpeed(); },
-  speeds: [{
-    label: "Path speed",
-    key: SPEED_KEY,
-    fallback: "slow",
-    choices: [["slow", "Slow"], ["medium", "Medium"], ["fast", "Fast"]]
-  }],
   game: game
 });
 </script>

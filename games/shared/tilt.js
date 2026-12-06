@@ -50,21 +50,33 @@ function signed(n) {
   return value;
 }
 
+/** 0, 90, 180, or 270. Older names still resolve: left is 90, right is 270. */
 export function normalizeLayout(name) {
-  if (name === "left" || name === "right") return name;
-  return "portrait";
+  if (name === "left" || name === 90 || name === "90") return 90;
+  if (name === "right" || name === 270 || name === "270") return 270;
+  if (name === 180 || name === "180") return 180;
+  return 0;
+}
+
+export function nextRotation(name) {
+  const turn = normalizeLayout(name);
+  if (turn === 0) return 90;
+  if (turn === 90) return 180;
+  if (turn === 180) return 270;
+  return 0;
 }
 
 /**
- * Player view on top of the browser axes. Rotation lock keeps the browser
- * in portrait, so Landscape left and Landscape right swap the axes and
- * differ by a sign. Portrait leaves the axes alone.
+ * Player view on top of the browser axes. The stage is rotated clockwise
+ * by this many degrees, so each step swaps or flips the tilt axes.
  */
 export function applyLayout(mapped, layout) {
   const x = signed(mapped && mapped.x);
   const y = signed(mapped && mapped.y);
-  if (layout === "left") return { x: y, y: signed(-x) };
-  if (layout === "right") return { x: signed(-y), y: x };
+  const turn = normalizeLayout(layout);
+  if (turn === 90) return { x: y, y: signed(-x) };
+  if (turn === 270) return { x: signed(-y), y: x };
+  if (turn === 180) return { x: signed(-x), y: signed(-y) };
   return { x: x, y: y };
 }
 
@@ -82,27 +94,31 @@ export function mapToScreen(beta, gamma, angle, layout) {
 
 /** Where the rotated stage sits so a portrait viewport shows a landscape playfield. */
 export function stagePlacement(layout, vw, vh) {
-  const name = normalizeLayout(layout);
+  const turn = normalizeLayout(layout);
   const width = Math.max(1, Number(vw) || 1);
   const height = Math.max(1, Number(vh) || 1);
-  if (name === "left") {
-    return { layout: name, w: height, h: width, top: 0, left: width, transform: "rotate(90deg)" };
+  if (turn === 90) {
+    return { layout: 90, w: height, h: width, top: 0, left: width, transform: "rotate(90deg)", origin: "top left" };
   }
-  if (name === "right") {
-    return { layout: name, w: height, h: width, top: height, left: 0, transform: "rotate(-90deg)" };
+  if (turn === 270) {
+    return { layout: 270, w: height, h: width, top: height, left: 0, transform: "rotate(270deg)", origin: "top left" };
   }
-  return { layout: "portrait", w: width, h: height, top: 0, left: 0, transform: "none" };
+  if (turn === 180) {
+    return { layout: 180, w: width, h: height, top: 0, left: 0, transform: "rotate(180deg)", origin: "center center" };
+  }
+  return { layout: 0, w: width, h: height, top: 0, left: 0, transform: "none", origin: "top left" };
 }
 
 export function applyStage(el, layout, vw, vh) {
   const place = stagePlacement(layout, vw, vh);
   if (!el) return place;
-  el.setAttribute("data-layout", place.layout);
+  el.setAttribute("data-layout", String(place.layout));
   el.style.width = place.w + "px";
   el.style.height = place.h + "px";
   el.style.top = place.top + "px";
   el.style.left = place.left + "px";
   el.style.transform = place.transform;
+  el.style.transformOrigin = place.origin;
   return place;
 }
 
@@ -111,8 +127,10 @@ export function pointerNorm(layout, clientX, clientY, rect) {
   const box = rect || { left: 0, top: 0, width: 1, height: 1 };
   const u = (clientX - box.left) / Math.max(1, box.width);
   const v = (clientY - box.top) / Math.max(1, box.height);
-  if (layout === "left") return { x: clamp(v * 2 - 1), y: clamp((1 - u) * 2 - 1) };
-  if (layout === "right") return { x: clamp((1 - v) * 2 - 1), y: clamp(u * 2 - 1) };
+  const turn = normalizeLayout(layout);
+  if (turn === 90) return { x: clamp(v * 2 - 1), y: clamp((1 - u) * 2 - 1) };
+  if (turn === 270) return { x: clamp((1 - v) * 2 - 1), y: clamp(u * 2 - 1) };
+  if (turn === 180) return { x: clamp((1 - u) * 2 - 1), y: clamp((1 - v) * 2 - 1) };
   return { x: clamp(u * 2 - 1), y: clamp(v * 2 - 1) };
 }
 
@@ -227,9 +245,9 @@ export function createTilt(options) {
     return mapToScreen(lastBeta, lastGamma, angle, layout);
   }
 
-  function setLayout(name) {
+  function setLayout(name, persist) {
     const next = normalizeLayout(name);
-    writeLayout(opts.storage, next);
+    if (persist !== false) writeLayout(opts.storage, next);
     if (next === layout) return;
     layout = next;
     out.x = 0;

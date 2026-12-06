@@ -1,7 +1,7 @@
 import { createTilt, applyStage } from "./tilt.js";
 import { formatClock, clockParts, modeName } from "./modes.js";
 import { bestKey, readBest, recordScore } from "./best.js";
-import { readPlaySettings, settingsSummary, fillSettings } from "./menu.js";
+import { readGameSettings, writeGameSettings, settingsSummary, renderOptions, nextRotation, gameProfile, ROTATE_ICON } from "./menu.js";
 
 function showBest(el, slug, mode, duration, extra) {
   const best = readBest(bestKey(slug, mode, duration, extra));
@@ -9,7 +9,7 @@ function showBest(el, slug, mode, duration, extra) {
 }
 
 /**
- * Shared plank-game frame. Play starts with the saved settings.
+ * Shared plank frame. The start screen has Play, Rotate, and this game's options.
  * The only in-round control is Pause.
  */
 export function mountGame(opts) {
@@ -20,10 +20,19 @@ export function mountGame(opts) {
   canvas.parentNode.insertBefore(stage, canvas);
   stage.appendChild(canvas);
   const slug = opts.slug;
+  const profile = gameProfile(slug);
   function extra() {
     return typeof opts.bestExtra === "function" ? opts.bestExtra() : "";
   }
   stage.insertAdjacentHTML("beforeend",
+    '<div id="startScreen" class="screen">' +
+    '<a class="back-link" href="/games/">Back</a>' +
+    '<h1 id="gameTitle"></h1>' +
+    '<p id="startSummary" class="settings-summary"></p>' +
+    '<div class="play-row">' +
+    '<button type="button" id="rotateBtn" class="rotate-btn" aria-label="Rotate">' + ROTATE_ICON + '</button>' +
+    '<button type="button" id="startBtn" class="play-btn">Play</button></div>' +
+    '<p id="gameBlurb"></p><div id="optionChips"></div></div>' +
     '<div id="hud" hidden aria-hidden="true">' +
     '<p class="hud-stat">Score <span id="score">0</span></p>' +
     '<p class="hud-stat">Best <span id="best">None yet</span></p>' +
@@ -32,24 +41,23 @@ export function mountGame(opts) {
     '<div id="pauseSheet" class="sheet" hidden>' +
     '<p id="pauseSummary" class="settings-summary"></p>' +
     '<button type="button" id="resumeBtn">Resume</button>' +
+    '<button type="button" id="pauseRotate" class="rotate-row">Rotate</button>' +
     '<button type="button" id="recenterBtn">Recenter</button>' +
     '<button type="button" id="restartBtn">Restart</button>' +
-    '<button type="button" id="openSettings">Settings</button>' +
-    '<a class="sheet-link" id="backToGames" href="/games/">Back to games</a></div>' +
-    '<div id="settingsSheet" class="sheet" hidden>' +
-    '<h2>Settings</h2><p id="settingsSummary" class="settings-summary"></p>' +
-    '<div id="settingsBody"></div>' +
-    '<button type="button" id="settingsClose">Done</button></div>' +
+    '<a class="sheet-link" href="/games/">Back to games</a></div>' +
     '<div id="summaryScreen" class="screen" hidden><h1 id="summaryTitle" tabindex="-1">Plank complete</h1>' +
     '<p id="summaryMode">Free Play</p><p id="newBest" hidden>You beat your best for this mode.</p>' +
     '<p id="finalClock" class="clock-up">Elapsed ▲ 00:00</p>' +
     '<p class="scoreBig">Score <span id="finalScore">0</span></p>' +
     '<p id="finalTime">Time 00:00</p><p>Best <span id="finalBest">None yet</span></p>' +
     '<button type="button" id="againBtn" class="primary">Play again</button>' +
-    '<a class="back-link" href="/games/">All games</a></div>'
+    '<a class="back-link" href="/games/">Back</a></div>'
   );
+  document.getElementById("pauseRotate").insertAdjacentHTML("afterbegin", ROTATE_ICON);
 
-  const saved = readPlaySettings();
+  document.getElementById("gameTitle").textContent = opts.title;
+  document.getElementById("gameBlurb").textContent = opts.blurb;
+  const saved = readGameSettings(slug);
   let mode = saved.mode;
   let duration = saved.duration;
   const scoreEl = document.getElementById("score");
@@ -59,9 +67,9 @@ export function mountGame(opts) {
   const clockArrow = document.getElementById("clockArrow");
   const clockTime = document.getElementById("clockTime");
   const hud = document.getElementById("hud");
+  const startScreen = document.getElementById("startScreen");
   const pauseBtn = document.getElementById("pauseBtn");
   const pauseSheet = document.getElementById("pauseSheet");
-  const settingsSheet = document.getElementById("settingsSheet");
   const summaryScreen = document.getElementById("summaryScreen");
   let running = false;
   let paused = false;
@@ -86,24 +94,23 @@ export function mountGame(opts) {
   const tilt = createTilt();
   tilt.attachKeyboard();
   tilt.attachPointer(canvas);
+  tilt.setLayout(saved.rotation, false);
 
   function paintSummary() {
-    const line = settingsSummary(readPlaySettings(), extra());
+    const line = settingsSummary(readGameSettings(slug), profile);
+    document.getElementById("startSummary").textContent = line;
     document.getElementById("pauseSummary").textContent = line;
-    document.getElementById("settingsSummary").textContent = line;
   }
 
-  fillSettings(document.getElementById("settingsBody"), {
+  renderOptions(document.getElementById("optionChips"), {
+    slug: slug,
     tilt: tilt,
-    speeds: opts.speeds || [],
-    onLayout: function () { resize(); },
     onChange: function (next) {
       mode = next.mode;
       duration = next.duration;
       paintSummary();
     }
   });
-  if (typeof opts.decorate === "function") opts.decorate(document.getElementById("extraSettings"));
   paintSummary();
 
   function paintClock(parts, el, label, arrow, time) {
@@ -138,6 +145,13 @@ export function mountGame(opts) {
     if (opts.game.layout) opts.game.layout(view);
   }
 
+  function rotate() {
+    const next = writeGameSettings(slug, { rotation: nextRotation(tilt.layout()) });
+    tilt.setLayout(next.rotation, false);
+    resize();
+    paintSummary();
+  }
+
   function setPlay(on) {
     running = on;
     hud.hidden = !on;
@@ -145,13 +159,23 @@ export function mountGame(opts) {
     hud.setAttribute("aria-hidden", on ? "false" : "true");
   }
 
+  function showStart() {
+    running = false;
+    paused = false;
+    pauseSheet.hidden = true;
+    summaryScreen.hidden = true;
+    setPlay(false);
+    startScreen.hidden = false;
+    document.getElementById("startBtn").focus();
+  }
+
   function finish() {
     if (!running) return;
     running = false;
     paused = false;
     pauseSheet.hidden = true;
-    settingsSheet.hidden = true;
     setPlay(false);
+    startScreen.hidden = true;
     if (mode === "timed") elapsedMs = Math.min(elapsedMs, duration * 1000);
     const result = recordScore(slug, mode, duration, view.score, undefined, extra());
     const title = document.getElementById("summaryTitle");
@@ -174,8 +198,8 @@ export function mountGame(opts) {
     last = 0;
     paused = false;
     pauseSheet.hidden = true;
-    settingsSheet.hidden = true;
     summaryScreen.hidden = true;
+    startScreen.hidden = true;
     if (opts.game.begin) opts.game.begin(view);
     setPlay(true);
   }
@@ -192,7 +216,6 @@ export function mountGame(opts) {
   function resume() {
     paused = false;
     pauseSheet.hidden = true;
-    settingsSheet.hidden = true;
     pauseBtn.hidden = !running;
     last = 0;
   }
@@ -228,28 +251,24 @@ export function mountGame(opts) {
     });
   }
 
+  document.getElementById("rotateBtn").addEventListener("click", rotate);
+  document.getElementById("pauseRotate").addEventListener("click", rotate);
+  document.getElementById("startBtn").addEventListener("click", function () {
+    const locked = writeGameSettings(slug, {});
+    mode = locked.mode;
+    duration = locked.duration;
+    engage(true).then(function () {
+      resize();
+      begin();
+    });
+  });
   pauseBtn.addEventListener("click", pause);
   document.getElementById("resumeBtn").addEventListener("click", resume);
   document.getElementById("recenterBtn").addEventListener("click", function () { tilt.recenter(); });
-  document.getElementById("restartBtn").addEventListener("click", function () {
-    engage(true).then(begin);
-  });
-  document.getElementById("openSettings").addEventListener("click", function () {
-    paintSummary();
-    settingsSheet.hidden = false;
-    pauseSheet.hidden = true;
-  });
-  document.getElementById("settingsClose").addEventListener("click", function () {
-    settingsSheet.hidden = true;
-    if (paused) pauseSheet.hidden = false;
-  });
-  document.getElementById("backToGames").addEventListener("click", function (e) {
+  document.getElementById("restartBtn").addEventListener("click", showStart);
+  document.getElementById("againBtn").addEventListener("click", showStart);
+  window.addEventListener("pagehide", function () {
     if (running) recordScore(slug, mode, duration, view.score, undefined, extra());
-    e.preventDefault();
-    window.location.href = "/games/";
-  });
-  document.getElementById("againBtn").addEventListener("click", function () {
-    engage(true).then(begin);
   });
   window.addEventListener("keydown", function (e) {
     if (running && e.key.indexOf("Arrow") === 0) e.preventDefault();
@@ -262,11 +281,6 @@ export function mountGame(opts) {
   window.addEventListener("resize", resize);
   window.addEventListener("orientationchange", resize);
   if (window.visualViewport) window.visualViewport.addEventListener("resize", resize);
-  stage.addEventListener("pointerdown", function () { engage(false); });
   resize();
   requestAnimationFrame(frame);
-  engage(true).then(function () {
-    resize();
-    begin();
-  });
 }
