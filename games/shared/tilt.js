@@ -1,3 +1,5 @@
+import { DEFAULT_TUNING } from "./tuning.js";
+
 /**
  * Plank-board steering. The phone lies roughly flat, so control is the
  * lean away from a calibrated pose, not an absolute pitch.
@@ -70,6 +72,49 @@ export function applyLayout(mapped, layout) {
   if (turn === 270) return { x: signed(-y), y: x };
   if (turn === 180) return { x: signed(-x), y: signed(-y) };
   return { x: x, y: y };
+}
+
+/**
+ * Continuous steering. A full lean used to become top speed at once.
+ * power bends small tilts down, accel builds speed while the lean is held,
+ * and brake stops or reverses without passing the new target.
+ * boost is how much faster the old full-stick rate becomes.
+ * cruise is the full-lean speed for games that used to pin position to the
+ * stick, in playfield-widths per second.
+ */
+export const SPEED = DEFAULT_TUNING;
+
+export function tiltResponse(stick, power, dead) {
+  const curve = power == null ? SPEED.power : power;
+  const zone = dead == null ? SPEED.dead : dead;
+  const mag = Math.abs(Number(stick) || 0);
+  if (!(mag > zone)) return 0;
+  const u = Math.min(1, (mag - zone) / (1 - zone));
+  return Math.sign(stick) * Math.pow(u, curve);
+}
+
+/** New velocity in the same units as maxSpeed. Does not pass the target. */
+export function rampSpeed(velocity, stick, dt, maxSpeed, opts) {
+  const o = opts || {};
+  const cap = Math.abs(Number(maxSpeed) || 0);
+  const target = tiltResponse(stick, o.power, o.dead) * cap;
+  const v = Number(velocity) || 0;
+  const reversing = target * v < 0;
+  const releasing = Math.abs(target) < Math.abs(v);
+  const rate = reversing || releasing
+    ? (o.brake == null ? SPEED.brake : o.brake)
+    : (o.accel == null ? SPEED.accel : o.accel);
+  const step = rate * cap * Math.max(0, Number(dt) || 0);
+  const delta = target - v;
+  if (Math.abs(delta) <= step) return target;
+  return v + Math.sign(delta) * step;
+}
+
+/** Keep a mover inside an axis and drop speed that is pushing into the edge. */
+export function containSpeed(pos, velocity, min, max) {
+  if (pos < min) return { pos: min, velocity: velocity < 0 ? 0 : velocity };
+  if (pos > max) return { pos: max, velocity: velocity > 0 ? 0 : velocity };
+  return { pos: pos, velocity: velocity };
 }
 
 export function mapToScreen(beta, gamma, angle, layout) {

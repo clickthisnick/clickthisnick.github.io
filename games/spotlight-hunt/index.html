@@ -13,6 +13,10 @@
 <script type="module">
 import { mountGame } from "/games/shared/shell.js";
 import { makeScene, onTarget } from "/games/shared/hunt.js";
+import { rampSpeed, containSpeed } from "/games/shared/tilt.js";
+import { tuningFor } from "/games/shared/tuning.js";
+
+const tune = tuningFor("spotlight-hunt");
 
 function drawShape(ctx, obj, x, y, size) {
   ctx.fillStyle = obj.color;
@@ -43,9 +47,17 @@ const game = {
   shown: 0,
   hold: 0,
   seed: 1,
+  x: 0.5,
+  y: 0.5,
+  vx: 0,
+  vy: 0,
   begin: function () {
     this.round = 1;
     this.seed = 1;
+    this.x = 0.5;
+    this.y = 0.5;
+    this.vx = 0;
+    this.vy = 0;
     this.next();
   },
   next: function () {
@@ -63,8 +75,16 @@ const game = {
       const obj = this.scene.objects[i];
       drawShape(ctx, obj, obj.x * view.w, view.safe + obj.y * (view.h - view.safe), size);
     }
-    const lx = view.w * (0.5 + view.stick.x * 0.4);
-    const ly = view.safe + (view.h - view.safe) * (0.5 + view.stick.y * 0.36);
+    this.vx = rampSpeed(this.vx, view.stick.x, view.dt, tune.cruise, tune);
+    this.vy = rampSpeed(this.vy, view.stick.y, view.dt, tune.cruise, tune);
+    const movedX = containSpeed(this.x + this.vx * view.dt, this.vx, 0.06, 0.94);
+    const movedY = containSpeed(this.y + this.vy * view.dt, this.vy, 0.08, 0.92);
+    this.x = movedX.pos;
+    this.vx = movedX.velocity;
+    this.y = movedY.pos;
+    this.vy = movedY.velocity;
+    const lx = this.x * view.w;
+    const ly = view.safe + this.y * (view.h - view.safe);
     const target = this.scene.target;
     const tx = target.x * view.w;
     const ty = view.safe + target.y * (view.h - view.safe);

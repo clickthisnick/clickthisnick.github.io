@@ -277,7 +277,7 @@
 </div>
 
 <script type="module">
-import { createTilt, applyStage } from "/games/shared/tilt.js";
+import { createTilt, applyStage, rampSpeed } from "/games/shared/tilt.js";
 import { tuningFor } from "/games/shared/tuning.js";
 import { formatClock, clockParts, modeName } from "/games/shared/modes.js";
 import { bestKey, readBest, recordScore } from "/games/shared/best.js";
@@ -297,7 +297,8 @@ import { readGameSettings, writeGameSettings, settingsSummary, renderOptions, ne
   var startScreen = document.getElementById("startScreen");
   var pauseSheet = document.getElementById("pauseSheet");
   var recenterBtn = document.getElementById("recenterBtn");
-  var tilt = createTilt({ tuning: tuningFor("core-pilot") });
+  var tune = tuningFor("core-pilot");
+  var tilt = createTilt({ tuning: tune });
   tilt.attachKeyboard();
   tilt.attachPointer(canvas);
   var hitAnnounce = document.getElementById("hitAnnounce");
@@ -337,6 +338,8 @@ import { readGameSettings, writeGameSettings, settingsSummary, renderOptions, ne
   var flash = 0;
   var tiltX = 0;
   var tiltY = 0;
+  var shipVx = 0;
+  var shipVy = 0;
   var spawnTimer = 0;
   var orbTimer = 0;
   var ship = { x: 0, y: 0, size: 28 };
@@ -401,8 +404,12 @@ import { readGameSettings, writeGameSettings, settingsSummary, renderOptions, ne
   function clampShip() {
     var top = Math.min(ship.size + hudLimit(), H * 0.45);
     var bottom = Math.max(top + ship.size, H - ship.size - 12);
-    ship.x = Math.max(ship.size, Math.min(W - ship.size, ship.x));
-    ship.y = Math.max(top, Math.min(bottom, ship.y));
+    var left = ship.size;
+    var right = W - ship.size;
+    if (ship.x < left) { ship.x = left; if (shipVx < 0) shipVx = 0; }
+    else if (ship.x > right) { ship.x = right; if (shipVx > 0) shipVx = 0; }
+    if (ship.y < top) { ship.y = top; if (shipVy < 0) shipVy = 0; }
+    else if (ship.y > bottom) { ship.y = bottom; if (shipVy > 0) shipVy = 0; }
   }
 
   function onResize() {
@@ -552,6 +559,8 @@ import { readGameSettings, writeGameSettings, settingsSummary, renderOptions, ne
     document.body.classList.remove("is-hit");
     scoreEl.classList.remove("is-down");
     hitAnnounce.textContent = "";
+    shipVx = 0;
+    shipVy = 0;
     ship.x = W / 2;
     ship.y = Math.min(H * 0.72, H - ship.size - 16);
     paused = false;
@@ -586,9 +595,11 @@ import { readGameSettings, writeGameSettings, settingsSummary, renderOptions, ne
     tiltX = stick.x;
     tiltY = stick.y;
 
-    var speed = 420;
-    ship.x += tiltX * speed * dt;
-    ship.y += tiltY * speed * dt;
+    var speed = 420 * tune.boost;
+    shipVx = rampSpeed(shipVx, tiltX, dt, speed, tune);
+    shipVy = rampSpeed(shipVy, tiltY, dt, speed, tune);
+    ship.x += shipVx * dt;
+    ship.y += shipVy * dt;
     clampShip();
 
     spawnTimer -= dt;

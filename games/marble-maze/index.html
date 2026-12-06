@@ -13,6 +13,10 @@
 <script type="module">
 import { mountGame } from "/games/shared/shell.js";
 import { generateMaze, BALL_RADIUS } from "/games/shared/maze.js";
+import { rampSpeed } from "/games/shared/tilt.js";
+import { tuningFor } from "/games/shared/tuning.js";
+
+const tune = tuningFor("marble-maze");
 
 const game = {
   grid: [],
@@ -44,14 +48,9 @@ const game = {
     const dt = view.dt;
     this.levelTime += dt;
     this.mute = Math.max(0, this.mute - dt);
-    b.vx += view.stick.x * 26 * dt;
-    b.vy += view.stick.y * 26 * dt;
-    const drag = Math.exp(-2.4 * dt);
-    b.vx *= drag;
-    b.vy *= drag;
-    const cap = 5;
-    const sp = Math.hypot(b.vx, b.vy);
-    if (sp > cap) { b.vx *= cap / sp; b.vy *= cap / sp; }
+    const cap = 5 * tune.boost;
+    b.vx = rampSpeed(b.vx, view.stick.x, dt, cap, tune);
+    b.vy = rampSpeed(b.vy, view.stick.y, dt, cap, tune);
     this.slide(dt, "x");
     this.slide(dt, "y");
     const c = Math.floor(b.x);

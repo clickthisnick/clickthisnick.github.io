@@ -13,12 +13,24 @@
 <script type="module">
 import { mountGame } from "/games/shared/shell.js";
 import { holdSeconds, lockedOn } from "/games/shared/lock.js";
+import { rampSpeed, containSpeed } from "/games/shared/tilt.js";
+import { tuningFor } from "/games/shared/tuning.js";
+
+const tune = tuningFor("lock-on");
 
 const game = {
   targets: [],
   wait: 0.4,
   born: 0,
+  x: 0.5,
+  y: 0.5,
+  vx: 0,
+  vy: 0,
   begin: function () {
+    this.x = 0.5;
+    this.y = 0.5;
+    this.vx = 0;
+    this.vy = 0;
     this.targets = [
       { x: 0.3, y: 0.38, armored: false, need: 2, hold: 0, life: 8 },
       { x: 0.7, y: 0.58, armored: true, need: holdSeconds(1), hold: 0, life: 9 }
@@ -41,8 +53,16 @@ const game = {
       });
       this.born += 1;
     }
-    const cx = view.w * (0.5 + view.stick.x * 0.38);
-    const cy = view.safe + (view.h - view.safe) * (0.5 + view.stick.y * 0.36);
+    this.vx = rampSpeed(this.vx, view.stick.x, view.dt, tune.cruise, tune);
+    this.vy = rampSpeed(this.vy, view.stick.y, view.dt, tune.cruise, tune);
+    const movedX = containSpeed(this.x + this.vx * view.dt, this.vx, 0.06, 0.94);
+    const movedY = containSpeed(this.y + this.vy * view.dt, this.vy, 0.08, 0.92);
+    this.x = movedX.pos;
+    this.vx = movedX.velocity;
+    this.y = movedY.pos;
+    this.vy = movedY.velocity;
+    const cx = this.x * view.w;
+    const cy = view.safe + this.y * (view.h - view.safe);
     const keep = [];
     for (let i = 0; i < this.targets.length; i++) {
       const target = this.targets[i];
