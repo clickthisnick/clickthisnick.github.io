@@ -10,7 +10,21 @@ html, body {
   overscroll-behavior: none;
   touch-action: none;
 }
+#stage {
+  position: fixed;
+  top: 0;
+  left: 0;
+  transform-origin: top left;
+  overflow: hidden;
+  background: #0a0a1a;
+}
 #gameCanvas { display: block; width: 100%; height: 100%; background: #0a0a1a; }
+#stage[data-layout="left"] .screen,
+#stage[data-layout="right"] .screen { justify-content: flex-start; }
+#stage[data-layout="left"] .screen h1,
+#stage[data-layout="right"] .screen h1 { font-size: 30px; }
+#stage[data-layout="left"] .screen p,
+#stage[data-layout="right"] .screen p { font-size: 16px; }
 #hud {
   position: absolute;
   top: 0; left: 0; right: 0;

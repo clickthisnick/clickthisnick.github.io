@@ -8,6 +8,7 @@
  */
 
 export const SETTINGS_KEY = "games.settings.tilt";
+export const LAYOUT_KEY = "games.settings.layout";
 
 export const DEFAULT_TILT = {
   sensitivityX: 1,
@@ -49,14 +50,70 @@ function signed(n) {
   return value;
 }
 
-export function mapToScreen(beta, gamma, angle) {
+export function normalizeLayout(name) {
+  if (name === "left" || name === "right") return name;
+  return "portrait";
+}
+
+/**
+ * Player view on top of the browser axes. Rotation lock keeps the browser
+ * in portrait, so Landscape left and Landscape right swap the axes and
+ * differ by a sign. Portrait leaves the axes alone.
+ */
+export function applyLayout(mapped, layout) {
+  const x = signed(mapped && mapped.x);
+  const y = signed(mapped && mapped.y);
+  if (layout === "left") return { x: y, y: signed(-x) };
+  if (layout === "right") return { x: signed(-y), y: x };
+  return { x: x, y: y };
+}
+
+export function mapToScreen(beta, gamma, angle, layout) {
   const a = norm(angle || 0);
   const b = signed(beta);
   const g = signed(gamma);
-  if (a === 90) return { x: b, y: signed(-g) };
-  if (a === 270) return { x: signed(-b), y: g };
-  if (a === 180) return { x: signed(-g), y: signed(-b) };
-  return { x: g, y: b };
+  let mapped;
+  if (a === 90) mapped = { x: b, y: signed(-g) };
+  else if (a === 270) mapped = { x: signed(-b), y: g };
+  else if (a === 180) mapped = { x: signed(-g), y: signed(-b) };
+  else mapped = { x: g, y: b };
+  return applyLayout(mapped, layout);
+}
+
+/** Where the rotated stage sits so a portrait viewport shows a landscape playfield. */
+export function stagePlacement(layout, vw, vh) {
+  const name = normalizeLayout(layout);
+  const width = Math.max(1, Number(vw) || 1);
+  const height = Math.max(1, Number(vh) || 1);
+  if (name === "left") {
+    return { layout: name, w: height, h: width, top: 0, left: width, transform: "rotate(90deg)" };
+  }
+  if (name === "right") {
+    return { layout: name, w: height, h: width, top: height, left: 0, transform: "rotate(-90deg)" };
+  }
+  return { layout: "portrait", w: width, h: height, top: 0, left: 0, transform: "none" };
+}
+
+export function applyStage(el, layout, vw, vh) {
+  const place = stagePlacement(layout, vw, vh);
+  if (!el) return place;
+  el.setAttribute("data-layout", place.layout);
+  el.style.width = place.w + "px";
+  el.style.height = place.h + "px";
+  el.style.top = place.top + "px";
+  el.style.left = place.left + "px";
+  el.style.transform = place.transform;
+  return place;
+}
+
+/** Touch point in the player's view. Left and right landscape are mirrors. */
+export function pointerNorm(layout, clientX, clientY, rect) {
+  const box = rect || { left: 0, top: 0, width: 1, height: 1 };
+  const u = (clientX - box.left) / Math.max(1, box.width);
+  const v = (clientY - box.top) / Math.max(1, box.height);
+  if (layout === "left") return { x: clamp(v * 2 - 1), y: clamp((1 - u) * 2 - 1) };
+  if (layout === "right") return { x: clamp((1 - v) * 2 - 1), y: clamp(u * 2 - 1) };
+  return { x: clamp(u * 2 - 1), y: clamp(v * 2 - 1) };
 }
 
 function axis(delta, range, sensitivity, dead) {
@@ -102,6 +159,26 @@ function loadSettings(storage) {
   return settings;
 }
 
+function readLayout(storage) {
+  const store = storeOf(storage);
+  if (!store) return "portrait";
+  try {
+    return normalizeLayout(store.getItem(LAYOUT_KEY));
+  } catch (err) {
+    return "portrait";
+  }
+}
+
+function writeLayout(storage, name) {
+  const store = storeOf(storage);
+  if (!store) return;
+  try {
+    store.setItem(LAYOUT_KEY, normalizeLayout(name));
+  } catch (err) {
+    /* storage blocked */
+  }
+}
+
 function saveSettings(storage, settings) {
   const store = storeOf(storage);
   if (!store) return;
@@ -132,6 +209,7 @@ export function createTilt(options) {
   const opts = options || {};
   const win = opts.win || (typeof window !== "undefined" ? window : {});
   const settings = loadSettings(opts.storage);
+  let layout = readLayout(opts.storage);
   let angle = screenAngle(win);
   let lastBeta = 0;
   let lastGamma = 0;
@@ -146,7 +224,22 @@ export function createTilt(options) {
   let stamp = 0;
 
   function sampleMapped() {
-    return mapToScreen(lastBeta, lastGamma, angle);
+    return mapToScreen(lastBeta, lastGamma, angle, layout);
+  }
+
+  function setLayout(name) {
+    const next = normalizeLayout(name);
+    writeLayout(opts.storage, next);
+    if (next === layout) return;
+    layout = next;
+    out.x = 0;
+    out.y = 0;
+    if (haveSample) {
+      baseline = sampleMapped();
+      pendingBaseline = false;
+    } else {
+      pendingBaseline = true;
+    }
   }
 
   function recenter() {
@@ -254,11 +347,7 @@ export function createTilt(options) {
 
   function attachPointer(el) {
     function fromEvent(e) {
-      const r = el.getBoundingClientRect();
-      return {
-        x: clamp(((e.clientX - r.left) / Math.max(1, r.width)) * 2 - 1),
-        y: clamp(((e.clientY - r.top) / Math.max(1, r.height)) * 2 - 1)
-      };
+      return pointerNorm(layout, e.clientX, e.clientY, el.getBoundingClientRect());
     }
     el.addEventListener("pointerdown", function (e) {
       pointer = fromEvent(e);
@@ -281,6 +370,8 @@ export function createTilt(options) {
     usingMotion: function () { return motion; },
     settings: function () { return Object.assign({}, settings); },
     updateSettings,
+    layout: function () { return layout; },
+    setLayout,
     attachKeyboard,
     attachPointer
   };
@@ -329,4 +420,49 @@ export function bindTiltSettings(container, tilt) {
   container.appendChild(note);
   container.appendChild(row);
   container.appendChild(invertRow);
+}
+
+const LAYOUT_CHOICES = [
+  ["portrait", "Portrait"],
+  ["left", "Landscape left"],
+  ["right", "Landscape right"]
+];
+
+/** Portrait, Landscape left, or Landscape right. Stored for every game. */
+export function bindLayoutSettings(container, onChange, storage) {
+  if (!container) return;
+  container.textContent = "";
+  const note = document.createElement("p");
+  note.textContent = "Layout";
+  const hint = document.createElement("p");
+  hint.textContent = "Use Landscape when rotation lock is on and you hold the phone sideways.";
+  const row = document.createElement("div");
+  row.className = "choices";
+  row.setAttribute("role", "group");
+  row.setAttribute("aria-label", "Layout");
+  const buttons = [];
+  function paint(name) {
+    for (let i = 0; i < buttons.length; i++) {
+      buttons[i].setAttribute("aria-pressed", buttons[i].getAttribute("data-layout") === name ? "true" : "false");
+    }
+  }
+  for (let i = 0; i < LAYOUT_CHOICES.length; i++) {
+    const id = LAYOUT_CHOICES[i][0];
+    const label = LAYOUT_CHOICES[i][1];
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.textContent = label;
+    btn.setAttribute("data-layout", id);
+    btn.addEventListener("click", function () {
+      writeLayout(storage, id);
+      paint(id);
+      if (typeof onChange === "function") onChange(id);
+    });
+    buttons.push(btn);
+    row.appendChild(btn);
+  }
+  paint(readLayout(storage));
+  container.appendChild(note);
+  container.appendChild(hint);
+  container.appendChild(row);
 }

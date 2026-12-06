@@ -1,4 +1,4 @@
-import { createTilt, bindTiltSettings } from "./tilt.js";
+import { createTilt, bindTiltSettings, bindLayoutSettings, applyStage } from "./tilt.js";
 import { formatClock, clockParts, modeName } from "./modes.js";
 import { bestKey, readBest, recordScore } from "./best.js";
 
@@ -16,11 +16,15 @@ function showBest(el, slug, mode, duration, extra) {
 export function mountGame(opts) {
   const canvas = document.getElementById("gameCanvas");
   const ctx = canvas.getContext("2d");
+  const stage = document.createElement("div");
+  stage.id = "stage";
+  canvas.parentNode.insertBefore(stage, canvas);
+  stage.appendChild(canvas);
   const slug = opts.slug;
   function extra() {
     return typeof opts.bestExtra === "function" ? opts.bestExtra() : "";
   }
-  document.body.insertAdjacentHTML("beforeend",
+  stage.insertAdjacentHTML("beforeend",
     '<div id="hud" hidden aria-hidden="true">' +
     '<p class="hud-stat">Score <span id="score">0</span></p>' +
     '<p class="hud-stat">Best <span id="best">None yet</span></p>' +
@@ -38,7 +42,7 @@ export function mountGame(opts) {
     '<button type="button" data-seconds="180" aria-pressed="false">3 min</button>' +
     '<button type="button" data-seconds="300" aria-pressed="false">5 min</button></div>' +
     '<p id="clockPreview" class="clock-up">Elapsed ▲ 00:00</p>' +
-    '<p>Best <span id="startBest">None yet</span></p><div id="tiltSettings"></div>' +
+    '<p>Best <span id="startBest">None yet</span></p><div id="tiltSettings"></div><div id="layoutSettings"></div>' +
     '<button type="button" id="startBtn" class="primary">Start</button>' +
     '<p id="permNote">Hold the plank, then tap Start. That pose is center. Motion sensors are requested then.</p>' +
     '<a class="back-link" href="/games/">All games</a></div>' +
@@ -94,6 +98,10 @@ export function mountGame(opts) {
   tilt.attachKeyboard();
   tilt.attachPointer(canvas);
   bindTiltSettings(document.getElementById("tiltSettings"), tilt);
+  bindLayoutSettings(document.getElementById("layoutSettings"), function (name) {
+    tilt.setLayout(name);
+    resize();
+  });
 
   function paintClock(parts, el, label, arrow, time) {
     el.className = parts.className;
@@ -129,8 +137,9 @@ export function mountGame(opts) {
   }
 
   function resize() {
-    const nw = Math.max(1, window.innerWidth);
-    const nh = Math.max(1, window.innerHeight);
+    const place = applyStage(stage, tilt.layout(), window.innerWidth, window.innerHeight);
+    const nw = place.w;
+    const nh = place.h;
     const nd = Math.min(window.devicePixelRatio || 1, 3);
     if (nw === w && nh === h && nd === dpr && canvas.width) {
       view.w = w;
