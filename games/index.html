@@ -66,16 +66,18 @@
       .game-exercise {
         font-weight: 700;
       }
-      .layout-panel {
-        margin: 0 0 20px;
-        text-align: center;
-        color: #eee;
+      .games-bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        margin: 0 0 16px;
       }
-      .layout-panel p { margin: 0 0 8px; font-size: 16px; line-height: 1.35; }
-      .layout-panel .choices { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
-      .layout-panel button {
-        min-height: 44px;
-        padding: 10px 14px;
+      .settings-summary { margin: 0; color: #c9e7ff; font-size: 16px; font-weight: 700; }
+      #settingsBtn, #settingsClose, .sheet button {
+        min-height: 48px;
+        min-width: 48px;
+        padding: 12px 16px;
         border: 0;
         border-radius: 999px;
         background: #fff;
@@ -83,8 +85,23 @@
         font: 700 16px/1.2 sans-serif;
         cursor: pointer;
       }
-      .layout-panel button[aria-pressed="false"] { opacity: 0.55; }
-      .layout-panel button[aria-pressed="true"] { box-shadow: 0 0 0 3px #7dffe8; }
+      .sheet {
+        position: fixed;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        z-index: 30;
+        max-height: 100%;
+        overflow: auto;
+        padding: 16px 16px 24px;
+        background: #121826;
+        color: #fff;
+        box-shadow: 0 -12px 40px rgba(0, 0, 0, 0.45);
+      }
+      .sheet h2 { margin: 0 0 8px; font-size: 28px; color: #fff; }
+      .sheet .choices { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }
+      .sheet p { margin: 8px 0; color: #eee; }
+      .sheet [hidden] { display: none !important; }
       @media (min-width: 700px) {
         .game-list {
           display: grid;
@@ -125,14 +142,22 @@
 
     <div id="main" role="main" class="container">
       <h1 class="title" id="games-heading">Games</h1>
-      <p class="games-lead">Phone games you play while you exercise.</p>
-      <div id="layoutSettings" class="layout-panel"></div>
+      <p class="games-lead">Phone games you play while you exercise. Tap a game to start.</p>
+      <div class="games-bar">
+        <p id="settingsSummary" class="settings-summary">Free Play · Portrait</p>
+        <button type="button" id="settingsBtn">Settings</button>
+      </div>
+      <div id="settingsSheet" class="sheet" hidden>
+        <h2>Settings</h2>
+        <p id="settingsSheetSummary" class="settings-summary"></p>
+        <div id="settingsBody"></div>
+        <button type="button" id="settingsClose">Done</button>
+      </div>
       <ul class="game-list">
         <li>
           <a class="game-card" href="/games/core-pilot/" data-best-prefix="games.core-pilot.best.">
             <h2>Core Pilot</h2>
             <p class="game-desc">Tilt the phone to steer a ship, grab orbs, and dodge asteroids.</p>
-            <p class="game-exercise">Exercise: plank</p>
             <p class="game-best">Best: <span data-best>None yet</span></p>
           </a>
         </li>
@@ -140,7 +165,6 @@
           <a class="game-card" href="/games/marble-maze/" data-best-prefix="games.marble-maze.best.">
             <h2>Marble Maze</h2>
             <p class="game-desc">Tilt a ball through a maze and around the holes.</p>
-            <p class="game-exercise">Exercise: plank</p>
             <p class="game-best">Best: <span data-best>None yet</span></p>
           </a>
         </li>
@@ -148,7 +172,6 @@
           <a class="game-card" href="/games/tilt-snake/" data-best-prefix="games.tilt-snake.best.">
             <h2>Tilt Snake</h2>
             <p class="game-desc">Lean to turn a snake and eat the glowing bits.</p>
-            <p class="game-exercise">Exercise: plank</p>
             <p class="game-best">Best: <span data-best>None yet</span></p>
           </a>
         </li>
@@ -156,7 +179,6 @@
           <a class="game-card" href="/games/stacker/" data-best-prefix="games.stacker.best.">
             <h2>Stacker</h2>
             <p class="game-desc">Lean a sliding block into place and build a tower.</p>
-            <p class="game-exercise">Exercise: plank</p>
             <p class="game-best">Best: <span data-best>None yet</span></p>
           </a>
         </li>
@@ -164,7 +186,6 @@
           <a class="game-card" href="/games/trace/" data-best-prefix="games.trace.best.">
             <h2>Trace</h2>
             <p class="game-desc">Follow the moving line and stay on the path.</p>
-            <p class="game-exercise">Exercise: plank</p>
             <p class="game-best">Best: <span data-best>None yet</span></p>
           </a>
         </li>
@@ -172,7 +193,6 @@
           <a class="game-card" href="/games/lean-simon/" data-best-prefix="games.lean-simon.best.">
             <h2>Lean Simon</h2>
             <p class="game-desc">Watch a lean pattern, then repeat it by leaning.</p>
-            <p class="game-exercise">Exercise: plank</p>
             <p class="game-best">Best: <span data-best>None yet</span></p>
           </a>
         </li>
@@ -180,7 +200,6 @@
           <a class="game-card" href="/games/basket-catch/" data-best-prefix="games.basket-catch.best.">
             <h2>Basket Catch</h2>
             <p class="game-desc">Lean the basket to catch fruit and dodge bombs.</p>
-            <p class="game-exercise">Exercise: plank</p>
             <p class="game-best">Best: <span data-best>None yet</span></p>
           </a>
         </li>
@@ -188,7 +207,6 @@
           <a class="game-card" href="/games/spirit-level/" data-best-prefix="games.spirit-level.best.">
             <h2>Spirit Level</h2>
             <p class="game-desc">Hold the bubble inside the drifting ring until the gauge fills.</p>
-            <p class="game-exercise">Exercise: plank</p>
             <p class="game-best">Best: <span data-best>None yet</span></p>
           </a>
         </li>
@@ -196,7 +214,6 @@
           <a class="game-card" href="/games/sky-glide/" data-best-prefix="games.sky-glide.best.">
             <h2>Sky Glide</h2>
             <p class="game-desc">Bank the glider around trees, birds, and balloons. Catch the gold rings.</p>
-            <p class="game-exercise">Exercise: plank</p>
             <p class="game-best">Best: <span data-best>None yet</span></p>
           </a>
         </li>
@@ -204,7 +221,6 @@
           <a class="game-card" href="/games/beat-lean/" data-best-prefix="games.beat-lean.best.">
             <h2>Beat Lean</h2>
             <p class="game-desc">Lean the direction of each arrow as it crosses the line.</p>
-            <p class="game-exercise">Exercise: plank</p>
             <p class="game-best">Best: <span data-best>None yet</span></p>
           </a>
         </li>
@@ -212,7 +228,6 @@
           <a class="game-card" href="/games/lock-on/" data-best-prefix="games.lock-on.best.">
             <h2>Lock-On</h2>
             <p class="game-desc">Pop orange targets on contact. Hold steady on the pale armored ones.</p>
-            <p class="game-exercise">Exercise: plank</p>
             <p class="game-best">Best: <span data-best>None yet</span></p>
           </a>
         </li>
@@ -220,7 +235,6 @@
           <a class="game-card" href="/games/spotlight-hunt/" data-best-prefix="games.spotlight-hunt.best.">
             <h2>Spotlight Hunt</h2>
             <p class="game-desc">Study the shapes, then find the named one with the flashlight.</p>
-            <p class="game-exercise">Exercise: plank</p>
             <p class="game-best">Best: <span data-best>None yet</span></p>
           </a>
         </li>
@@ -240,8 +254,31 @@
       </div>
     </div>
     <script type="module">
-      import { bindLayoutSettings } from "/games/shared/tilt.js";
-      bindLayoutSettings(document.getElementById("layoutSettings"));
+      import { createTilt } from "/games/shared/tilt.js";
+      import { fillSettings, readPlaySettings, settingsSummary, TRACE_SPEED, BEAT_SPEED } from "/games/shared/menu.js";
+      const tilt = createTilt();
+      const summary = document.getElementById("settingsSummary");
+      const sheetSummary = document.getElementById("settingsSheetSummary");
+      const sheet = document.getElementById("settingsSheet");
+      function paint() {
+        const line = settingsSummary(readPlaySettings());
+        summary.textContent = line;
+        sheetSummary.textContent = line;
+      }
+      fillSettings(document.getElementById("settingsBody"), {
+        tilt: tilt,
+        speeds: [TRACE_SPEED, BEAT_SPEED],
+        onLayout: function (name) { tilt.setLayout(name); },
+        onChange: paint
+      });
+      paint();
+      document.getElementById("settingsBtn").addEventListener("click", function () {
+        paint();
+        sheet.hidden = false;
+      });
+      document.getElementById("settingsClose").addEventListener("click", function () {
+        sheet.hidden = true;
+      });
     </script>
     <script>
       (function () {

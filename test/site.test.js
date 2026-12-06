@@ -159,7 +159,8 @@ test("core pilot stays a plank at games/core-pilot", function () {
 
   const index = read("games/index.html");
   assert.ok(index.includes('href="/style.css"'));
-  assert.ok(index.includes("Exercise: plank"));
+  assert.ok(index.includes('id="settingsBtn"'));
+  assert.ok(index.includes("settingsSummary"));
   assert.ok(index.includes('data-best-prefix="games.core-pilot.best."'));
   assert.ok(index.includes("localStorage"));
 
@@ -174,18 +175,19 @@ test("core pilot stays a plank at games/core-pilot", function () {
   assert.ok(game.includes('from "/games/shared/modes.js"'));
   assert.ok(game.includes('from "/games/shared/best.js"'));
   assert.ok(game.includes('id="recenterBtn"'));
+  assert.ok(game.includes('id="pauseBtn"'));
   assert.ok(game.includes("tilt.recenter"));
+  assert.ok(game.includes("fillSettings"));
   for (const spec of game.matchAll(/from "(\/games\/shared\/[^"]+)"/g)) {
     assert.ok(fs.existsSync(path.join(root, spec[1].slice(1))), spec[1]);
   }
   assert.ok(game.includes("orientationchange"));
   assert.ok(game.includes("devicePixelRatio"));
-  assert.ok(game.includes('data-seconds="60"'));
-  assert.ok(game.includes('data-seconds="120"'));
-  assert.ok(game.includes('data-seconds="180"'));
-  assert.ok(game.includes('data-seconds="300"'));
+  const menu = read("games/shared/menu.js");
+  assert.ok(menu.includes('setAttribute("data-seconds"'));
+  assert.ok(menu.includes("60, 120, 180, 300"));
   const buttons = game.match(/<button\b[^>]*>/g) || [];
-  assert.ok(buttons.length >= 9);
+  assert.ok(buttons.length >= 6);
   for (const tag of buttons) assert.ok(tag.includes('type="button"'), tag);
 
   function fnBody(source, name) {
@@ -224,8 +226,8 @@ test("plank games share the shell", function () {
   assert.ok(shell.includes('from "./modes.js"'));
   assert.ok(shell.includes('from "./best.js"'));
   assert.ok(shell.includes('type="button"'));
-  assert.ok(shell.includes('data-seconds="60"'));
-  assert.ok(shell.includes('data-seconds="300"'));
+  assert.ok(shell.includes('id="pauseBtn"'));
+  assert.ok(read("games/shared/menu.js").includes("60, 120, 180, 300"));
   assert.ok(shell.includes("Recenter"));
   assert.ok(shell.includes("recordScore"));
   assert.ok(shell.includes("clockParts"));
@@ -253,7 +255,7 @@ test("trace defaults to a slower path", function () {
   assert.ok(html.includes("const OLD_X = 0.7"));
   assert.ok(html.includes("const OLD_Y = 1.4"));
   assert.ok(html.includes("bestExtra"));
-  assert.ok(html.includes('btn.type = "button"'));
+  assert.ok(read("games/shared/menu.js").includes('btn.type = "button"'));
   assert.ok(read("games/shared/shell.js").includes("bestExtra"));
   assert.ok(read("games/shared/best.js").includes("function bestKey(slug, mode, durationSeconds, extra)"));
 });
@@ -452,12 +454,12 @@ test("shared tilt steers from the plank baseline", async function () {
   assert.ok(Math.abs(recentered.x) < 0.05 && Math.abs(recentered.y) < 0.05, JSON.stringify(recentered));
   assert.equal(read("games/shared/tilt.js").includes("orientation.lock"), false);
   assert.equal(read("games/shared/shell.js").includes("orientation.lock"), false);
-  assert.ok(read("games/shared/shell.js").includes('id="layoutSettings"'));
+  assert.ok(read("games/shared/menu.js").includes('id = "layoutSettings"'));
   assert.ok(read("games/shared/shell.js").includes("applyStage"));
-  assert.ok(read("games/core-pilot/index.html").includes("bindLayoutSettings"));
+  assert.ok(read("games/core-pilot/index.html").includes("fillSettings"));
   assert.ok(read("games/core-pilot/index.html").includes('id="stage"'));
-  assert.ok(read("games/index.html").includes('id="layoutSettings"'));
-  assert.ok(read("games/index.html").includes("bindLayoutSettings"));
+  assert.ok(read("games/index.html").includes('id="settingsBtn"'));
+  assert.ok(read("games/index.html").includes("fillSettings"));
   assert.ok(read("games/shared/tilt.js").includes('LAYOUT_KEY = "games.settings.layout"'));
   assert.ok(fs.readFileSync(path.join(root, "games/shared/tilt.js"), "utf8").includes('btn.type = "button"'));
 
@@ -495,4 +497,21 @@ test("shared tilt steers from the plank baseline", async function () {
   assert.equal(priv.best, -30);
   assert.equal(bestMod.readBest(priv.key, broken), -30);
   assert.equal(bestMod.recordScore("core-pilot", "timed", 300, -90, broken).best, -30);
+});
+
+test("play settings summarize in one line", async function () {
+  const menu = await import(pathToFileURL(path.join(root, "games/shared/menu.js")).href);
+  const memory = new Map();
+  const storage = {
+    getItem(key) { return memory.has(key) ? memory.get(key) : null; },
+    setItem(key, value) { memory.set(key, String(value)); },
+  };
+  assert.equal(menu.settingsSummary(menu.readPlaySettings(storage)), "Free Play · Portrait");
+  storage.setItem(menu.MODE_KEY, "timed");
+  storage.setItem(menu.DURATION_KEY, "60");
+  storage.setItem("games.settings.layout", "left");
+  assert.equal(menu.settingsSummary(menu.readPlaySettings(storage)), "Timed 60s · Landscape left");
+  assert.equal(menu.soundOn(storage), true);
+  storage.setItem(menu.SOUND_KEY, "off");
+  assert.equal(menu.soundOn(storage), false);
 });

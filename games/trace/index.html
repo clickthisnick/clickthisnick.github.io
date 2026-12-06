@@ -12,7 +12,6 @@
 <canvas id="gameCanvas">Trace draws the path and your cursor here.</canvas>
 <script type="module">
 import { mountGame } from "/games/shared/shell.js";
-import { bestKey, readBest } from "/games/shared/best.js";
 
 const SPEED_KEY = "games.trace.speed";
 const OLD_X = 0.7;
@@ -31,14 +30,8 @@ function loadSpeed() {
   return "slow";
 }
 
-function saveSpeed(name) {
-  try { localStorage.setItem(SPEED_KEY, name); } catch (err) { /* private mode */ }
-}
-
-let speedName = loadSpeed();
-
 function multiplier(elapsed) {
-  const band = SPEEDS[speedName] || SPEEDS.slow;
+  const band = SPEEDS[loadSpeed()] || SPEEDS.slow;
   const u = Math.min(1, elapsed / 120);
   const eased = u * u * (3 - 2 * u);
   return band.start + (band.cap - band.start) * eased;
@@ -122,45 +115,17 @@ const game = {
   }
 };
 
-function paintSpeed(row) {
-  const buttons = row.querySelectorAll("button");
-  for (let i = 0; i < buttons.length; i++) {
-    buttons[i].setAttribute("aria-pressed", buttons[i].getAttribute("data-speed") === speedName ? "true" : "false");
-  }
-}
-
 mountGame({
   slug: "trace",
   title: "Trace",
   blurb: "Lean to move the ring. Stay on the moving line. Score is how long you hold the path.",
-  bestExtra: function () { return speedName; },
-  decorate: function (screen) {
-    const row = document.createElement("div");
-    row.className = "choices";
-    row.setAttribute("role", "group");
-    row.setAttribute("aria-label", "Path speed");
-    const names = ["slow", "medium", "fast"];
-    const labels = ["Slow", "Medium", "Fast"];
-    for (let i = 0; i < names.length; i++) {
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.textContent = labels[i];
-      btn.setAttribute("data-speed", names[i]);
-      btn.addEventListener("click", function () {
-        speedName = names[i];
-        saveSpeed(speedName);
-        paintSpeed(row);
-        const timed = document.getElementById("modeTimed").getAttribute("aria-pressed") === "true";
-        const picked = document.querySelector("#durationRow button[aria-pressed='true']");
-        const seconds = picked ? Number(picked.getAttribute("data-seconds")) : 60;
-        const best = readBest(bestKey("trace", timed ? "timed" : "free", seconds, speedName));
-        document.getElementById("startBest").textContent = best == null ? "None yet" : String(best);
-      });
-      row.appendChild(btn);
-    }
-    paintSpeed(row);
-    screen.insertBefore(row, document.getElementById("startBtn"));
-  },
+  bestExtra: function () { return loadSpeed(); },
+  speeds: [{
+    label: "Path speed",
+    key: SPEED_KEY,
+    fallback: "slow",
+    choices: [["slow", "Slow"], ["medium", "Medium"], ["fast", "Fast"]]
+  }],
   game: game
 });
 </script>
