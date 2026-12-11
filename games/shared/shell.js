@@ -2,6 +2,9 @@ import { createTilt, applyStage } from "./tilt.js";
 import { tuningFor } from "./tuning.js";
 import { formatClock, clockParts, modeName } from "./modes.js";
 import { bestKey, readBest, recordScore } from "./best.js";
+import { createFx } from "./fx.js";
+import { createAudio, SOUND_ICONS } from "./audio.js";
+import { PALETTE, paintBackdrop } from "./theme.js";
 import { readGameSettings, writeGameSettings, writeConsoleRotation, settingsSummary, renderOptions, nextRotation, gameProfile, runCountdown, ROTATE_ICON } from "./menu.js";
 
 function showBest(el, slug, mode, duration, extra) {
@@ -33,7 +36,8 @@ export function mountGame(opts) {
     '<p id="startSummary" class="settings-summary"></p>' +
     '<div class="play-row">' +
     '<button type="button" id="rotateBtn" class="rotate-btn" aria-label="Rotate">' + ROTATE_ICON + '</button>' +
-    '<button type="button" id="startBtn" class="play-btn">Play</button></div></div>' +
+    '<button type="button" id="startBtn" class="play-btn">Play</button>' +
+    '<button type="button" id="soundBtn" class="sound-btn" aria-pressed="true" aria-label="Sound on"></button></div></div>' +
     '<div class="start-options"><p id="gameBlurb"></p><div id="optionChips"></div></div></div>' +
     '<div id="countOverlay" class="count-overlay" hidden><p id="countNum">3</p></div>' +
     '<div id="hud" hidden aria-hidden="true">' +
@@ -82,6 +86,29 @@ export function mountGame(opts) {
   let h = 1;
   let dpr = 1;
 
+  const fx = createFx();
+  const audio = createAudio();
+  const feedbackAt = { good: -1, bad: -1 };
+
+  /** Feedback for a score change. Games may pass where it happened; otherwise it lands mid-field. */
+  function feedback(n, x, y, color) {
+    const px = typeof x === "number" ? x : view.w / 2;
+    const py = typeof y === "number" ? y : view.safe + (view.h - view.safe) * 0.4;
+    const now = performance.now();
+    if (n > 0) {
+      fx.burst(px, py, color || PALETTE.mint, 14);
+      fx.pop(px, py, "+" + n, PALETTE.mint);
+      if (now - feedbackAt.good > 70) audio.play("catch");
+      feedbackAt.good = now;
+    } else {
+      fx.hit();
+      fx.burst(px, py, PALETTE.red, 12);
+      fx.pop(px, py, "\u2212" + Math.abs(n), PALETTE.red);
+      if (now - feedbackAt.bad > 150) audio.play("hit");
+      feedbackAt.bad = now;
+    }
+  }
+
   const view = {
     ctx: ctx,
     w: 1,
@@ -90,8 +117,15 @@ export function mountGame(opts) {
     dt: 0,
     stick: { x: 0, y: 0 },
     score: 0,
-    add: function (n) { view.score += n; },
-    set: function (n) { view.score = n; }
+    fx: fx,
+    audio: audio,
+    /** add(n) scores n points. Pass x and y (in playfield pixels) so the burst and pop-up appear there, and optionally a burst color. */
+    add: function (n, x, y, color) {
+      view.score += n;
+      if (n) feedback(n, x, y, color);
+    },
+    set: function (n) { view.score = n; },
+    play: function (name) { audio.play(name); }
   };
 
   const tilt = createTilt({ tuning: tuningFor(slug) });
@@ -192,11 +226,13 @@ export function mountGame(opts) {
     const parts = clockParts(mode, elapsedMs / 1000, duration);
     paintClock(parts, document.getElementById("finalClock"));
     summaryScreen.hidden = false;
+    if (result.isNew) audio.play("level");
     title.focus();
   }
 
   function begin() {
     view.score = 0;
+    fx.reset();
     elapsedMs = 0;
     last = 0;
     paused = false;
@@ -239,9 +275,14 @@ export function mountGame(opts) {
         view.dt = dt;
         view.stick = tilt.read();
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-        ctx.fillStyle = "#0a0a1a";
-        ctx.fillRect(0, 0, w, h);
-        opts.game.step(view);
+        paintBackdrop(ctx, w, h);
+        fx.step(dt);
+        fx.begin(ctx);
+        try {
+          opts.game.step(view);
+        } finally {
+          fx.end(ctx, w, h);
+        }
       }
     }
     requestAnimationFrame(frame);
@@ -256,14 +297,33 @@ export function mountGame(opts) {
 
   document.getElementById("rotateBtn").addEventListener("click", rotate);
   document.getElementById("pauseRotate").addEventListener("click", rotate);
+  const soundBtn = document.getElementById("soundBtn");
+  function paintSound() {
+    const on = audio.enabled();
+    soundBtn.innerHTML = on ? SOUND_ICONS.on : SOUND_ICONS.off;
+    soundBtn.setAttribute("aria-label", on ? "Sound on" : "Sound off");
+    soundBtn.setAttribute("title", on ? "Sound on" : "Sound off");
+    soundBtn.setAttribute("aria-pressed", on ? "true" : "false");
+  }
+  soundBtn.addEventListener("click", function () {
+    audio.setEnabled(!audio.enabled());
+    audio.unlock();
+    paintSound();
+    audio.play("catch");
+  });
+  paintSound();
   document.getElementById("startBtn").addEventListener("click", function () {
+    audio.unlock();
     const locked = writeGameSettings(slug, {});
     mode = locked.mode;
     duration = locked.duration;
     startScreen.hidden = true;
     engage(true).then(function () {
       resize();
-      runCountdown(document.getElementById("countOverlay"), document.getElementById("countNum"), begin);
+      runCountdown(document.getElementById("countOverlay"), document.getElementById("countNum"), function () {
+        audio.play("go");
+        begin();
+      }, function () { audio.play("beep"); });
     });
   });
   pauseBtn.addEventListener("click", pause);

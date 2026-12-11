@@ -305,7 +305,8 @@ test("five more games keep a gentle start", async function () {
   const beatHtml = read("games/beat-lean/index.html");
   assert.ok(beatHtml.includes("games.beat-lean.speed"));
   assert.ok(beatHtml.includes('return "slow"'));
-  assert.ok(beatHtml.includes("AudioContext"));
+  assert.ok(beatHtml.includes("audio.tick"));
+  assert.ok(read("games/shared/audio.js").includes("AudioContext"));
   assert.ok(beatHtml.includes("bestExtra"));
   assert.equal(beatHtml.includes(".mp3"), false);
   assert.equal(beatHtml.includes(".wav"), false);
@@ -598,4 +599,197 @@ test("tilt speed builds, then stops without overshoot", async function () {
   assert.ok(read("games/tilt-snake/index.html").includes("0.16 / (1 + this.pace * (tune.boost - 1))"));
   assert.equal(read("games/shared/menu.js").includes("Invert"), false);
   assert.equal(read("games/shared/tilt.js").includes("bindTiltSettings"), false);
+});
+
+function memoryStorage() {
+  const data = new Map();
+  return {
+    getItem(key) { return data.has(key) ? data.get(key) : null; },
+    setItem(key, value) { data.set(key, String(value)); },
+    removeItem(key) { data.delete(key); },
+  };
+}
+
+function mockCanvas() {
+  const calls = [];
+  const gradient = { addColorStop() {} };
+  const ctx = new Proxy({}, {
+    get(target, name) {
+      if (name === "calls") return calls;
+      if (name === "createLinearGradient" || name === "createRadialGradient") return () => gradient;
+      if (name in target) return target[name];
+      return (...args) => { calls.push(String(name)); };
+    },
+    set(target, name, value) { target[name] = value; return true; },
+  });
+  return ctx;
+}
+
+test("the game palette in game.css matches theme.js", async function () {
+  const theme = await import(pathToFileURL(path.join(root, "games/shared/theme.js")).href);
+  const css = read("games/shared/game.css");
+  const vars = {};
+  for (const m of css.matchAll(/--g-([a-z0-9-]+):\s*(#[0-9a-f]{6})/gi)) vars[m[1]] = m[2].toLowerCase();
+  for (const [name, hex] of Object.entries(theme.PALETTE)) {
+    const cssName = name.replace(/([a-z])([0-9])/g, "$1-$2");
+    assert.equal(vars[cssName], hex, "--g-" + cssName + " should be " + hex);
+  }
+  assert.equal(theme.rgba("#ff0000", 0.5), "rgba(255, 0, 0, 0.5)");
+});
+
+test("every game uses the shared look, sound, and feedback", function () {
+  const shell = read("games/shared/shell.js");
+  assert.ok(shell.includes("createFx") && shell.includes("createAudio") && shell.includes("paintBackdrop"));
+  assert.ok(shell.includes('id="soundBtn"'));
+  const slugs = ["marble-maze", "tilt-snake", "stacker", "trace", "lean-simon", "basket-catch", "spirit-level", "sky-glide", "beat-lean", "lock-on", "spotlight-hunt"];
+  for (const slug of slugs) {
+    const html = read("games/" + slug + "/index.html");
+    assert.ok(html.includes('href="/games/shared/game.css"'), slug + " links game.css");
+    assert.ok(html.includes('from "/games/shared/shell.js"'), slug + " mounts the shared shell");
+  }
+  const pilot = read("games/core-pilot/index.html");
+  assert.ok(pilot.includes('href="/games/shared/game.css"'));
+  assert.ok(pilot.includes('from "/games/shared/audio.js"'));
+  assert.ok(pilot.includes('id="soundBtn"'));
+  assert.ok(read("games/marble-maze/index.html").includes("wallBlock"));
+  assert.ok(read("games/sky-glide/index.html").includes("drawSky"));
+});
+
+test("sound waits for a tap and remembers the mute choice", async function () {
+  const audioMod = await import(pathToFileURL(path.join(root, "games/shared/audio.js")).href);
+  const storage = memoryStorage();
+  let made = 0;
+  let oscillators = 0;
+  class FakeContext {
+    constructor() { made += 1; this.currentTime = 0; this.state = "running"; this.destination = {}; }
+    createGain() { return { gain: { value: 1, setValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect() {} }; }
+    createOscillator() {
+      oscillators += 1;
+      return { frequency: { setValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect() {}, start() {}, stop() {} };
+    }
+  }
+  const audio = audioMod.createAudio({ storage, AudioContext: FakeContext });
+  assert.equal(made, 0);
+  assert.equal(audio.play("catch"), false, "no sound before a tap");
+  assert.equal(made, 0);
+  assert.equal(audio.unlock(), true);
+  assert.equal(made, 1);
+  audio.unlock();
+  assert.equal(made, 1);
+  assert.equal(audio.play("catch"), true);
+  assert.equal(oscillators, audioMod.SOUNDS.catch.length);
+  assert.equal(audio.play("hit"), true);
+  assert.equal(audio.play("nope"), false);
+  for (const name of ["catch", "hit", "beep", "go", "level"]) assert.ok(audioMod.SOUNDS[name].length > 0, name);
+  assert.equal(audio.enabled(), true);
+  audio.setEnabled(false);
+  assert.equal(storage.getItem("games.settings.sound"), "off");
+  const before = oscillators;
+  assert.equal(audio.play("catch"), false);
+  assert.equal(audio.tick(440), false);
+  assert.equal(oscillators, before);
+  assert.equal(audioMod.createAudio({ storage, AudioContext: FakeContext }).enabled(), false);
+  audio.setEnabled(true);
+  assert.equal(storage.getItem("games.settings.sound"), "on");
+  assert.equal(audioMod.createAudio({ AudioContext: null, storage: memoryStorage() }).unlock(), false);
+  const menu = await import(pathToFileURL(path.join(root, "games/shared/menu.js")).href);
+  assert.equal(menu.soundOn("beat-lean", storage), true);
+  audio.setEnabled(false);
+  assert.equal(menu.soundOn("beat-lean", storage), false);
+});
+
+test("hits flash and shake, catches burst and pop, then it all settles", async function () {
+  const fxMod = await import(pathToFileURL(path.join(root, "games/shared/fx.js")).href);
+  let seed = 3;
+  const rand = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  const fx = fxMod.createFx({ rand, reduced: false });
+  fx.burst(100, 100, "#7dffe8", 14);
+  fx.pop(100, 100, "+12", "#7dffe8");
+  assert.equal(fx.state().particles, 14);
+  assert.equal(fx.state().pops, 1);
+  fx.hit();
+  fx.step(0.05);
+  assert.ok(fx.state().flash > 0.5);
+  assert.ok(fx.state().shake > 0.5);
+  assert.ok(Math.abs(fx.state().shakeX) + Math.abs(fx.state().shakeY) > 0);
+  const ctx = mockCanvas();
+  fx.begin(ctx);
+  fx.end(ctx, 390, 844);
+  const saves = ctx.calls.filter((c) => c === "save").length;
+  const restores = ctx.calls.filter((c) => c === "restore").length;
+  assert.equal(saves, restores, "save and restore stay balanced");
+  assert.ok(ctx.calls.includes("fillRect"), "the red flash is drawn");
+  for (let i = 0; i < 40; i++) fx.step(0.05);
+  assert.deepEqual(fx.state(), { particles: 0, pops: 0, flash: 0, shake: 0, shakeX: 0, shakeY: 0 });
+  fx.burst(0, 0, "#fff", 5000);
+  assert.ok(fx.state().particles <= 160);
+  const calm = fxMod.createFx({ rand, reduced: true });
+  calm.hit();
+  calm.step(0.05);
+  assert.equal(calm.state().shake, 0);
+  assert.equal(calm.state().shakeX, 0);
+  assert.ok(calm.state().flash > 0);
+});
+
+test("tilt smoothing calms a shaky hold and still answers a real lean", async function () {
+  const tiltMod = await import(pathToFileURL(path.join(root, "games/shared/tilt.js")).href);
+  function rig() {
+    const listeners = {};
+    const clock = { t: 0 };
+    const win = {
+      screen: { orientation: { angle: 0, addEventListener() {} } },
+      addEventListener(type, fn) { (listeners[type] = listeners[type] || []).push(fn); },
+      DeviceOrientationEvent: function DeviceOrientationEvent() {},
+    };
+    const tilt = tiltMod.createTilt({ storage: memoryStorage(), win, now: () => clock.t });
+    tilt.start();
+    const emit = (beta, gamma) => listeners.deviceorientation.forEach((fn) => fn({ beta, gamma }));
+    emit(0, 0);
+    tilt.recenter();
+    return { tilt, clock, emit };
+  }
+  let seed = 7;
+  const rand = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
+  const shaky = rig();
+  const ys = [];
+  for (let i = 0; i < 600; i++) {
+    shaky.clock.t += 1000 / 60;
+    const s = i / 60;
+    const beta = 6 + 1.2 * Math.sin(2 * Math.PI * 4 * s) + 0.8 * Math.sin(2 * Math.PI * 9 * s + 1) + (rand() - 0.5);
+    shaky.emit(beta, 0);
+    ys.push(shaky.tilt.read().y);
+  }
+  const held = ys.slice(120);
+  const mean = held.reduce((a, b) => a + b, 0) / held.length;
+  const sd = Math.sqrt(held.reduce((a, b) => a + (b - mean) * (b - mean), 0) / held.length);
+  // Before smoothing, the same shake gave a spread of about 0.0525 with a fixed low-pass.
+  assert.ok(sd < 0.04, "spread while holding a shaky lean was " + sd);
+  assert.ok(mean > 0.4, "the lean itself still comes through: " + mean);
+
+  const step = rig();
+  const trace = [];
+  for (let i = 0; i < 120; i++) {
+    step.clock.t += 1000 / 60;
+    step.emit(i < 30 ? 0 : 10, 0);
+    trace.push(step.tilt.read().y);
+  }
+  const final = trace[trace.length - 1];
+  let frames = -1;
+  for (let i = 30; i < trace.length; i++) {
+    if (trace[i] >= 0.9 * final) { frames = i - 30; break; }
+  }
+  assert.ok(frames >= 0 && (frames * 1000) / 60 <= 150, "a real lean reached 90% in " + (frames * 1000) / 60 + " ms");
+  const dead = rig();
+  for (let i = 0; i < 60; i++) {
+    dead.clock.t += 1000 / 60;
+    dead.emit(1 * Math.sin(i), 1 * Math.cos(i));
+    const out = dead.tilt.read();
+    assert.ok(Math.abs(out.x) < 0.02 && Math.abs(out.y) < 0.02, "the small deadzone swallows a 1 degree wobble");
+  }
+  const euro = tiltMod.createOneEuro();
+  assert.equal(euro.next(5, 0.016), 5);
+  for (let i = 0; i < 300; i++) euro.next(5, 0.016);
+  assert.ok(Math.abs(euro.next(5, 0.016) - 5) < 1e-6);
+  euro.reset();
+  assert.equal(euro.next(-3, 0.016), -3);
 });
