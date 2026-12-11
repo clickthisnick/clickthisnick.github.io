@@ -12,13 +12,68 @@
 <canvas id="gameCanvas">Sky Glide draws a glider, trees, and rings here.</canvas>
 <script type="module">
 import { mountGame } from "/games/shared/shell.js";
+import { PALETTE, halo } from "/games/shared/theme.js";
 import { glideSpeed, circlesHit } from "/games/shared/glide.js";
 import { rampSpeed, containSpeed } from "/games/shared/tilt.js";
 import { tuningFor } from "/games/shared/tuning.js";
 
 const tune = tuningFor("sky-glide");
 
+const SKY = (function () {
+  let seed = 20260101;
+  function rnd() {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  }
+  function layer(count, minSize, maxSize) {
+    const list = [];
+    for (let i = 0; i < count; i++) {
+      list.push({ x: -0.1 + rnd() * 1.2, y: rnd(), size: minSize + rnd() * (maxSize - minSize), phase: rnd() * 6.28 });
+    }
+    return list;
+  }
+  return { stars: layer(80, 0.6, 1.7), clouds: layer(10, 50, 110), wisps: layer(8, 50, 130) };
+})();
+
+/**
+ * Three layers drift down at different speeds, and slide sideways a little
+ * as the glider banks, so the far layer feels far away.
+ */
+function drawSky(ctx, view, scroll, bank, time) {
+  const h = view.h + 200;
+  function wrap(item, factor) {
+    return ((item.y * h + scroll * factor) % h) - 100;
+  }
+  for (let i = 0; i < SKY.stars.length; i++) {
+    const s = SKY.stars[i];
+    const x = s.x * view.w - bank * view.w * 0.02;
+    ctx.fillStyle = "rgba(220, 240, 255, " + (0.35 + 0.35 * Math.sin(time * 2 + s.phase)) + ")";
+    ctx.beginPath();
+    ctx.arc(x, wrap(s, 0.08), s.size, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  for (let j = 0; j < SKY.clouds.length; j++) {
+    const c = SKY.clouds[j];
+    halo(ctx, c.x * view.w - bank * view.w * 0.06, wrap(c, 0.3), c.size * 1.6, "#8fb8ff", 0.13);
+  }
+  ctx.lineCap = "round";
+  ctx.lineWidth = 2;
+  for (let k = 0; k < SKY.wisps.length; k++) {
+    const w = SKY.wisps[k];
+    const x = w.x * view.w - bank * view.w * 0.14;
+    const y = wrap(w, 0.75);
+    ctx.strokeStyle = "rgba(200, 235, 255, 0.10)";
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x, y + w.size);
+    ctx.stroke();
+  }
+}
+
+
 function drawGlider(ctx, x, y) {
+  halo(ctx, x + 9, y + 20, 34, "#000000", 0.55);
+  halo(ctx, x, y, 60, PALETTE.cyan, 0.32);
   ctx.fillStyle = "#e8fbff";
   ctx.beginPath();
   ctx.moveTo(x, y - 18);
@@ -27,11 +82,12 @@ function drawGlider(ctx, x, y) {
   ctx.lineTo(x - 28, y + 8);
   ctx.closePath();
   ctx.fill();
-  ctx.fillStyle = "#7dffe8";
+  ctx.fillStyle = PALETTE.mint;
   ctx.fillRect(x - 4, y - 6, 8, 18);
 }
 
 function drawTree(ctx, x, y) {
+  halo(ctx, x + 10, y + 12, 36, "#000000", 0.4);
   ctx.fillStyle = "#8a5a22";
   ctx.fillRect(x - 6, y - 10, 12, 28);
   ctx.fillStyle = "#3ddc6a";
@@ -54,6 +110,7 @@ function drawBird(ctx, x, y) {
 }
 
 function drawBalloon(ctx, x, y) {
+  halo(ctx, x + 8, y + 24, 30, "#000000", 0.35);
   ctx.strokeStyle = "#fff";
   ctx.lineWidth = 1;
   ctx.beginPath();
@@ -69,7 +126,8 @@ function drawBalloon(ctx, x, y) {
 }
 
 function drawRing(ctx, x, y) {
-  ctx.strokeStyle = "#ffb020";
+  halo(ctx, x, y, 44, PALETTE.amber, 0.45);
+  ctx.strokeStyle = PALETTE.amber;
   ctx.lineWidth = 5;
   ctx.beginPath();
   ctx.arc(x, y, 18, 0, Math.PI * 2);
@@ -89,9 +147,13 @@ const game = {
   hurt: 0,
   lives: 3,
   seeded: false,
+  scroll: 0,
+  trail: 0,
   x: 0.5,
   vx: 0,
   begin: function () {
+    this.scroll = 0;
+    this.trail = 0;
     this.things = [];
     this.seeded = false;
     this.wait = 2.4;
@@ -134,15 +196,15 @@ const game = {
       thing.y += speed * view.dt;
       const hit = circlesHit(px, py, 16, thing.x, thing.y, thing.r);
       if (hit && thing.kind === "ring") {
-        view.add(8);
+        view.add(8, thing.x, thing.y, PALETTE.amber);
         this.boost = 2;
       } else if (hit && this.hurt === 0) {
-        view.add(-25);
+        view.add(-25, px, py);
         this.hurt = 1.1;
         this.lives -= 1;
         if (this.lives <= 0) {
           this.lives = 3;
-          view.add(-10);
+          view.add(-10, px, py - 24);
         }
       } else if (thing.y < view.h + 40) {
         keep.push(thing);
@@ -150,6 +212,13 @@ const game = {
     }
     this.things = keep;
     const ctx = view.ctx;
+    this.scroll += speed * view.dt;
+    drawSky(ctx, view, this.scroll, this.x - 0.5, this.elapsed);
+    this.trail -= view.dt;
+    if (this.trail <= 0) {
+      this.trail = this.boost > 0 ? 0.03 : 0.07;
+      view.fx.burst(px, py + 14, this.boost > 0 ? PALETTE.amber : PALETTE.mint, 1);
+    }
     for (let j = 0; j < this.things.length; j++) {
       const thing = this.things[j];
       if (thing.kind === "tree") drawTree(ctx, thing.x, thing.y);
