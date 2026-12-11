@@ -6,6 +6,7 @@
 <title>Core Pilot</title>
 <meta name="description" content="A plank exercise game. Tilt the phone to steer. Free Play counts up and Timed counts down.">
 <link rel="canonical" href="/games/core-pilot/">
+<link rel="stylesheet" href="/games/shared/game.css">
 <style>
   * { box-sizing: border-box; }
   html, body {
@@ -31,7 +32,7 @@
     display: block;
     width: 100%;
     height: 100%;
-    background: radial-gradient(ellipse at center, #1a1a3e 0%, #0a0a1a 70%);
+    background: radial-gradient(ellipse at 50% 38%, rgba(123, 104, 238, 0.18) 0%, rgba(123, 104, 238, 0) 60%), linear-gradient(180deg, var(--g-bg-2) 0%, var(--g-bg-1) 55%, var(--g-bg-0) 100%);
   }
   #stage[data-layout="left"] .screen,
   #stage[data-layout="right"] .screen { justify-content: flex-start; }
@@ -258,6 +259,7 @@
     <div class="play-row">
       <button type="button" id="rotateBtn" class="rotate-btn" aria-label="Rotate"></button>
       <button type="button" id="startBtn" class="play-btn">Play</button>
+      <button type="button" id="soundBtn" class="sound-btn" aria-pressed="true" aria-label="Sound on"></button>
     </div>
   </div>
   <div class="start-options">
@@ -297,6 +299,8 @@
 </div>
 
 <script type="module">
+import { createAudio, SOUND_ICONS } from "/games/shared/audio.js";
+import { PALETTE, halo } from "/games/shared/theme.js";
 import { createTilt, applyStage, rampSpeed } from "/games/shared/tilt.js";
 import { tuningFor } from "/games/shared/tuning.js";
 import { formatClock, clockParts, modeName } from "/games/shared/modes.js";
@@ -319,6 +323,7 @@ import { readGameSettings, writeGameSettings, writeConsoleRotation, settingsSumm
   var recenterBtn = document.getElementById("recenterBtn");
   var tune = tuningFor("core-pilot");
   var tilt = createTilt({ tuning: tune });
+  var audio = createAudio();
   tilt.attachKeyboard();
   tilt.attachPointer(canvas);
   var hitAnnounce = document.getElementById("hitAnnounce");
@@ -490,6 +495,7 @@ import { readGameSettings, writeGameSettings, writeConsoleRotation, settingsSumm
     scoreEl.classList.add("is-down");
     scoreEl.textContent = String(score);
     hitAnnounce.textContent = "Hit. Minus " + HIT_PENALTY + " points. Keep the plank.";
+    audio.play("hit");
     createParticles(x, y, "#ff4466", 28);
     floaters.push({ x: x, y: y - 24, text: "-" + HIT_PENALTY, life: 1, color: "#ff6677" });
   }
@@ -661,6 +667,8 @@ import { readGameSettings, writeGameSettings, writeConsoleRotation, settingsSumm
       }
       if (Math.hypot(o.x - ship.x, o.y - ship.y) < o.size + ship.size) {
         score += ORB_POINTS;
+        audio.play("catch");
+        floaters.push({ x: o.x, y: o.y - 24, text: "+" + ORB_POINTS, life: 1, color: PALETTE.mint });
         createParticles(o.x, o.y, "#00ffaa", 16);
         orbs.splice(j, 1);
       }
@@ -689,6 +697,7 @@ import { readGameSettings, writeGameSettings, writeConsoleRotation, settingsSumm
   }
 
   function drawShip() {
+    halo(ctx, ship.x, ship.y, ship.size * 3, PALETTE.cyan, 0.3);
     ctx.save();
     ctx.translate(ship.x, ship.y);
     ctx.rotate(tiltX * 0.4);
@@ -749,6 +758,7 @@ import { readGameSettings, writeGameSettings, writeConsoleRotation, settingsSumm
       ctx.save();
       ctx.translate(rock.x, rock.y);
       ctx.rotate(rock.rot);
+      halo(ctx, 0, 0, rock.size * 1.9, PALETTE.red, 0.1);
       ctx.beginPath();
       for (var k = 0; k < 8; k++) {
         var ang = (k / 8) * Math.PI * 2;
@@ -835,14 +845,33 @@ import { readGameSettings, writeGameSettings, writeConsoleRotation, settingsSumm
   paintSummary();
   document.getElementById("rotateBtn").addEventListener("click", rotateGame);
   document.getElementById("pauseRotate").addEventListener("click", rotateGame);
+  var soundBtn = document.getElementById("soundBtn");
+  function paintSound() {
+    var on = audio.enabled();
+    soundBtn.innerHTML = on ? SOUND_ICONS.on : SOUND_ICONS.off;
+    soundBtn.setAttribute("aria-label", on ? "Sound on" : "Sound off");
+    soundBtn.setAttribute("title", on ? "Sound on" : "Sound off");
+    soundBtn.setAttribute("aria-pressed", on ? "true" : "false");
+  }
+  soundBtn.addEventListener("click", function () {
+    audio.setEnabled(!audio.enabled());
+    audio.unlock();
+    paintSound();
+    audio.play("catch");
+  });
+  paintSound();
   document.getElementById("startBtn").addEventListener("click", function () {
+    audio.unlock();
     var locked = writeGameSettings("core-pilot", {});
     mode = locked.mode;
     duration = locked.duration;
     startScreen.hidden = true;
     engage(true).then(function () {
       onResize();
-      runCountdown(document.getElementById("countOverlay"), document.getElementById("countNum"), startGame);
+      runCountdown(document.getElementById("countOverlay"), document.getElementById("countNum"), function () {
+        audio.play("go");
+        startGame();
+      }, function () { audio.play("beep"); });
     });
   });
   pauseBtn.addEventListener("click", pauseGame);

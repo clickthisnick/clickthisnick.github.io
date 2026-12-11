@@ -12,6 +12,7 @@
 <canvas id="gameCanvas">Spirit Level draws a bubble and a target zone here.</canvas>
 <script type="module">
 import { mountGame } from "/games/shared/shell.js";
+import { PALETTE, halo, glow } from "/games/shared/theme.js";
 import { insideZone, stepGauge, zoneRadius, zoneSpeed } from "/games/shared/spirit.js";
 
 const game = {
@@ -37,25 +38,33 @@ const game = {
     const inside = insideZone(bx, by, zx, zy, radius);
     this.gauge = stepGauge(this.gauge, inside, view.dt);
     if (this.gauge >= 1) {
-      view.add(10);
+      view.add(10, zx, zy);
       this.gauge = 0;
       this.clears += 1;
     }
     const ctx = view.ctx;
-    ctx.strokeStyle = "#7dffe8";
-    ctx.lineWidth = 6;
+    const rim = ctx.createRadialGradient(cx, cy, vial * 0.2, cx, cy, vial);
+    rim.addColorStop(0, "rgba(125, 255, 232, 0.02)");
+    rim.addColorStop(1, "rgba(0, 240, 255, 0.12)");
+    ctx.fillStyle = rim;
     ctx.beginPath();
     ctx.arc(cx, cy, vial, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = PALETTE.mint;
+    ctx.lineWidth = 6;
     ctx.stroke();
-    ctx.strokeStyle = inside ? "#7dffe8" : "#ffb020";
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    ctx.arc(zx, zy, radius, 0, Math.PI * 2);
-    ctx.stroke();
+    glow(ctx, inside ? PALETTE.mint : PALETTE.amber, 14, function () {
+      ctx.strokeStyle = inside ? PALETTE.mint : PALETTE.amber;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(zx, zy, radius, 0, Math.PI * 2);
+      ctx.stroke();
+    });
     ctx.fillStyle = "rgba(125, 255, 232, 0.18)";
     ctx.beginPath();
     ctx.arc(zx, zy, radius, 0, Math.PI * 2);
     ctx.fill();
+    halo(ctx, bx, by, 46, PALETTE.cyan, 0.5);
     ctx.fillStyle = "#f4fbff";
     ctx.beginPath();
     ctx.arc(bx, by, 18, 0, Math.PI * 2);
@@ -68,7 +77,7 @@ const game = {
     const barY = view.h - 52;
     ctx.fillStyle = "#1c2740";
     ctx.fillRect(barX, barY, barW, 16);
-    ctx.fillStyle = inside ? "#7dffe8" : "#ffb020";
+    ctx.fillStyle = inside ? PALETTE.mint : PALETTE.amber;
     ctx.fillRect(barX, barY, barW * this.gauge, 16);
     ctx.fillStyle = "#fff";
     ctx.font = "700 20px sans-serif";

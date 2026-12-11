@@ -12,7 +12,8 @@
 <canvas id="gameCanvas">Beat Lean draws arrows traveling to a hit line.</canvas>
 <script type="module">
 import { mountGame } from "/games/shared/shell.js";
-import { soundOn, readGameSettings } from "/games/shared/menu.js";
+import { PALETTE, halo } from "/games/shared/theme.js";
+import { readGameSettings } from "/games/shared/menu.js";
 import { BEAT_SPEEDS, bpmAt, judgeLean, pointsFor } from "/games/shared/beat.js";
 
 const NAMES = ["up", "right", "down", "left"];
@@ -50,27 +51,10 @@ function drawArrow(ctx, x, y, dir, size) {
   ctx.restore();
 }
 
-let audio;
+let audio = null;
 
 function tick(freq) {
-  if (!soundOn("beat-lean")) return;
-  try {
-    const Ctx = window.AudioContext || window.webkitAudioContext;
-    if (!Ctx) return;
-    if (!audio) audio = new Ctx();
-    if (audio.state === "suspended") audio.resume();
-    const osc = audio.createOscillator();
-    const gain = audio.createGain();
-    osc.type = "square";
-    osc.frequency.value = freq;
-    const now = audio.currentTime;
-    gain.gain.setValueAtTime(0.05, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
-    osc.connect(gain);
-    gain.connect(audio.destination);
-    osc.start(now);
-    osc.stop(now + 0.06);
-  } catch (err) { /* this browser has no audio */ }
+  if (audio) audio.tick(freq);
 }
 
 const game = {
@@ -81,7 +65,8 @@ const game = {
   banner: "",
   bannerT: 0,
   needCenter: false,
-  begin: function () {
+  begin: function (view) {
+    audio = view.audio;
     this.notes = [];
     this.elapsed = 0;
     this.nextBeat = 0.6;
@@ -113,7 +98,7 @@ const game = {
       const delta = this.elapsed - note.hitAt;
       if (!note.judged && !this.needCenter && dirNow === note.dir && Math.abs(delta) <= 0.18) {
         note.judged = judgeLean(delta);
-        view.add(pointsFor(note.judged));
+        view.add(pointsFor(note.judged), view.w / 2, view.h * 0.72, note.judged === "perfect" ? PALETTE.amber : PALETTE.mint);
         this.banner = note.judged;
         this.bannerT = 0.45;
         this.needCenter = true;
@@ -139,9 +124,10 @@ const game = {
       const travel = 60 / bpmAt(this.elapsed, BEAT_SPEEDS[loadSpeed()]) * 2;
       const u = 1 - (note.hitAt - this.elapsed) / travel;
       const y = view.safe + (line - view.safe) * Math.max(0, Math.min(1.15, u));
+      halo(ctx, view.w / 2, y, 70, PALETTE.mint, 0.3);
       drawArrow(ctx, view.w / 2, y, note.dir, 28);
     }
-    ctx.fillStyle = this.banner === "miss" ? "#ff4466" : "#7dffe8";
+    ctx.fillStyle = this.banner === "miss" ? PALETTE.red : PALETTE.mint;
     ctx.font = "700 28px sans-serif";
     ctx.textAlign = "left";
     if (this.bannerT > 0) ctx.fillText(this.banner, 16, view.safe + 28);
