@@ -187,6 +187,51 @@ export function steer(mapped, baseline, settings) {
   };
 }
 
+/**
+ * One-euro filter for the tilt angle, in degrees. A steady plank shakes the
+ * phone a little. When the angle moves slowly the filter smooths hard, so the
+ * shake disappears. When the angle moves fast it eases off, so a real lean
+ * still arrives quickly. minCutoff is the smoothing in Hz at rest (lower is
+ * smoother). beta raises the cutoff as the angle speeds up, in Hz per
+ * degree-per-second. dCutoff smooths the speed estimate itself.
+ */
+export const SMOOTHING = { minCutoff: 1.0, beta: 0.15, dCutoff: 0.3 };
+
+function lowpassAlpha(cutoff, dt) {
+  const tau = 1 / (2 * Math.PI * cutoff);
+  return 1 / (1 + tau / dt);
+}
+
+export function createOneEuro(settings) {
+  const s = Object.assign({}, SMOOTHING, settings || {});
+  let x = 0;
+  let dx = 0;
+  let ready = false;
+  return {
+    /** Next filtered value for a raw sample taken dt seconds after the last one. */
+    next: function (value, dt) {
+      const v = Number(value) || 0;
+      const step = Math.max(1e-3, Number(dt) || 0.016);
+      if (!ready) {
+        ready = true;
+        x = v;
+        dx = 0;
+        return x;
+      }
+      const rate = (v - x) / step;
+      dx += (rate - dx) * lowpassAlpha(s.dCutoff, step);
+      const cutoff = s.minCutoff + s.beta * Math.abs(dx);
+      x += (v - x) * lowpassAlpha(cutoff, step);
+      return x;
+    },
+    reset: function () {
+      ready = false;
+      x = 0;
+      dx = 0;
+    }
+  };
+}
+
 function storeOf(storage) {
   if (storage) return storage;
   try {
@@ -258,7 +303,14 @@ export function createTilt(options) {
   let pointer = null;
   const keys = Object.create(null);
   const out = { x: 0, y: 0 };
+  const smoothX = createOneEuro(opts.smoothing);
+  const smoothY = createOneEuro(opts.smoothing);
   let stamp = 0;
+
+  function resetSmoothing() {
+    smoothX.reset();
+    smoothY.reset();
+  }
 
   function sampleMapped() {
     return mapToScreen(lastBeta, lastGamma, angle, layout);
@@ -271,6 +323,7 @@ export function createTilt(options) {
     layout = next;
     out.x = 0;
     out.y = 0;
+    resetSmoothing();
     if (haveSample) {
       baseline = sampleMapped();
       pendingBaseline = false;
@@ -283,6 +336,7 @@ export function createTilt(options) {
     pendingBaseline = true;
     out.x = 0;
     out.y = 0;
+    resetSmoothing();
     if (haveSample) {
       baseline = sampleMapped();
       pendingBaseline = false;
@@ -300,6 +354,7 @@ export function createTilt(options) {
       pendingBaseline = false;
       out.x = 0;
       out.y = 0;
+      resetSmoothing();
     }
   }
 
@@ -311,6 +366,7 @@ export function createTilt(options) {
       baseline = sampleMapped();
       out.x = 0;
       out.y = 0;
+      resetSmoothing();
     }
   }
 
@@ -348,25 +404,28 @@ export function createTilt(options) {
     return { x, y };
   }
 
-  function motionTarget() {
+  function motionTarget(dt) {
     if (!haveSample) return { x: 0, y: 0 };
     if (pendingBaseline) {
       baseline = sampleMapped();
       pendingBaseline = false;
+      resetSmoothing();
       return { x: 0, y: 0 };
     }
-    return steer(sampleMapped(), baseline, settings);
+    const raw = sampleMapped();
+    const calm = { x: smoothX.next(raw.x, dt), y: smoothY.next(raw.y, dt) };
+    return steer(calm, baseline, settings);
   }
 
   function read() {
     const keyed = keyStick();
     if (keyed) return keyed;
     if (pointer) return pointer;
-    const target = motionTarget();
     const now = nowMs(opts.now);
     const dt = stamp ? Math.min(0.05, (now - stamp) / 1000) : 0.016;
     stamp = now;
-    const k = 1 - Math.exp(-dt / 0.08);
+    const target = motionTarget(dt);
+    const k = 1 - Math.exp(-dt / 0.03);
     out.x += (target.x - out.x) * k;
     out.y += (target.y - out.y) * k;
     return { x: out.x, y: out.y };
