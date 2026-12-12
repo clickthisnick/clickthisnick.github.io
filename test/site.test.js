@@ -324,6 +324,40 @@ test("playfield tap pauses and end game uses the summary", async function () {
   assert.ok(mod.TAP_PAUSE_IGNORE.includes("#summaryScreen"));
 });
 
+test("rounds recenter after the 3-2-1 countdown", function () {
+  const shell = read("games/shared/shell.js");
+  const playStart = shell.indexOf('getElementById("startBtn").addEventListener("click"');
+  const againStart = shell.indexOf('getElementById("againBtn").addEventListener("click"');
+  assert.ok(playStart !== -1 && againStart > playStart);
+  const play = shell.slice(playStart, againStart);
+
+  const engageFn = shell.slice(shell.indexOf("function engage("), playStart);
+  assert.ok(engageFn.includes("tilt.start()"), "motion starts before the countdown so samples are fresh");
+  assert.ok(engageFn.includes("if (recenter) tilt.recenter()"));
+  assert.ok(play.includes("engage(false)"), "Play starts sensors without capturing the baseline yet");
+  assert.equal(play.includes("engage(true)"), false);
+
+  const countdown = play.indexOf("runCountdown(");
+  const beep = play.indexOf('audio.play("beep")', countdown);
+  assert.ok(countdown !== -1 && beep > countdown);
+  const done = play.slice(countdown, beep);
+  const recenterAt = done.indexOf("tilt.recenter()");
+  const beginAt = done.indexOf("begin()");
+  assert.ok(recenterAt !== -1, "recenter runs in the countdown completion callback");
+  assert.ok(beginAt > recenterAt, "recenter runs after 3-2-1 and before begin()");
+  assert.equal(play.slice(0, countdown).includes("tilt.recenter()"), false, "recenter does not run before the countdown");
+
+  assert.ok(shell.includes('bindSheet(document.getElementById("recenterBtn"), function () { tilt.recenter(); })'));
+  assert.ok(shell.includes('getElementById("againBtn").addEventListener("click", showStart)'), "Play again returns to Play, which recenters after the countdown");
+  const recenterFn = read("games/shared/tilt.js");
+  const bodyStart = recenterFn.indexOf("function recenter()");
+  const body = recenterFn.slice(bodyStart, recenterFn.indexOf("function onDevice(", bodyStart));
+  const sampleAt = body.indexOf("if (haveSample)");
+  assert.ok(sampleAt !== -1);
+  assert.ok(body.indexOf("baseline = sampleMapped()", sampleAt) > sampleAt, "a sample already in hand becomes the zero at recenter");
+  assert.ok(body.indexOf("resetSmoothing()") < sampleAt);
+});
+
 test("trace defaults to a slower path", function () {
   const html = read("games/trace/index.html");
   assert.ok(html.includes("games.trace.speed"));
