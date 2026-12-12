@@ -554,12 +554,36 @@ test("play settings summarize in one line", async function () {
   assert.equal(menu.readGameSettings("trace", storage).duration, 36);
   assert.equal(menu.readConsoleRotation(storage), 90);
   const tuning = await import(pathToFileURL(path.join(root, "games/shared/tuning.js")).href);
+  const tiltMod = await import(pathToFileURL(path.join(root, "games/shared/tilt.js")).href);
   assert.equal(tuning.DEFAULT_TUNING.sensitivity, 1);
   assert.equal(tuning.DEFAULT_TUNING.sensitivityY, 1.8);
   assert.equal(tuning.DEFAULT_TUNING.boost, 2.5);
   assert.equal(tuning.DEFAULT_TUNING.cruise, 2.4);
-  assert.deepEqual(tuning.OVERRIDES, {});
   assert.equal(tuning.tuningFor("core-pilot").accel, tuning.DEFAULT_TUNING.accel);
+  assert.deepEqual(tuning.tuningFor("basket-catch"), tuning.DEFAULT_TUNING);
+  assert.equal(tuning.OVERRIDES.trace.sensitivityX, 4.62);
+  assert.equal(tuning.tuningFor("trace").sensitivity, tuning.DEFAULT_TUNING.sensitivity);
+  assert.equal(tuning.tuningFor("trace").sensitivityY, tuning.DEFAULT_TUNING.sensitivityY);
+  const traceTune = tuning.tuningFor("trace");
+  const traceTilt = tiltMod.createTilt({
+    tuning: traceTune,
+    storage: storage,
+    win: { addEventListener() {}, screen: { orientation: { angle: 0, addEventListener() {} } } }
+  });
+  const traceSettings = traceTilt.settings();
+  assert.equal(traceSettings.sensitivityX, 4.62);
+  assert.equal(traceSettings.sensitivityY, 1.8);
+  assert.equal(tiltMod.steer({ x: 8, y: 0 }, { x: 0, y: 0 }, traceSettings).x, 1);
+  assert.equal(tiltMod.steer({ x: -8, y: 0 }, { x: 0, y: 0 }, traceSettings).x, -1);
+  assert.equal(tiltMod.steer({ x: 10, y: 0 }, { x: 0, y: 0 }, traceSettings).x, 1);
+  const almost = tiltMod.steer({ x: 7, y: 0 }, { x: 0, y: 0 }, traceSettings);
+  assert.ok(almost.x > 0.8 && almost.x < 1, String(almost.x));
+  const plain = tiltMod.steer({ x: 8, y: 0 }, { x: 0, y: 0 }, { sensitivityX: 1, deadZone: 1.5, rangeX: 30 });
+  assert.ok(plain.x < 0.25, String(plain.x));
+  const traceHtml = read("games/trace/index.html");
+  assert.ok(traceHtml.includes("view.w * 0.28"));
+  assert.ok(traceHtml.includes("view.w * 0.4"));
+  assert.ok(traceHtml.includes("view.stick.x * target.rx"));
 });
 
 test("tilt speed builds, then stops without overshoot", async function () {
