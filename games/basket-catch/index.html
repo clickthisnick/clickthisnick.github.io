@@ -121,6 +121,15 @@ function basket(ctx, x, y, w) {
   ctx.closePath();
   ctx.fillStyle = "#d39a45";
   ctx.fill();
+  const stack = Math.min(6, arguments[4] || 0);
+  for (let k = 0; k < stack; k++) {
+    const fx = x - w * 0.22 + (k % 3) * w * 0.16;
+    const fy = y + h * 0.38 + Math.floor(k / 3) * h * 0.22;
+    ctx.fillStyle = k % 2 ? "#f18a12" : "#d7261e";
+    ctx.beginPath();
+    ctx.arc(fx, fy, Math.max(5, w * 0.045), 0, Math.PI * 2);
+    ctx.fill();
+  }
   ctx.strokeStyle = "#7a4a1c";
   ctx.lineWidth = 2;
   for (let i = 1; i <= 4; i++) {
@@ -159,43 +168,66 @@ const game = {
   time: 0,
   x: 0.5,
   vx: 0,
+  lean: 0,
+  squash: 1,
+  wobble: 0,
   begin: function () {
     this.items = [];
     this.wait = 0.4;
+    this.time = 0;
     this.x = 0.5;
     this.vx = 0;
+    this.lean = 0;
+    this.squash = 1;
+    this.wobble = 0;
   },
   step: function (view) {
-    this.time += view.dt;
-    this.wait -= view.dt;
+    const dt = view.dt;
+    this.time += dt;
+    const heat = Math.min(1, this.time / 70);
+    this.wait -= dt;
     if (this.wait <= 0) {
-      this.wait = 0.85;
+      this.wait = Math.max(0.38, 0.92 - heat * 0.52);
       const roll = Math.random();
       this.items.push({
         x: 0.12 + Math.random() * 0.76,
         y: view.safe,
         kind: roll < 0.28 ? "bomb" : roll < 0.64 ? "apple" : "orange",
-        vy: 120 + Math.random() * 90
+        vy: (120 + Math.random() * 80) * (1 + heat * 1.25)
       });
     }
-    this.vx = rampSpeed(this.vx, view.stick.x, view.dt, tune.cruise, tune);
-    const moved = containSpeed(this.x + this.vx * view.dt, this.vx, 0.08, 0.92);
+    this.vx = rampSpeed(this.vx, view.stick.x, dt, tune.cruise, tune);
+    const moved = containSpeed(this.x + this.vx * dt, this.vx, 0.08, 0.92);
     this.x = moved.pos;
     this.vx = moved.velocity;
+    const aim = Math.max(-0.45, Math.min(0.45, this.vx * 0.16));
+    this.lean += (aim - this.lean) * (1 - Math.exp(-dt / 0.09));
+    this.squash += (1 - this.squash) * (1 - Math.exp(-dt / 0.12));
+    this.wobble = Math.max(0, this.wobble - dt * 2.2);
     const bx = this.x * view.w;
     const by = view.h - 56;
     const next = [];
+    let caughtNow = false;
     for (let i = 0; i < this.items.length; i++) {
       const item = this.items[i];
-      item.y += item.vy * view.dt;
+      item.y += item.vy * dt;
       const ix = item.x * view.w;
       const caught = item.y > by - 10 && item.y < by + 28 && Math.abs(ix - bx) < 54;
       if (caught) {
+        caughtNow = true;
         if (item.kind === "bomb") view.add(-30, ix, item.y);
         else view.add(12, ix, item.y, item.kind === "apple" ? "#ff6b57" : "#f18a12");
-      } else if (item.y < view.h + 20) {
+      } else if (item.y >= view.h - 8 && item.kind !== "bomb") {
+        view.miss();
+        view.fx.pop(ix, view.h - 72, "MISS", PALETTE.red);
+        view.fx.burst(ix, view.h - 20, PALETTE.red, 8);
+      } else if (item.y < view.h + 24) {
         next.push(item);
       }
+    }
+    if (caughtNow) {
+      this.squash = 0.72;
+      this.wobble = 1;
     }
     this.items = next;
     const ctx = view.ctx;
@@ -208,8 +240,15 @@ const game = {
       else if (item.kind === "orange") orange(ctx, ix, item.y, r);
       else bomb(ctx, ix, item.y, r, this.time);
     }
-    halo(ctx, bx, by + 14, Math.max(108, r * 6.2) * 0.8, PALETTE.amber, 0.28);
-    basket(ctx, bx, by, Math.max(108, r * 6.2));
+    const bw = Math.max(108, r * 6.2);
+    const bh = bw * 0.38;
+    halo(ctx, bx, by + 14, bw * 0.8, PALETTE.amber, 0.28);
+    ctx.save();
+    ctx.translate(bx, by + bh * 0.45);
+    ctx.rotate(this.lean + Math.sin(this.time * 26) * 0.08 * this.wobble);
+    ctx.scale(1 + (1 - this.squash) * 0.45, this.squash);
+    basket(ctx, 0, -bh * 0.45, bw, view.streak || 0);
+    ctx.restore();
   }
 };
 

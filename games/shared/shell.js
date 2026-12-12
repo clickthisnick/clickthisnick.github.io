@@ -2,8 +2,9 @@ import { createTilt, applyStage } from "./tilt.js";
 import { tuningFor } from "./tuning.js";
 import { formatClock, clockParts, modeName } from "./modes.js";
 import { bestKey, readBest, recordScore } from "./best.js";
-import { createFx } from "./fx.js";
-import { createAudio, SOUND_ICONS } from "./audio.js";
+import { createFx, HITSTOP_SECONDS, prefersReducedMotion } from "./fx.js";
+import { createAudio, SOUND_ICONS, comboPitch, comboScale } from "./audio.js";
+import { createHaptics, HAPTIC_ICONS } from "./haptics.js";
 import { PALETTE, paintBackdrop } from "./theme.js";
 import { readGameSettings, writeGameSettings, writeConsoleRotation, settingsSummary, renderOptions, nextRotation, gameProfile, runCountdown, ROTATE_ICON } from "./menu.js";
 
@@ -37,7 +38,8 @@ export function mountGame(opts) {
     '<div class="play-row">' +
     '<button type="button" id="rotateBtn" class="rotate-btn" aria-label="Rotate">' + ROTATE_ICON + '</button>' +
     '<button type="button" id="startBtn" class="play-btn">Play</button>' +
-    '<button type="button" id="soundBtn" class="sound-btn" aria-pressed="true" aria-label="Sound on"></button></div></div>' +
+    '<button type="button" id="soundBtn" class="sound-btn" aria-pressed="true" aria-label="Sound on"></button>' +
+    '<button type="button" id="hapticBtn" class="haptic-btn" aria-pressed="true" aria-label="Haptics on"></button></div></div>' +
     '<div class="start-options"><p id="gameBlurb"></p><div id="optionChips"></div></div></div>' +
     '<div id="countOverlay" class="count-overlay" hidden><p id="countNum">3</p></div>' +
     '<div id="hud" hidden aria-hidden="true">' +
@@ -45,6 +47,7 @@ export function mountGame(opts) {
     '<p class="hud-stat">Best <span id="best">None yet</span></p>' +
     '<p id="clock" class="clock-up"><span id="clockLabel">Elapsed</span> <span id="clockArrow">▲</span> <span id="clockTime">00:00</span></p></div>' +
     '<button type="button" id="pauseBtn" class="pause-btn" hidden>Pause</button>' +
+    '<p id="feelAnnounce" class="sr-only" aria-live="assertive"></p>' +
     '<div id="pauseSheet" class="sheet" hidden>' +
     '<p id="pauseSummary" class="settings-summary"></p>' +
     '<button type="button" id="resumeBtn">Resume</button>' +
@@ -52,7 +55,7 @@ export function mountGame(opts) {
     '<button type="button" id="recenterBtn">Recenter</button>' +
     '<button type="button" id="restartBtn">Restart</button>' +
     '<a class="sheet-link" href="/games/">Back to games</a></div>' +
-    '<div id="summaryScreen" class="screen" hidden><h1 id="summaryTitle" tabindex="-1">Plank complete</h1>' +
+    '<div id="summaryScreen" class="screen" hidden><div id="confetti" class="confetti" hidden aria-hidden="true"></div><h1 id="summaryTitle" tabindex="-1">Plank complete</h1>' +
     '<p id="summaryMode">Free Play</p><p id="newBest" hidden>You beat your best for this mode.</p>' +
     '<p id="finalClock" class="clock-up">Elapsed ▲ 00:00</p>' +
     '<p class="scoreBig">Score <span id="finalScore">0</span></p>' +
@@ -88,25 +91,92 @@ export function mountGame(opts) {
 
   const fx = createFx();
   const audio = createAudio();
+  const haptics = createHaptics();
   const feedbackAt = { good: -1, bad: -1 };
+  let streak = 0;
+  let hitstop = 0;
+  let scoreToken = 0;
 
-  /** Feedback for a score change. Games may pass where it happened; otherwise it lands mid-field. */
-  function feedback(n, x, y, color) {
-    const px = typeof x === "number" ? x : view.w / 2;
-    const py = typeof y === "number" ? y : view.safe + (view.h - view.safe) * 0.4;
-    const now = performance.now();
-    if (n > 0) {
-      fx.burst(px, py, color || PALETTE.mint, 14);
-      fx.pop(px, py, "+" + n, PALETTE.mint);
-      if (now - feedbackAt.good > 70) audio.play("catch");
-      feedbackAt.good = now;
-    } else {
-      fx.hit();
-      fx.burst(px, py, PALETTE.red, 12);
-      fx.pop(px, py, "\u2212" + Math.abs(n), PALETTE.red);
-      if (now - feedbackAt.bad > 150) audio.play("hit");
-      feedbackAt.bad = now;
+  function spot(x, y) {
+    return {
+      x: typeof x === "number" ? x : view.w / 2,
+      y: typeof y === "number" ? y : view.safe + (view.h - view.safe) * 0.4
+    };
+  }
+
+  function clearConfetti() {
+    const layer = document.getElementById("confetti");
+    layer.hidden = true;
+    layer.replaceChildren();
+  }
+
+  function shower() {
+    const layer = document.getElementById("confetti");
+    layer.replaceChildren();
+    layer.hidden = false;
+    if (prefersReducedMotion()) return;
+    const colors = [PALETTE.mint, PALETTE.cyan, PALETTE.amber, PALETTE.violet, PALETTE.green];
+    for (let i = 0; i < 40; i++) {
+      const bit = document.createElement("i");
+      bit.className = "confetti-bit";
+      bit.style.left = (Math.random() * 100) + "%";
+      bit.style.background = colors[i % colors.length];
+      bit.style.animationDelay = (Math.random() * 0.22) + "s";
+      bit.style.animationDuration = (1.05 + Math.random() * 0.85) + "s";
+      layer.appendChild(bit);
     }
+  }
+
+  function animateScore(el, target) {
+    const token = ++scoreToken;
+    if (prefersReducedMotion()) {
+      el.textContent = String(target);
+      return;
+    }
+    const start = performance.now();
+    el.textContent = "0";
+    function tick(now) {
+      if (token !== scoreToken) return;
+      const u = Math.min(1, (now - start) / 1000);
+      const eased = 1 - Math.pow(1 - u, 3);
+      el.textContent = String(Math.round(target * eased));
+      if (u < 1) requestAnimationFrame(tick);
+    }
+    requestAnimationFrame(tick);
+  }
+
+  /** Positive events climb a streak: higher catch pitch, and a growing ×n pop from ×2 up. */
+  function praise(x, y, color) {
+    const at = spot(x, y);
+    streak += 1;
+    view.streak = streak;
+    fx.burst(at.x, at.y, color || PALETTE.mint, 14);
+    const now = performance.now();
+    if (now - feedbackAt.good > 48) audio.play("catch", comboPitch(streak));
+    feedbackAt.good = now;
+    haptics.good();
+    if (streak >= 2) fx.pop(at.x, at.y - 34, "\u00d7" + streak, PALETTE.amber, comboScale(streak));
+  }
+
+  function punish(x, y, n) {
+    const at = spot(x, y);
+    streak = 0;
+    view.streak = 0;
+    hitstop = HITSTOP_SECONDS;
+    fx.hit();
+    fx.burst(at.x, at.y, PALETTE.red, 12);
+    fx.pop(at.x, at.y, "\u2212" + Math.abs(n), PALETTE.red);
+    const now = performance.now();
+    if (now - feedbackAt.bad > 150) audio.play("hit");
+    feedbackAt.bad = now;
+    haptics.bad();
+    const announce = document.getElementById("feelAnnounce");
+    if (announce) announce.textContent = "Hit. Minus " + Math.abs(n) + " points.";
+  }
+
+  function breakCombo() {
+    streak = 0;
+    view.streak = 0;
   }
 
   const view = {
@@ -117,15 +187,34 @@ export function mountGame(opts) {
     dt: 0,
     stick: { x: 0, y: 0 },
     score: 0,
+    streak: 0,
     fx: fx,
     audio: audio,
     /** add(n) scores n points. Pass x and y (in playfield pixels) so the burst and pop-up appear there, and optionally a burst color. */
     add: function (n, x, y, color) {
       view.score += n;
-      if (n) feedback(n, x, y, color);
+      if (n > 0) {
+        praise(x, y, color);
+        const at = spot(x, y);
+        fx.pop(at.x, at.y, "+" + n, color || PALETTE.mint);
+      } else if (n < 0) {
+        punish(x, y, n);
+      }
     },
+    /** Juice for a positive moment when the game sets the score itself. */
+    boost: function (x, y, color) { praise(x, y, color); },
+    /** A miss or a dropped streak. No score change. */
+    miss: function () {
+      breakCombo();
+      audio.play("miss");
+      haptics.miss();
+    },
+    /** Drop the streak without a miss sound, so a plain success can restart the rise. */
+    breakCombo: breakCombo,
+    /** Rising hold tone. hz 0 releases it. */
+    hum: function (hz, vol) { audio.hum(hz, vol); },
     set: function (n) { view.score = n; },
-    play: function (name) { audio.play(name); }
+    play: function (name, pitch) { audio.play(name, pitch); }
   };
 
   const tilt = createTilt({ tuning: tuningFor(slug) });
@@ -199,6 +288,10 @@ export function mountGame(opts) {
   function showStart() {
     running = false;
     paused = false;
+    hitstop = 0;
+    scoreToken += 1;
+    audio.hum(0, 0);
+    clearConfetti();
     pauseSheet.hidden = true;
     summaryScreen.hidden = true;
     setPlay(false);
@@ -220,18 +313,30 @@ export function mountGame(opts) {
     title.textContent = result.isNew ? "New best!" : "Plank complete";
     document.getElementById("newBest").hidden = !result.isNew;
     document.getElementById("summaryMode").textContent = modeName(mode, duration);
-    document.getElementById("finalScore").textContent = String(view.score);
+    animateScore(document.getElementById("finalScore"), view.score);
     document.getElementById("finalTime").textContent = "Time " + formatClock(elapsedMs / 1000);
     document.getElementById("finalBest").textContent = result.best == null ? "None yet" : String(result.best);
     const parts = clockParts(mode, elapsedMs / 1000, duration);
     paintClock(parts, document.getElementById("finalClock"));
     summaryScreen.hidden = false;
-    if (result.isNew) audio.play("level");
+    audio.hum(0, 0);
+    hitstop = 0;
+    if (result.isNew) {
+      audio.play("level");
+      shower();
+    } else {
+      clearConfetti();
+    }
     title.focus();
   }
 
   function begin() {
     view.score = 0;
+    breakCombo();
+    hitstop = 0;
+    scoreToken += 1;
+    clearConfetti();
+    audio.hum(0, 0);
     fx.reset();
     elapsedMs = 0;
     last = 0;
@@ -246,6 +351,8 @@ export function mountGame(opts) {
   function pause() {
     if (!running || paused) return;
     paused = true;
+    hitstop = 0;
+    audio.hum(0, 0);
     pauseBtn.hidden = true;
     paintSummary();
     pauseSheet.hidden = false;
@@ -264,15 +371,17 @@ export function mountGame(opts) {
     const dt = Math.min(0.05, (now - last) / 1000);
     last = now;
     if (!document.hidden && running && !paused) {
-      elapsedMs += dt * 1000;
+      const frozen = hitstop > 0;
+      if (frozen) hitstop = Math.max(0, hitstop - dt);
+      else elapsedMs += dt * 1000;
       const parts = clockParts(mode, elapsedMs / 1000, duration);
       paintClock(parts, clockEl, clockLabel, clockArrow, clockTime);
       scoreEl.textContent = String(view.score);
       showBest(bestEl, slug, mode, duration, extra());
-      if (parts.done) {
+      if (parts.done && !frozen) {
         finish();
       } else {
-        view.dt = dt;
+        view.dt = frozen ? 0 : dt;
         view.stick = tilt.read();
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         paintBackdrop(ctx, w, h);
@@ -284,6 +393,8 @@ export function mountGame(opts) {
           fx.end(ctx, w, h);
         }
       }
+    } else {
+      audio.hum(0, 0);
     }
     requestAnimationFrame(frame);
   }
@@ -312,6 +423,20 @@ export function mountGame(opts) {
     audio.play("catch");
   });
   paintSound();
+  const hapticBtn = document.getElementById("hapticBtn");
+  function paintHaptic() {
+    const on = haptics.enabled();
+    hapticBtn.innerHTML = on ? HAPTIC_ICONS.on : HAPTIC_ICONS.off;
+    hapticBtn.setAttribute("aria-label", on ? "Haptics on" : "Haptics off");
+    hapticBtn.setAttribute("title", on ? "Haptics on" : "Haptics off");
+    hapticBtn.setAttribute("aria-pressed", on ? "true" : "false");
+  }
+  hapticBtn.addEventListener("click", function () {
+    haptics.setEnabled(!haptics.enabled());
+    paintHaptic();
+    if (haptics.enabled()) haptics.good();
+  });
+  paintHaptic();
   document.getElementById("startBtn").addEventListener("click", function () {
     audio.unlock();
     const locked = writeGameSettings(slug, {});

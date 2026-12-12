@@ -21,12 +21,48 @@ const game = {
   clears: 0,
   zx: 0.5,
   zy: 0.5,
-  begin: function () { this.t = 0; this.gauge = 0; this.clears = 0; },
+  prevZx: 0.5,
+  prevZy: 0.5,
+  pdx: 0,
+  pdy: 0,
+  haveZ: false,
+  cue: 0,
+  charge: 0,
+  fast: 0,
+  begin: function () {
+    this.t = 0;
+    this.gauge = 0;
+    this.clears = 0;
+    this.charge = 0;
+    this.fast = 0;
+    this.cue = 0;
+    this.haveZ = false;
+  },
   step: function (view) {
     this.t += view.dt;
+    this.cue = Math.max(0, this.cue - view.dt);
     const speed = zoneSpeed(this.clears);
-    this.zx = 0.5 + Math.sin(this.t * speed / 90) * 0.28;
-    this.zy = 0.5 + Math.cos(this.t * speed / 70) * 0.22;
+    const zxN = 0.5 + Math.sin(this.t * speed / 90) * 0.28;
+    const zyN = 0.5 + Math.cos(this.t * speed / 70) * 0.22;
+    const dx = zxN - this.prevZx;
+    const dy = zyN - this.prevZy;
+    const flipped = this.haveZ && (
+      (Math.sign(dx) !== Math.sign(this.pdx) && Math.abs(dx) > 1e-5 && Math.abs(this.pdx) > 1e-5) ||
+      (Math.sign(dy) !== Math.sign(this.pdy) && Math.abs(dy) > 1e-5 && Math.abs(this.pdy) > 1e-5)
+    );
+    if (flipped) {
+      this.cue = 0.45;
+      view.audio.tick(880);
+    }
+    if (Math.hypot(dx, dy) > 1e-6) {
+      this.pdx = dx;
+      this.pdy = dy;
+      this.haveZ = true;
+    }
+    this.prevZx = zxN;
+    this.prevZy = zyN;
+    this.zx = zxN;
+    this.zy = zyN;
     const cx = view.w / 2;
     const cy = (view.h + view.safe) / 2;
     const vial = Math.min(view.w, view.h - view.safe) * 0.34;
@@ -37,9 +73,19 @@ const game = {
     const radius = zoneRadius(this.clears);
     const inside = insideZone(bx, by, zx, zy, radius);
     this.gauge = stepGauge(this.gauge, inside, view.dt);
+    if (inside || this.gauge > 0) this.charge += view.dt;
+    if (this.gauge <= 0 && !inside) this.charge = 0;
+    if (inside) view.hum(220 + this.gauge * 380, 0.035 + this.gauge * 0.04);
+    else view.hum(0, 0);
     if (this.gauge >= 1) {
-      view.add(10, zx, zy);
+      const quick = this.charge > 0 && this.charge < 3.15;
+      if (quick) this.fast += 1;
+      else this.fast = 0;
+      const bonus = quick ? 3 * this.fast : 0;
+      view.add(10 + bonus, zx, zy, PALETTE.mint);
+      if (quick && this.fast >= 2) view.fx.pop(zx, zy - 30, "FAST \u00d7" + this.fast, PALETTE.amber, 1.15);
       this.gauge = 0;
+      this.charge = 0;
       this.clears += 1;
     }
     const ctx = view.ctx;
@@ -60,18 +106,41 @@ const game = {
       ctx.arc(zx, zy, radius, 0, Math.PI * 2);
       ctx.stroke();
     });
+    ctx.strokeStyle = PALETTE.mint;
+    ctx.lineWidth = 7;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.arc(zx, zy, radius + 8, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * this.gauge);
+    ctx.stroke();
+    if (this.cue > 0) {
+      const u = 1 - this.cue / 0.45;
+      ctx.globalAlpha = 1 - u;
+      ctx.strokeStyle = PALETTE.amber;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(zx, zy, radius + 12 + u * 26, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
     ctx.fillStyle = "rgba(125, 255, 232, 0.18)";
     ctx.beginPath();
     ctx.arc(zx, zy, radius, 0, Math.PI * 2);
     ctx.fill();
     halo(ctx, bx, by, 46, PALETTE.cyan, 0.5);
+    const mag = Math.min(1, Math.hypot(view.stick.x, view.stick.y));
+    const ang = Math.atan2(view.stick.y, view.stick.x);
+    ctx.save();
+    ctx.translate(bx, by);
+    ctx.rotate(ang);
+    ctx.scale(1 + mag * 0.22, 1 - mag * 0.14);
     ctx.fillStyle = "#f4fbff";
     ctx.beginPath();
-    ctx.arc(bx, by, 18, 0, Math.PI * 2);
+    ctx.arc(0, 0, 18, 0, Math.PI * 2);
     ctx.fill();
     ctx.strokeStyle = "#7ec8ff";
     ctx.lineWidth = 3;
     ctx.stroke();
+    ctx.restore();
     const barW = Math.min(280, view.w - 32);
     const barX = (view.w - barW) / 2;
     const barY = view.h - 52;

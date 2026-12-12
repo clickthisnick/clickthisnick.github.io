@@ -12,12 +12,27 @@
 <canvas id="gameCanvas">Marble Maze draws the ball and the maze here.</canvas>
 <script type="module">
 import { mountGame } from "/games/shared/shell.js";
-import { generateMaze, BALL_RADIUS } from "/games/shared/maze.js";
+import { generateMaze, BALL_RADIUS, solutionPath } from "/games/shared/maze.js";
 import { PALETTE, rgba, halo } from "/games/shared/theme.js";
 import { rampSpeed } from "/games/shared/tilt.js";
 import { tuningFor } from "/games/shared/tuning.js";
 
 const tune = tuningFor("marble-maze");
+
+function parFor(level) {
+  return 14 + level * 2;
+}
+
+function clockShort(seconds) {
+  const s = Math.max(0, Math.floor(seconds));
+  const m = Math.floor(s / 60);
+  const r = s % 60;
+  return m + ":" + (r < 10 ? "0" : "") + r;
+}
+
+function speedBonus(levelTime, par) {
+  return Math.max(15, Math.round(24 + (par - levelTime) * 2.2));
+}
 
 const game = {
   grid: [],
@@ -27,6 +42,11 @@ const game = {
   mute: 0,
   gridId: 0,
   cache: null,
+  gems: [],
+  roll: [],
+  fall: null,
+  thud: 0,
+  live: null,
   load: function (n) {
     this.grid = generateMaze(10007 + n * 97, n);
     this.gridId += 1;
@@ -37,6 +57,27 @@ const game = {
     }
     this.levelTime = 0;
     this.mute = 0.4;
+    this.fall = null;
+    this.roll = [];
+    this.thud = 0;
+    this.placeGems();
+  },
+  placeGems: function () {
+    const path = solutionPath(this.grid) || [];
+    const on = new Set(path.map(function (p) { return p[0] + "," + p[1]; }));
+    const spare = [];
+    for (let y = 0; y < this.grid.length; y++) {
+      for (let x = 0; x < this.grid[y].length; x++) {
+        if (this.grid[y][x] !== ".") continue;
+        if (on.has(x + "," + y)) continue;
+        spare.push([x, y]);
+      }
+    }
+    this.gems = [];
+    const step = Math.max(1, Math.floor(spare.length / 3));
+    for (let i = 0; i < spare.length && this.gems.length < 3; i += step) {
+      this.gems.push({ x: spare[i][0] + 0.5, y: spare[i][1] + 0.5 });
+    }
   },
   blocked: function (c, r) {
     const g = this.grid;
@@ -50,23 +91,56 @@ const game = {
   step: function (view) {
     const b = this.ball;
     const dt = view.dt;
+    this.live = view;
     this.levelTime += dt;
     this.mute = Math.max(0, this.mute - dt);
+    this.thud = Math.max(0, this.thud - dt);
+    if (this.fall) {
+      this.fall.t += dt;
+      const k = 1 - Math.exp(-dt / 0.05);
+      b.x += (this.fall.x - b.x) * k;
+      b.y += (this.fall.y - b.y) * k;
+      b.vx = 0;
+      b.vy = 0;
+      if (this.fall.t >= 0.38) {
+        const at = this.cellAt(view, b.x, b.y);
+        view.add(-25, at.x, at.y);
+        this.load(this.level);
+      }
+      this.draw(view);
+      return;
+    }
     const cap = 5 * tune.boost;
     b.vx = rampSpeed(b.vx, view.stick.x, dt, cap, tune);
     b.vy = rampSpeed(b.vy, view.stick.y, dt, cap, tune);
     this.slide(dt, "x");
     this.slide(dt, "y");
+    this.roll.push({ x: b.x, y: b.y, life: 0.32 });
+    if (this.roll.length > 12) this.roll.shift();
+    for (let t = this.roll.length - 1; t >= 0; t--) {
+      this.roll[t].life -= dt;
+      if (this.roll[t].life <= 0) this.roll.splice(t, 1);
+    }
+    if (this.mute === 0) {
+      const left = [];
+      for (let g = 0; g < this.gems.length; g++) {
+        const gem = this.gems[g];
+        if (Math.hypot(b.x - gem.x, b.y - gem.y) < 0.42) {
+          const at = this.cellAt(view, gem.x, gem.y);
+          view.add(8, at.x, at.y, PALETTE.violet);
+        } else left.push(gem);
+      }
+      this.gems = left;
+    }
     const c = Math.floor(b.x);
     const r = Math.floor(b.y);
     const cell = this.grid[r] && this.grid[r][c];
     if (this.mute === 0 && cell === "h") {
-      const at = this.cellAt(view, b.x, b.y);
-      view.add(-25, at.x, at.y);
-      this.load(this.level);
+      this.fall = { t: 0, x: c + 0.5, y: r + 0.5 };
     } else if (this.mute === 0 && cell === "G") {
       const at = this.cellAt(view, b.x, b.y);
-      view.add(Math.max(15, 70 - Math.floor(this.levelTime)), at.x, at.y);
+      const par = parFor(this.level);
+      view.add(speedBonus(this.levelTime, par), at.x, at.y, PALETTE.mint);
       view.play("level");
       this.level += 1;
       this.load(this.level);
@@ -81,8 +155,14 @@ const game = {
     const spots = [[nx, ny], [nx + rad, ny], [nx - rad, ny], [nx, ny + rad], [nx, ny - rad]];
     for (let i = 0; i < spots.length; i++) {
       if (this.blocked(Math.floor(spots[i][0]), Math.floor(spots[i][1]))) {
-        if (axis === "x") b.vx = 0;
-        else b.vy = 0;
+        const speed = Math.abs(axis === "x" ? b.vx : b.vy);
+        const back = speed < 0.45 ? 0 : (axis === "x" ? -b.vx : -b.vy) * 0.34;
+        if (axis === "x") b.vx = back;
+        else b.vy = back;
+        if (speed > 0.9 && this.thud <= 0 && this.live) {
+          this.thud = 0.09;
+          this.live.audio.tick(70 + Math.min(24, speed) * 18);
+        }
         return;
       }
     }
@@ -200,6 +280,34 @@ const game = {
     const m = this.metrics(view);
     const size = m.size;
     ctx.drawImage(this.board(view, m), 0, 0, view.w, view.h);
+    for (let t = 0; t < this.roll.length; t++) {
+      const bit = this.roll[t];
+      const at = this.cellAt(view, bit.x, bit.y);
+      ctx.globalAlpha = Math.max(0, bit.life / 0.32) * 0.45;
+      ctx.fillStyle = PALETTE.cyan;
+      ctx.beginPath();
+      ctx.arc(at.x, at.y, size * 0.12, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    for (let g = 0; g < this.gems.length; g++) {
+      const gem = this.gems[g];
+      const at = this.cellAt(view, gem.x, gem.y);
+      const spin = this.levelTime * 2 + g;
+      halo(ctx, at.x, at.y, size * 0.45, PALETTE.violet, 0.4);
+      ctx.save();
+      ctx.translate(at.x, at.y);
+      ctx.rotate(spin);
+      ctx.fillStyle = PALETTE.violet;
+      ctx.beginPath();
+      ctx.moveTo(0, -size * 0.16);
+      ctx.lineTo(size * 0.12, 0);
+      ctx.lineTo(0, size * 0.16);
+      ctx.lineTo(-size * 0.12, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
     for (let y = 0; y < m.rows; y++) {
       for (let x = 0; x < m.cols; x++) {
         if (this.grid[y][x] !== "G") continue;
@@ -216,7 +324,8 @@ const game = {
     }
     const bx = m.ox + this.ball.x * size;
     const by = m.oy + this.ball.y * size;
-    const rad = size * 0.26;
+    const fallScale = this.fall ? Math.max(0.05, 1 - this.fall.t / 0.38) : 1;
+    const rad = size * 0.26 * fallScale;
     halo(ctx, bx + rad * 0.45, by + rad * 0.7, rad * 1.6, "#000000", 0.75);
     halo(ctx, bx, by, rad * 3.2, PALETTE.cyan, 0.38);
     const sphere = ctx.createRadialGradient(bx - rad * 0.4, by - rad * 0.45, rad * 0.1, bx, by, rad);
@@ -232,10 +341,16 @@ const game = {
     if (row < m.rows) {
       for (let k = Math.max(0, col - 1); k <= Math.min(m.cols - 1, col + 1); k++) this.wallBlock(ctx, m, row, k);
     }
+    const par = parFor(this.level);
+    const bonus = speedBonus(this.levelTime, par);
     ctx.fillStyle = "#fff";
     ctx.font = "700 20px sans-serif";
     ctx.textAlign = "left";
     ctx.fillText("Level " + (this.level + 1), 16, view.safe - 8);
+    ctx.textAlign = "right";
+    ctx.fillStyle = this.levelTime <= par ? PALETTE.mint : PALETTE.amber;
+    ctx.fillText("+" + bonus + "  " + clockShort(this.levelTime) + " / Par " + clockShort(par), view.w - 16, view.safe - 8);
+    ctx.textAlign = "left";
   }
 };
 

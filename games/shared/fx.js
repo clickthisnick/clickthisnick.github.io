@@ -11,9 +11,12 @@ import { PALETTE, rgba } from "./theme.js";
  */
 
 const MAX_PARTICLES = 160;
-const MAX_POPS = 8;
+const MAX_POPS = 12;
 const FLASH_SECONDS = 0.35;
 const SHAKE_SECONDS = 0.3;
+
+/** How long a negative impact freezes the playfield. Long enough to feel, short enough to stay in the flow. */
+export const HITSTOP_SECONDS = 0.07;
 
 export function prefersReducedMotion() {
   try {
@@ -59,9 +62,18 @@ export function createFx(options) {
     if (particles.length > MAX_PARTICLES) particles = particles.slice(particles.length - MAX_PARTICLES);
   }
 
-  /** A short label that floats up and fades, like "+12". */
-  function pop(x, y, text, color) {
-    pops.push({ x: x, y: y, text: String(text), color: color || PALETTE.mint, life: 0, max: 0.9 });
+  /** A short label that floats up and fades, like "+12". scale grows combo callouts. */
+  function pop(x, y, text, color, scale) {
+    const s = scale > 0 ? scale : 1;
+    pops.push({
+      x: x,
+      y: y,
+      text: String(text),
+      color: color || PALETTE.mint,
+      life: 0,
+      max: 0.85 + Math.min(0.4, (s - 1) * 0.45),
+      scale: s
+    });
     if (pops.length > MAX_POPS) pops = pops.slice(pops.length - MAX_POPS);
   }
 
@@ -119,11 +131,12 @@ export function createFx(options) {
       ctx.save();
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.font = "800 24px -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
       ctx.lineJoin = "round";
-      ctx.lineWidth = 5;
       for (let j = 0; j < pops.length; j++) {
         const q = pops[j];
+        const s = q.scale > 0 ? q.scale : 1;
+        ctx.font = "800 " + Math.round(24 * s) + "px -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
+        ctx.lineWidth = 4 + s;
         const t = q.life / q.max;
         const x = Math.max(28, Math.min(w - 28, q.x));
         const y = q.y - 56 * (1 - Math.pow(1 - t, 2));

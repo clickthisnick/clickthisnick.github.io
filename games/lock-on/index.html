@@ -19,8 +19,22 @@ import { tuningFor } from "/games/shared/tuning.js";
 
 const tune = tuningFor("lock-on");
 
+function brackets(ctx, open, color) {
+  const s = open;
+  const a = s * 0.45;
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(-s, -a); ctx.lineTo(-s, -s); ctx.lineTo(-a, -s);
+  ctx.moveTo(s, -a); ctx.lineTo(s, -s); ctx.lineTo(a, -s);
+  ctx.moveTo(-s, a); ctx.lineTo(-s, s); ctx.lineTo(-a, s);
+  ctx.moveTo(s, a); ctx.lineTo(s, s); ctx.lineTo(a, s);
+  ctx.stroke();
+}
+
 const game = {
   targets: [],
+  flashes: [],
   wait: 0.4,
   born: 0,
   x: 0.5,
@@ -32,6 +46,7 @@ const game = {
     this.y = 0.5;
     this.vx = 0;
     this.vy = 0;
+    this.flashes = [];
     this.targets = [
       { x: 0.3, y: 0.38, armored: false, need: 2, hold: 0, life: 8 },
       { x: 0.7, y: 0.58, armored: true, need: holdSeconds(1), hold: 0, life: 9 }
@@ -40,13 +55,16 @@ const game = {
     this.born = 2;
   },
   step: function (view) {
-    this.wait -= view.dt;
-    if (this.wait <= 0 && this.targets.length < 2) {
-      this.wait = 2.4;
+    const dt = view.dt;
+    const cap = Math.min(4, 2 + Math.floor(this.born / 4));
+    const alive = this.targets.filter(function (target) { return target.dying == null; }).length;
+    this.wait -= dt;
+    if (this.wait <= 0 && alive < cap) {
+      this.wait = 2.2;
       const armored = this.born % 3 === 2;
       this.targets.push({
-        x: 0.2 + Math.random() * 0.6,
-        y: 0.22 + Math.random() * 0.5,
+        x: 0.18 + Math.random() * 0.64,
+        y: 0.2 + Math.random() * 0.52,
         armored: armored,
         need: holdSeconds(this.born),
         hold: 0,
@@ -54,59 +72,101 @@ const game = {
       });
       this.born += 1;
     }
-    this.vx = rampSpeed(this.vx, view.stick.x, view.dt, tune.cruise, tune);
-    this.vy = rampSpeed(this.vy, view.stick.y, view.dt, tune.cruise, tune);
-    const movedX = containSpeed(this.x + this.vx * view.dt, this.vx, 0.06, 0.94);
-    const movedY = containSpeed(this.y + this.vy * view.dt, this.vy, 0.08, 0.92);
+    this.vx = rampSpeed(this.vx, view.stick.x, dt, tune.cruise, tune);
+    this.vy = rampSpeed(this.vy, view.stick.y, dt, tune.cruise, tune);
+    const movedX = containSpeed(this.x + this.vx * dt, this.vx, 0.06, 0.94);
+    const movedY = containSpeed(this.y + this.vy * dt, this.vy, 0.08, 0.92);
     this.x = movedX.pos;
     this.vx = movedX.velocity;
     this.y = movedY.pos;
     this.vy = movedY.velocity;
     const cx = this.x * view.w;
     const cy = view.safe + this.y * (view.h - view.safe);
+    let tone = 0;
     const keep = [];
     for (let i = 0; i < this.targets.length; i++) {
       const target = this.targets[i];
-      target.life -= view.dt;
       const tx = target.x * view.w;
       const ty = view.safe + target.y * (view.h - view.safe);
-      const on = lockedOn(cx, cy, tx, ty, 36);
-      if (target.armored) {
-        target.hold = on ? target.hold + view.dt : Math.max(0, target.hold - view.dt * 0.45);
-        if (target.hold >= target.need) view.add(20, tx, ty);
-        else if (target.life > 0) keep.push(target);
-      } else if (on) {
-        view.add(8, tx, ty);
-      } else if (target.life > 0) {
-        keep.push(target);
+      if (target.dying != null) {
+        target.dying -= dt;
+        if (target.dying > 0) keep.push(target);
+        continue;
       }
+      target.life -= dt;
+      if (target.life <= 0) {
+        target.dying = 0.42;
+        keep.push(target);
+        continue;
+      }
+      const on = lockedOn(cx, cy, tx, ty, 36);
+      if (on) {
+        const u = target.armored ? Math.min(1, target.hold / target.need) : 1;
+        if (u > tone) tone = u;
+      }
+      if (target.armored) {
+        target.hold = on ? target.hold + dt : Math.max(0, target.hold - dt * 0.45);
+        if (target.hold >= target.need) {
+          const clutch = target.life < 1.6 ? 6 + Math.round((1.6 - Math.max(0, target.life)) * 8) : 0;
+          view.add(20 + clutch, tx, ty, "#d7dde8");
+          this.flashes.push({ x: tx, y: ty, life: 0.28 });
+        } else keep.push(target);
+      } else if (on) {
+        const clutch = target.life < 1.6 ? 4 + Math.round((1.6 - Math.max(0, target.life)) * 6) : 0;
+        view.add(8 + clutch, tx, ty, "#ff7a18");
+        this.flashes.push({ x: tx, y: ty, life: 0.22 });
+      } else keep.push(target);
     }
     this.targets = keep;
+    if (tone > 0) view.hum(280 + tone * 360, 0.04 + tone * 0.035);
+    else view.hum(0, 0);
+    for (let f = this.flashes.length - 1; f >= 0; f--) {
+      this.flashes[f].life -= dt;
+      if (this.flashes[f].life <= 0) this.flashes.splice(f, 1);
+    }
     const ctx = view.ctx;
     for (let j = 0; j < this.targets.length; j++) {
       const target = this.targets[j];
       const tx = target.x * view.w;
       const ty = view.safe + target.y * (view.h - view.safe);
-      halo(ctx, tx, ty, 62, target.armored ? "#d7dde8" : "#ff7a18", 0.4);
+      const dying = target.dying != null;
+      const alpha = dying ? Math.max(0, target.dying / 0.42) : 1;
+      const grow = dying ? 1 + (1 - alpha) * 0.7 : 1;
+      const held = target.armored ? Math.min(1, target.hold / target.need) : 0;
+      const open = (target.armored ? 40 - held * 16 : 36) * grow;
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.translate(tx, ty);
+      ctx.scale(grow, grow);
+      halo(ctx, 0, 0, 62, target.armored ? "#d7dde8" : "#ff7a18", 0.4);
       ctx.fillStyle = target.armored ? "#d7dde8" : "#ff7a18";
       ctx.beginPath();
-      ctx.arc(tx, ty, 28, 0, Math.PI * 2);
+      ctx.arc(0, 0, 28, 0, Math.PI * 2);
       ctx.fill();
       ctx.strokeStyle = target.life < 1.5 ? PALETTE.red : "#ffffff";
       ctx.lineWidth = 4;
       ctx.stroke();
+      brackets(ctx, open, target.armored ? PALETTE.amber : "#ffffff");
       if (target.armored) {
-        ctx.strokeStyle = "rgba(255, 176, 32, 0.55)";
-        ctx.lineWidth = 6;
+        ctx.strokeStyle = PALETTE.amber;
+        ctx.lineWidth = 5;
         ctx.beginPath();
-        ctx.arc(tx, ty, 36, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.strokeStyle = "#ffb020";
-        ctx.beginPath();
-        ctx.arc(tx, ty, 36, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, target.hold / target.need));
+        ctx.arc(0, 0, 36, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * held);
         ctx.stroke();
       }
+      ctx.restore();
     }
+    for (let n = 0; n < this.flashes.length; n++) {
+      const flash = this.flashes[n];
+      const u = 1 - flash.life / 0.28;
+      ctx.globalAlpha = Math.max(0, 1 - u);
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(flash.x, flash.y, 20 + u * 48, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
     halo(ctx, cx, cy, 50, PALETTE.mint, 0.35);
     ctx.strokeStyle = "#ffffff";
     ctx.lineWidth = 3;

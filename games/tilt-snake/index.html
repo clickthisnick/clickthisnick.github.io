@@ -12,7 +12,7 @@
 <canvas id="gameCanvas">Tilt Snake draws the snake here.</canvas>
 <script type="module">
 import { mountGame } from "/games/shared/shell.js";
-import { PALETTE, halo, glow } from "/games/shared/theme.js";
+import { PALETTE, halo } from "/games/shared/theme.js";
 import { rampSpeed, tiltResponse } from "/games/shared/tilt.js";
 import { tuningFor } from "/games/shared/tuning.js";
 
@@ -28,8 +28,14 @@ const game = {
   dir: [1, 0],
   next: [1, 0],
   food: [4, 4],
+  gold: null,
+  goldAt: 0,
   acc: 0,
   pace: 0,
+  age: 0,
+  interval: 0.16,
+  crash: 0,
+  bits: [],
   layout: function (view) {
     const cell = Math.max(22, Math.min(36, Math.floor(Math.min(view.w, view.h) / 14)));
     this.cell = cell;
@@ -48,19 +54,99 @@ const game = {
     this.snake = [[x, y], [x - 1, y], [x - 2, y]];
     this.dir = [1, 0];
     this.next = [1, 0];
+    this.crash = 0;
+    this.bits = [];
+    this.gold = null;
     this.placeFood();
   },
-  begin: function () { this.fresh(); this.acc = 0; this.pace = 0; },
+  begin: function () {
+    this.fresh();
+    this.acc = 0;
+    this.pace = 0;
+    this.age = 0;
+    this.goldAt = 0;
+  },
+  freeCell: function (p) {
+    if (this.hits(p)) return false;
+    if (this.food && this.food[0] === p[0] && this.food[1] === p[1]) return false;
+    if (this.gold && this.gold.x === p[0] && this.gold.y === p[1]) return false;
+    return p[0] >= 0 && p[1] >= 0 && p[0] < this.cols && p[1] < this.rows;
+  },
   placeFood: function () {
     for (let n = 0; n < 50; n++) {
       const p = [Math.floor(Math.random() * this.cols), Math.floor(Math.random() * this.rows)];
-      if (!this.hits(p)) { this.food = p; return; }
+      if (this.freeCell(p)) { this.food = p; return; }
+    }
+  },
+  placeGold: function () {
+    for (let n = 0; n < 40; n++) {
+      const p = [Math.floor(Math.random() * this.cols), Math.floor(Math.random() * this.rows)];
+      if (this.freeCell(p)) {
+        this.gold = { x: p[0], y: p[1], life: 6.5 };
+        return;
+      }
     }
   },
   hits: function (p) {
     return this.snake.some(function (s) { return s[0] === p[0] && s[1] === p[1]; });
   },
+  progress: function () {
+    return this.interval > 0 ? Math.min(1, this.acc / this.interval) : 0;
+  },
+  pointAt: function (i, u) {
+    const p = this.snake[i];
+    let ox = 0;
+    let oy = 0;
+    if (i === 0) {
+      ox = this.dir[0] * u;
+      oy = this.dir[1] * u;
+    } else {
+      const ahead = this.snake[i - 1];
+      ox = (ahead[0] - p[0]) * u;
+      oy = (ahead[1] - p[1]) * u;
+    }
+    return {
+      x: this.ox + (p[0] + 0.5 + ox) * this.cell,
+      y: this.oy + (p[1] + 0.5 + oy) * this.cell
+    };
+  },
+  shatter: function (view) {
+    const u = this.progress();
+    const head = this.pointAt(0, u);
+    this.bits = [];
+    for (let i = 0; i < this.snake.length; i++) {
+      const at = this.pointAt(i, u);
+      const ang = Math.atan2(at.y - head.y, at.x - head.x) + (Math.random() - 0.5);
+      this.bits.push({
+        x: at.x,
+        y: at.y,
+        vx: Math.cos(ang) * (40 + Math.random() * 120),
+        vy: Math.sin(ang) * (40 + Math.random() * 90) - 30,
+        rot: Math.random() * 6,
+        spin: (Math.random() - 0.5) * 8,
+        life: 0.55
+      });
+    }
+    view.add(-40, head.x, head.y);
+    this.crash = 0.55;
+  },
   step: function (view) {
+    this.age += view.dt;
+    if (this.crash > 0) {
+      this.crash -= view.dt;
+      for (let i = this.bits.length - 1; i >= 0; i--) {
+        const bit = this.bits[i];
+        bit.life -= view.dt;
+        bit.vy += 420 * view.dt;
+        bit.x += bit.vx * view.dt;
+        bit.y += bit.vy * view.dt;
+        bit.rot += bit.spin * view.dt;
+        if (bit.life <= 0) this.bits.splice(i, 1);
+      }
+      if (this.crash <= 0) this.fresh();
+      this.draw(view);
+      return;
+    }
     const s = view.stick;
     if (Math.abs(s.x) > 0.45 || Math.abs(s.y) > 0.45) {
       const horiz = Math.abs(s.x) > Math.abs(s.y);
@@ -70,7 +156,18 @@ const game = {
     const urge = Math.min(1, Math.hypot(tiltResponse(s.x, tune.power, tune.dead), tiltResponse(s.y, tune.power, tune.dead)));
     this.pace = rampSpeed(this.pace, urge, view.dt, 1, tune);
     const interval = 0.16 / (1 + this.pace * (tune.boost - 1));
+    this.interval = interval;
     this.acc += view.dt;
+    if (this.gold) {
+      this.gold.life -= view.dt;
+      if (this.gold.life <= 0) {
+        this.gold = null;
+        this.goldAt = this.age;
+      }
+    } else if (this.age > 10 && this.age - this.goldAt > 16) {
+      this.goldAt = this.age;
+      this.placeGold();
+    }
     if (this.acc > interval) {
       this.acc = 0;
       this.dir = this.next;
@@ -79,10 +176,14 @@ const game = {
       const ny = head[1] + this.dir[1];
       const dead = nx < 0 || ny < 0 || nx >= this.cols || ny >= this.rows || this.hits([nx, ny]);
       if (dead) {
-        view.add(-40, this.ox + (head[0] + 0.5) * this.cell, this.oy + (head[1] + 0.5) * this.cell);
-        this.fresh();
+        this.shatter(view);
       } else {
         this.snake.unshift([nx, ny]);
+        if (this.gold && nx === this.gold.x && ny === this.gold.y) {
+          view.add(30, this.ox + (nx + 0.5) * this.cell, this.oy + (ny + 0.5) * this.cell, PALETTE.amber);
+          this.gold = null;
+          this.goldAt = this.age;
+        }
         if (nx === this.food[0] && ny === this.food[1]) {
           view.add(10, this.ox + (nx + 0.5) * this.cell, this.oy + (ny + 0.5) * this.cell);
           this.placeFood();
@@ -93,26 +194,86 @@ const game = {
     }
     this.draw(view);
   },
+  drawFood: function (ctx, cellX, cellY, color, pulse, life) {
+    const c = this.cell;
+    const fx = this.ox + (cellX + 0.5) * c;
+    const fy = this.oy + (cellY + 0.5) * c;
+    halo(ctx, fx, fy, c * (0.7 + pulse * 0.45), color, 0.45 + pulse * 0.25);
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(fx, fy, c * (0.26 + pulse * 0.08), 0, Math.PI * 2);
+    ctx.fill();
+    if (life != null) {
+      ctx.strokeStyle = "#fff";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(fx, fy, c * 0.42, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.max(0, life / 6.5));
+      ctx.stroke();
+    }
+  },
   draw: function (view) {
     const ctx = view.ctx;
     const c = this.cell;
     ctx.strokeStyle = "#1c2740";
     ctx.strokeRect(this.ox, this.oy, this.cols * c, this.rows * c);
-    const fx = this.ox + (this.food[0] + 0.5) * c;
-    const fy = this.oy + (this.food[1] + 0.5) * c;
-    halo(ctx, fx, fy, c * 1.1, PALETTE.amber, 0.5);
-    ctx.fillStyle = PALETTE.amber;
-    ctx.beginPath();
-    ctx.arc(fx, fy, c * 0.3, 0, Math.PI * 2);
-    ctx.fill();
-    const body = this.snake;
-    glow(ctx, PALETTE.cyan, 12, function () {
-      for (let i = body.length - 1; i >= 0; i--) {
-        ctx.fillStyle = i === 0 ? PALETTE.mint : "#1aa8c4";
-        const p = body[i];
-        ctx.fillRect(game.ox + p[0] * c + 2, game.oy + p[1] * c + 2, c - 4, c - 4);
+    const u = this.progress();
+    let hx = this.food[0];
+    let hy = this.food[1];
+    if (this.snake.length && this.crash <= 0) {
+      hx = this.snake[0][0] + this.dir[0] * u;
+      hy = this.snake[0][1] + this.dir[1] * u;
+    }
+    const dist = Math.hypot(hx - this.food[0], hy - this.food[1]);
+    const close = Math.max(0, 1 - dist / 5);
+    const pulse = 0.5 + 0.5 * Math.sin(this.age * (5 + close * 9));
+    this.drawFood(ctx, this.food[0], this.food[1], PALETTE.amber, pulse * (0.15 + close * 0.85));
+    if (this.gold) this.drawFood(ctx, this.gold.x, this.gold.y, "#ffe14a", 0.65 + 0.35 * Math.sin(this.age * 8), this.gold.life);
+    if (this.crash > 0) {
+      for (let i = 0; i < this.bits.length; i++) {
+        const bit = this.bits[i];
+        ctx.save();
+        ctx.translate(bit.x, bit.y);
+        ctx.rotate(bit.rot);
+        ctx.globalAlpha = Math.max(0, bit.life / 0.55);
+        ctx.fillStyle = PALETTE.cyan;
+        ctx.beginPath();
+        ctx.arc(0, 0, c * 0.28, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
       }
-    });
+      ctx.globalAlpha = 1;
+      return;
+    }
+    const body = this.snake;
+    for (let i = body.length - 1; i >= 0; i--) {
+      const at = this.pointAt(i, u);
+      const t = 1 - i / Math.max(1, body.length - 1);
+      const rad = c * (0.2 + 0.26 * t);
+      ctx.fillStyle = i === 0 ? PALETTE.mint : PALETTE.cyan;
+      ctx.globalAlpha = 0.95;
+      ctx.beginPath();
+      ctx.arc(at.x, at.y, rad, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    if (body.length) {
+      const head = this.pointAt(0, u);
+      const rad = c * 0.46;
+      const fx = this.dir[0];
+      const fy = this.dir[1];
+      const sx = -fy;
+      const sy = fx;
+      ctx.fillStyle = "#ffffff";
+      ctx.beginPath();
+      ctx.arc(head.x + fx * rad * 0.28 + sx * rad * 0.32, head.y + fy * rad * 0.28 + sy * rad * 0.32, rad * 0.2, 0, Math.PI * 2);
+      ctx.arc(head.x + fx * rad * 0.28 - sx * rad * 0.32, head.y + fy * rad * 0.28 - sy * rad * 0.32, rad * 0.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#142033";
+      ctx.beginPath();
+      ctx.arc(head.x + fx * rad * 0.4 + sx * rad * 0.32, head.y + fy * rad * 0.4 + sy * rad * 0.32, rad * 0.1, 0, Math.PI * 2);
+      ctx.arc(head.x + fx * rad * 0.4 - sx * rad * 0.32, head.y + fy * rad * 0.4 - sy * rad * 0.32, rad * 0.1, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
 };
 

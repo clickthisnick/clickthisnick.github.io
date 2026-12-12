@@ -166,27 +166,32 @@ test("core pilot stays a plank at games/core-pilot", function () {
   assert.ok(index.includes("localStorage"));
 
   const game = read("games/core-pilot/index.html");
+  const shell = read("games/shared/shell.js");
   assert.equal(game.includes("Game Over"), false);
-  assert.ok(game.includes("Elapsed"));
+  assert.ok(game.includes("mountGame"));
+  assert.ok(game.includes('from "/games/shared/shell.js"'));
+  assert.ok(shell.includes("Elapsed"));
   assert.ok(read("games/shared/modes.js").includes("Remaining"));
   assert.ok(read("games/shared/modes.js").includes("Elapsed"));
   assert.ok(read("games/shared/modes.js").includes("▲"));
   assert.ok(read("games/shared/modes.js").includes("▼"));
   assert.ok(game.includes('from "/games/shared/tilt.js"'));
-  assert.ok(game.includes('from "/games/shared/modes.js"'));
-  assert.ok(game.includes('from "/games/shared/best.js"'));
-  assert.ok(game.includes('id="recenterBtn"'));
-  assert.ok(game.includes('id="pauseBtn"'));
-  assert.ok(game.includes("tilt.recenter"));
-  assert.ok(game.includes("renderOptions"));
-  assert.ok(game.includes('id="startBtn"'));
-  assert.ok(game.includes('id="rotateBtn"'));
-  assert.ok(game.includes('href="/games/"'));
+  assert.ok(shell.includes('from "./modes.js"'));
+  assert.ok(shell.includes('from "./best.js"'));
+  assert.ok(shell.includes('id="recenterBtn"'));
+  assert.ok(shell.includes('id="pauseBtn"'));
+  assert.ok(shell.includes("tilt.recenter"));
+  assert.ok(shell.includes("renderOptions"));
+  assert.ok(shell.includes('id="startBtn"'));
+  assert.ok(shell.includes('id="rotateBtn"'));
+  assert.ok(shell.includes('id="hapticBtn"'));
+  assert.ok(shell.includes("HITSTOP_SECONDS"));
+  assert.ok(shell.includes('href="/games/"'));
   for (const spec of game.matchAll(/from "(\/games\/shared\/[^"]+)"/g)) {
     assert.ok(fs.existsSync(path.join(root, spec[1].slice(1))), spec[1]);
   }
-  assert.ok(game.includes("orientationchange"));
-  assert.ok(game.includes("devicePixelRatio"));
+  assert.ok(shell.includes("orientationchange"));
+  assert.ok(shell.includes("devicePixelRatio"));
   const menu = read("games/shared/menu.js");
   assert.ok(menu.includes('setAttribute("data-seconds"'));
   assert.ok(menu.includes("60, 120, 180, 300"));
@@ -195,7 +200,7 @@ test("core pilot stays a plank at games/core-pilot", function () {
   assert.ok(index.includes('id="consoleRotate"'));
   assert.ok(index.includes('class="shot-land"'));
   assert.ok(index.includes("/games/shots/core-pilot-land.webp"));
-  const buttons = game.match(/<button\b[^>]*>/g) || [];
+  const buttons = shell.match(/<button\b[^>]*>/g) || [];
   assert.ok(buttons.length >= 6);
   for (const tag of buttons) assert.ok(tag.includes('type="button"'), tag);
 
@@ -203,8 +208,16 @@ test("core pilot stays a plank at games/core-pilot", function () {
     const marker = "function " + name + "(";
     const start = source.indexOf(marker);
     assert.ok(start !== -1, marker);
-    const next = source.indexOf("\n  function ", start + marker.length);
-    return source.slice(start, next === -1 ? undefined : next);
+    const brace = source.indexOf("{", start);
+    let depth = 0;
+    for (let i = brace; i < source.length; i++) {
+      if (source[i] === "{") depth += 1;
+      else if (source[i] === "}") {
+        depth -= 1;
+        if (depth === 0) return source.slice(start, i + 1);
+      }
+    }
+    assert.fail("no end for " + name);
   }
   const penalty = fnBody(game, "penalize");
   assert.equal(penalty.includes("finishSession"), false);
@@ -228,6 +241,7 @@ test("plank games share the shell", function () {
     ["beat-lean", "Beat Lean", "Arrows arrive on the beat"],
     ["lock-on", "Lock-On", "Lean the crosshair"],
     ["spotlight-hunt", "Spotlight Hunt", "Study the shapes"],
+    ["core-pilot", "Core Pilot", "Collect orbs. A hit costs points"],
   ];
   const index = read("games/index.html");
   const shell = read("games/shared/shell.js");
@@ -480,8 +494,9 @@ test("shared tilt steers from the plank baseline", async function () {
   assert.ok(read("games/shared/shell.js").includes("applyStage"));
   assert.ok(read("games/shared/shell.js").includes('id="rotateBtn"'));
   assert.ok(read("games/shared/shell.js").includes('href="/games/"'));
-  assert.ok(read("games/core-pilot/index.html").includes("renderOptions"));
-  assert.ok(read("games/core-pilot/index.html").includes('id="stage"'));
+  assert.ok(read("games/shared/shell.js").includes("renderOptions"));
+  assert.ok(read("games/core-pilot/index.html").includes("mountGame"));
+  assert.ok(read("games/shared/shell.js").includes('stage.id = "stage"'));
   assert.ok(read("games/index.html").includes('loading="lazy"'));
   assert.equal(read("games/index.html").includes("masthead"), false);
   assert.ok(read("games/shared/tilt.js").includes('LAYOUT_KEY = "games.settings.layout"'));
@@ -665,16 +680,15 @@ test("every game uses the shared look, sound, and feedback", function () {
   const shell = read("games/shared/shell.js");
   assert.ok(shell.includes("createFx") && shell.includes("createAudio") && shell.includes("paintBackdrop"));
   assert.ok(shell.includes('id="soundBtn"'));
-  const slugs = ["marble-maze", "tilt-snake", "stacker", "trace", "lean-simon", "basket-catch", "spirit-level", "sky-glide", "beat-lean", "lock-on", "spotlight-hunt"];
+  const slugs = ["marble-maze", "tilt-snake", "stacker", "trace", "lean-simon", "basket-catch", "spirit-level", "sky-glide", "beat-lean", "lock-on", "spotlight-hunt", "core-pilot"];
   for (const slug of slugs) {
     const html = read("games/" + slug + "/index.html");
     assert.ok(html.includes('href="/games/shared/game.css"'), slug + " links game.css");
     assert.ok(html.includes('from "/games/shared/shell.js"'), slug + " mounts the shared shell");
   }
-  const pilot = read("games/core-pilot/index.html");
-  assert.ok(pilot.includes('href="/games/shared/game.css"'));
-  assert.ok(pilot.includes('from "/games/shared/audio.js"'));
-  assert.ok(pilot.includes('id="soundBtn"'));
+  assert.ok(shell.includes('id="hapticBtn"'));
+  assert.ok(shell.includes("comboPitch"));
+  assert.ok(shell.includes("confetti"));
   assert.ok(read("games/marble-maze/index.html").includes("wallBlock"));
   assert.ok(read("games/sky-glide/index.html").includes("drawSky"));
 });
@@ -753,6 +767,69 @@ test("hits flash and shake, catches burst and pop, then it all settles", async f
   assert.equal(calm.state().shake, 0);
   assert.equal(calm.state().shakeX, 0);
   assert.ok(calm.state().flash > 0);
+});
+
+test("combo pitch rises, a hum can stop, and haptics no-op without vibrate", async function () {
+  const audioMod = await import(pathToFileURL(path.join(root, "games/shared/audio.js")).href);
+  const fxMod = await import(pathToFileURL(path.join(root, "games/shared/fx.js")).href);
+  const haptics = await import(pathToFileURL(path.join(root, "games/shared/haptics.js")).href);
+  assert.equal(audioMod.comboPitch(1), 1);
+  assert.ok(audioMod.comboPitch(5) > audioMod.comboPitch(2));
+  assert.ok(audioMod.comboPitch(80) < 2);
+  assert.equal(audioMod.comboScale(1), 1);
+  assert.ok(audioMod.comboScale(5) > audioMod.comboScale(2));
+  assert.ok(fxMod.HITSTOP_SECONDS >= 0.06 && fxMod.HITSTOP_SECONDS <= 0.08);
+
+  let oscillators = 0;
+  let stopped = 0;
+  class FakeContext {
+    constructor() { this.currentTime = 0; this.state = "running"; this.destination = {}; }
+    createGain() {
+      return { gain: { value: 1, setValueAtTime() {}, setTargetAtTime() {}, exponentialRampToValueAtTime() {} }, connect() {} };
+    }
+    createOscillator() {
+      oscillators += 1;
+      return {
+        frequency: { setValueAtTime() {}, setTargetAtTime() {}, exponentialRampToValueAtTime() {} },
+        connect() {},
+        start() {},
+        stop() { stopped += 1; },
+      };
+    }
+  }
+  const audio = audioMod.createAudio({ storage: memoryStorage(), AudioContext: FakeContext });
+  assert.equal(audio.hum(440, 0.05), false);
+  audio.unlock();
+  assert.equal(audio.hum(440, 0.05), true);
+  assert.equal(audio.hum(520, 0.06), true);
+  assert.equal(oscillators, 1);
+  assert.equal(audio.hum(0, 0), false);
+  assert.equal(stopped, 1);
+
+  const silent = haptics.createHaptics({ storage: memoryStorage(), navigator: {} });
+  assert.equal(silent.good(), false);
+  assert.equal(silent.bad(), false);
+  assert.equal(silent.miss(), false);
+  const store = memoryStorage();
+  let seen = null;
+  const buzz = haptics.createHaptics({
+    storage: store,
+    navigator: { vibrate(pattern) { seen = pattern; return true; } },
+  });
+  assert.equal(buzz.enabled(), true);
+  assert.equal(buzz.good(), true);
+  assert.equal(seen, 12);
+  assert.equal(buzz.bad(), true);
+  assert.ok(Array.isArray(seen) && seen.reduce((a, b) => a + b, 0) > 12);
+  buzz.setEnabled(false);
+  assert.equal(store.getItem("games.settings.haptics"), "off");
+  assert.equal(buzz.good(), false);
+  assert.equal(haptics.createHaptics({ storage: store, navigator: { vibrate() { return true; } } }).enabled(), false);
+  const throwing = haptics.createHaptics({
+    storage: memoryStorage(),
+    navigator: { vibrate() { throw new Error("unsupported"); } },
+  });
+  assert.equal(throwing.bad(), false);
 });
 
 test("tilt smoothing calms a shaky hold and still answers a real lean", async function () {
