@@ -1,10 +1,25 @@
+:root {
+  --g-bg-0: #070713;
+  --g-bg-1: #0a0a1a;
+  --g-bg-2: #151338;
+  --g-cyan: #00f0ff;
+  --g-violet: #7b68ee;
+  --g-mint: #7dffe8;
+  --g-amber: #ffb020;
+  --g-red: #ff3b4e;
+  --g-green: #5dff9a;
+  --g-ink: #ffffff;
+  --g-wall: #243044;
+  --g-floor: #12182a;
+  --g-glow: 0 0 18px rgba(0, 240, 255, 0.35);
+}
 * { box-sizing: border-box; }
 html, body {
   margin: 0;
   height: 100%;
   height: 100dvh;
-  background: #0a0a1a;
-  color: #fff;
+  background: var(--g-bg-1);
+  color: var(--g-ink);
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   overflow: hidden;
   overscroll-behavior: none;
@@ -16,9 +31,9 @@ html, body {
   left: 0;
   transform-origin: top left;
   overflow: hidden;
-  background: #0a0a1a;
+  background: linear-gradient(180deg, var(--g-bg-2) 0%, var(--g-bg-1) 55%, var(--g-bg-0) 100%);
 }
-#gameCanvas { display: block; width: 100%; height: 100%; background: #0a0a1a; }
+#gameCanvas { display: block; width: 100%; height: 100%; background: transparent; }
 #stage[data-layout="left"] .screen,
 #stage[data-layout="right"] .screen { justify-content: flex-start; }
 #stage[data-layout="left"] .screen h1,
@@ -48,8 +63,8 @@ html, body {
   font-weight: 800;
   white-space: nowrap;
 }
-.clock-up { color: #04241f; background: #7dffe8; }
-.clock-down { color: #2a1600; background: #ffb020; }
+.clock-up { color: #04241f; background: var(--g-mint); }
+.clock-down { color: #2a1600; background: var(--g-amber); }
 #recenterBtn, #endBtn { pointer-events: auto; margin: 0; }
 #recenterBtn { margin-left: auto; }
 button {
@@ -57,8 +72,9 @@ button {
   min-width: 48px;
   padding: 10px 16px;
   font: 700 18px/1.2 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  color: #0a0a1a;
-  background: linear-gradient(90deg, #00f0ff, #7b68ee);
+  color: var(--g-bg-1);
+  background: linear-gradient(90deg, var(--g-cyan), var(--g-violet));
+  box-shadow: var(--g-glow);
   border: 0;
   border-radius: 999px;
   cursor: pointer;
@@ -67,7 +83,7 @@ button:focus-visible, a:focus-visible { outline: 3px solid #fff; outline-offset:
 .choices { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 .choices button { margin: 0; }
 .choices button[aria-pressed="false"] { opacity: 0.5; }
-.choices button[aria-pressed="true"] { opacity: 1; box-shadow: 0 0 0 3px #fff; }
+.choices button[aria-pressed="true"] { opacity: 1; box-shadow: 0 0 0 3px #fff, var(--g-glow); }
 .screen {
   position: absolute;
   inset: 0;
@@ -81,13 +97,13 @@ button:focus-visible, a:focus-visible { outline: 3px solid #fff; outline-offset:
   touch-action: pan-y;
   text-align: center;
   padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
-  background: rgba(10, 10, 26, 0.94);
+  background: linear-gradient(180deg, rgba(21, 19, 56, 0.95), rgba(7, 7, 19, 0.96));
 }
 [hidden] { display: none !important; }
 .screen h1 {
   margin: 0;
   font-size: 40px;
-  background: linear-gradient(90deg, #00f0ff, #7b68ee);
+  background: linear-gradient(90deg, var(--g-cyan), var(--g-violet));
   -webkit-background-clip: text;
   background-clip: text;
   -webkit-text-fill-color: transparent;
@@ -97,7 +113,7 @@ button:focus-visible, a:focus-visible { outline: 3px solid #fff; outline-offset:
 .primary { padding: 14px 32px; font-size: 20px; }
 .scoreBig { font-size: 36px; font-weight: 800; }
 .screen h1.celebrate {
-  background: #7dffe8;
+  background: var(--g-mint);
   color: #04241f;
   -webkit-text-fill-color: #04241f;
   border-radius: 16px;
@@ -126,7 +142,7 @@ button:focus-visible, a:focus-visible { outline: 3px solid #fff; outline-offset:
   max-height: 100%;
   overflow: auto;
   padding: 16px 16px max(16px, env(safe-area-inset-bottom));
-  background: rgba(10, 10, 26, 0.97);
+  background: linear-gradient(180deg, rgba(21, 19, 56, 0.97), rgba(7, 7, 19, 0.98));
   box-shadow: 0 -12px 40px rgba(0, 0, 0, 0.45);
 }
 .sheet h2 { margin: 0; font-size: 28px; }
@@ -162,7 +178,7 @@ button:focus-visible, a:focus-visible { outline: 3px solid #fff; outline-offset:
   width: 84px;
   border: 0;
   border-radius: 999px;
-  color: #0a0a1a;
+  color: var(--g-bg-1);
   background: #fff;
   font-weight: 800;
 }
@@ -180,7 +196,8 @@ button:focus-visible, a:focus-visible { outline: 3px solid #fff; outline-offset:
   font-size: min(28vh, 140px);
   font-weight: 800;
   line-height: 1;
-  color: #7dffe8;
+  color: var(--g-mint);
+  text-shadow: 0 0 28px rgba(125, 255, 232, 0.55);
 }
 #stage[data-layout="90"] #startScreen,
 #stage[data-layout="270"] #startScreen {
@@ -223,6 +240,9 @@ button:focus-visible, a:focus-visible { outline: 3px solid #fff; outline-offset:
 }
 .rotate-row { width: 100%; min-height: 56px; font-size: 20px; }
 .rotate-btn svg, .rotate-row svg { display: block; }
+.sound-btn { min-width: 64px; min-height: 64px; padding: 10px; display: inline-flex; align-items: center; justify-content: center; }
+.sound-btn svg { display: block; }
+.sound-btn[aria-pressed="false"] { background: #3a3f5c; color: #fff; box-shadow: none; }
 #stage[data-layout="90"] .screen,
 #stage[data-layout="270"] .screen { justify-content: flex-start; }
 @media (orientation: landscape), (max-height: 520px) {

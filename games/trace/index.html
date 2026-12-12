@@ -12,6 +12,7 @@
 <canvas id="gameCanvas">Trace draws the path and your cursor here.</canvas>
 <script type="module">
 import { mountGame } from "/games/shared/shell.js";
+import { PALETTE, halo, glow } from "/games/shared/theme.js";
 import { readGameSettings } from "/games/shared/menu.js";
 
 const SPEED_KEY = "games.trace.speed";
@@ -102,15 +103,18 @@ const game = {
       else ctx.lineTo(this.trail[i].x, this.trail[i].y);
     }
     ctx.stroke();
-    ctx.fillStyle = "#ffb020";
+    halo(ctx, target.x, target.y, 46, PALETTE.amber, 0.55);
+    ctx.fillStyle = PALETTE.amber;
     ctx.beginPath();
     ctx.arc(target.x, target.y, 14, 0, Math.PI * 2);
     ctx.fill();
-    ctx.strokeStyle = near ? "#7dffe8" : "#ffffff";
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    ctx.arc(cursor.x, cursor.y, 22, 0, Math.PI * 2);
-    ctx.stroke();
+    glow(ctx, near ? PALETTE.mint : PALETTE.cyan, 14, function () {
+      ctx.strokeStyle = near ? PALETTE.mint : "#ffffff";
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(cursor.x, cursor.y, 22, 0, Math.PI * 2);
+      ctx.stroke();
+    });
     ctx.fillStyle = "#fff";
     ctx.font = "700 20px sans-serif";
     ctx.textAlign = "left";

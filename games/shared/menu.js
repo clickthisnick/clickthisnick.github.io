@@ -29,7 +29,6 @@ export function gameProfile(slug) {
   }
   if (slug === "beat-lean") {
     return {
-      sound: true,
       speed: {
         label: "Beat speed",
         fallback: "slow",
@@ -85,7 +84,7 @@ export function writeConsoleRotation(turn, storage) {
   return next;
 }
 
-export function runCountdown(overlay, label, done) {
+export function runCountdown(overlay, label, done, onStep) {
   const steps = ["3", "2", "1"];
   let i = 0;
   overlay.hidden = false;
@@ -96,6 +95,7 @@ export function runCountdown(overlay, label, done) {
       return;
     }
     label.textContent = steps[i];
+    if (typeof onStep === "function") onStep(steps[i]);
     i += 1;
     setTimeout(tick, 700);
   }
@@ -142,8 +142,9 @@ export function writeGameSettings(slug, patch, storage, profile) {
   return next;
 }
 
+/** One shared mute choice for every game, stored at games.settings.sound ("off" or "on"). */
 export function soundOn(slug, storage) {
-  return readGameSettings(slug, storage).sound !== "off";
+  return get(storage, LEGACY_SOUND) !== "off";
 }
 
 function speedLabel(profile, settings) {

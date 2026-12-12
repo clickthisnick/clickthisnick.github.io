@@ -12,6 +12,7 @@
 <canvas id="gameCanvas">Lock-On draws a crosshair and targets here.</canvas>
 <script type="module">
 import { mountGame } from "/games/shared/shell.js";
+import { PALETTE, halo } from "/games/shared/theme.js";
 import { holdSeconds, lockedOn } from "/games/shared/lock.js";
 import { rampSpeed, containSpeed } from "/games/shared/tilt.js";
 import { tuningFor } from "/games/shared/tuning.js";
@@ -72,10 +73,10 @@ const game = {
       const on = lockedOn(cx, cy, tx, ty, 36);
       if (target.armored) {
         target.hold = on ? target.hold + view.dt : Math.max(0, target.hold - view.dt * 0.45);
-        if (target.hold >= target.need) view.add(20);
+        if (target.hold >= target.need) view.add(20, tx, ty);
         else if (target.life > 0) keep.push(target);
       } else if (on) {
-        view.add(8);
+        view.add(8, tx, ty);
       } else if (target.life > 0) {
         keep.push(target);
       }
@@ -86,11 +87,12 @@ const game = {
       const target = this.targets[j];
       const tx = target.x * view.w;
       const ty = view.safe + target.y * (view.h - view.safe);
+      halo(ctx, tx, ty, 62, target.armored ? "#d7dde8" : "#ff7a18", 0.4);
       ctx.fillStyle = target.armored ? "#d7dde8" : "#ff7a18";
       ctx.beginPath();
       ctx.arc(tx, ty, 28, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = target.life < 1.5 ? "#ff4466" : "#ffffff";
+      ctx.strokeStyle = target.life < 1.5 ? PALETTE.red : "#ffffff";
       ctx.lineWidth = 4;
       ctx.stroke();
       if (target.armored) {
@@ -105,6 +107,7 @@ const game = {
         ctx.stroke();
       }
     }
+    halo(ctx, cx, cy, 50, PALETTE.mint, 0.35);
     ctx.strokeStyle = "#ffffff";
     ctx.lineWidth = 3;
     ctx.beginPath();
@@ -113,7 +116,7 @@ const game = {
     ctx.moveTo(cx, cy - 22);
     ctx.lineTo(cx, cy + 22);
     ctx.stroke();
-    ctx.strokeStyle = "#7dffe8";
+    ctx.strokeStyle = PALETTE.mint;
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.arc(cx, cy, 10, 0, Math.PI * 2);

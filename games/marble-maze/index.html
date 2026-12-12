@@ -13,6 +13,7 @@
 <script type="module">
 import { mountGame } from "/games/shared/shell.js";
 import { generateMaze, BALL_RADIUS } from "/games/shared/maze.js";
+import { PALETTE, rgba, halo } from "/games/shared/theme.js";
 import { rampSpeed } from "/games/shared/tilt.js";
 import { tuningFor } from "/games/shared/tuning.js";
 
@@ -24,8 +25,11 @@ const game = {
   level: 0,
   levelTime: 0,
   mute: 0,
+  gridId: 0,
+  cache: null,
   load: function (n) {
     this.grid = generateMaze(10007 + n * 97, n);
+    this.gridId += 1;
     for (let y = 0; y < this.grid.length; y++) {
       for (let x = 0; x < this.grid[y].length; x++) {
         if (this.grid[y][x] === "S") this.ball = { x: x + 0.5, y: y + 0.5, vx: 0, vy: 0 };
@@ -57,10 +61,13 @@ const game = {
     const r = Math.floor(b.y);
     const cell = this.grid[r] && this.grid[r][c];
     if (this.mute === 0 && cell === "h") {
-      view.add(-25);
+      const at = this.cellAt(view, b.x, b.y);
+      view.add(-25, at.x, at.y);
       this.load(this.level);
     } else if (this.mute === 0 && cell === "G") {
-      view.add(Math.max(15, 70 - Math.floor(this.levelTime)));
+      const at = this.cellAt(view, b.x, b.y);
+      view.add(Math.max(15, 70 - Math.floor(this.levelTime)), at.x, at.y);
+      view.play("level");
       this.level += 1;
       this.load(this.level);
     }
@@ -82,34 +89,149 @@ const game = {
     b.x = nx;
     b.y = ny;
   },
-  draw: function (view) {
+  /** Where the maze sits on screen. The walls stand a little proud, so the top edge keeps room for that. */
+  metrics: function (view) {
     const g = this.grid;
     const cols = g[0].length;
     const rows = g.length;
     const size = Math.min((view.w - 16) / cols, (view.h - view.safe - 16) / rows);
     const ox = (view.w - cols * size) / 2;
     const oy = view.safe + (view.h - view.safe - rows * size) / 2;
-    const ctx = view.ctx;
-    for (let y = 0; y < rows; y++) {
-      for (let x = 0; x < cols; x++) {
-        const ch = g[y][x];
-        ctx.fillStyle = ch === "#" ? "#243044" : "#12182a";
-        ctx.fillRect(ox + x * size, oy + y * size, size - 1, size - 1);
-        if (ch === "h") {
-          ctx.fillStyle = "#1a0a14";
-          ctx.beginPath();
-          ctx.arc(ox + (x + 0.5) * size, oy + (y + 0.5) * size, size * 0.28, 0, Math.PI * 2);
-          ctx.fill();
-        } else if (ch === "G") {
-          ctx.fillStyle = "#7dffe8";
-          ctx.fillRect(ox + (x + 0.25) * size, oy + (y + 0.25) * size, size * 0.5, size * 0.5);
+    return { cols: cols, rows: rows, size: size, ox: ox, oy: oy, lift: size * 0.14 };
+  },
+  /** Screen position of the center of a cell. */
+  cellAt: function (view, cx, cy) {
+    const m = this.metrics(view);
+    return { x: m.ox + cx * m.size, y: m.oy + cy * m.size };
+  },
+  /** The floor, shadows, walls, and holes never move, so they are painted once per level and size. */
+  board: function (view, m) {
+    const dpr = view.ctx.getTransform().a || 1;
+    const key = [this.gridId, Math.round(view.w), Math.round(view.h), Math.round(view.safe), dpr].join("|");
+    if (this.cache && this.cache.key === key) return this.cache.canvas;
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(view.w * dpr);
+    canvas.height = Math.round(view.h * dpr);
+    const c = canvas.getContext("2d");
+    c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const g = this.grid;
+    const size = m.size;
+    const wall = function (r, col) { return r < 0 || col < 0 || r >= g.length || col >= g[0].length || g[r][col] === "#"; };
+    c.save();
+    c.shadowColor = "rgba(0, 0, 0, 0.65)";
+    c.shadowBlur = size * 0.9;
+    c.shadowOffsetY = size * 0.35;
+    c.fillStyle = PALETTE.floor;
+    c.fillRect(m.ox, m.oy, m.cols * size, m.rows * size);
+    c.restore();
+    for (let y = 0; y < m.rows; y++) {
+      for (let x = 0; x < m.cols; x++) {
+        if (g[y][x] === "#") continue;
+        const px = m.ox + x * size;
+        const py = m.oy + y * size;
+        c.fillStyle = (x + y) % 2 ? PALETTE.floor : "#151c30";
+        c.fillRect(px, py, size, size);
+        if (wall(y - 1, x)) {
+          const sh = c.createLinearGradient(0, py, 0, py + size * 0.55);
+          sh.addColorStop(0, "rgba(0, 0, 0, 0.55)");
+          sh.addColorStop(1, "rgba(0, 0, 0, 0)");
+          c.fillStyle = sh;
+          c.fillRect(px, py, size, size * 0.55);
+        }
+        if (wall(y, x - 1)) {
+          const sh2 = c.createLinearGradient(px, 0, px + size * 0.35, 0);
+          sh2.addColorStop(0, "rgba(0, 0, 0, 0.35)");
+          sh2.addColorStop(1, "rgba(0, 0, 0, 0)");
+          c.fillStyle = sh2;
+          c.fillRect(px, py, size * 0.35, size);
+        }
+        if (g[y][x] === "h") {
+          const cx = px + size / 2;
+          const cy = py + size / 2;
+          const rad = size * 0.3;
+          const pit = c.createRadialGradient(cx - rad * 0.3, cy - rad * 0.35, rad * 0.1, cx, cy, rad);
+          pit.addColorStop(0, "#000000");
+          pit.addColorStop(0.7, "#06030a");
+          pit.addColorStop(1, "#2a1020");
+          c.fillStyle = pit;
+          c.beginPath();
+          c.arc(cx, cy, rad, 0, Math.PI * 2);
+          c.fill();
+          c.strokeStyle = rgba(PALETTE.red, 0.55);
+          c.lineWidth = Math.max(1.5, size * 0.05);
+          c.beginPath();
+          c.arc(cx, cy, rad, 0, Math.PI * 2);
+          c.stroke();
         }
       }
     }
-    ctx.fillStyle = "#00f0ff";
+    for (let y2 = 0; y2 < m.rows; y2++) {
+      for (let x2 = 0; x2 < m.cols; x2++) this.wallBlock(c, m, y2, x2);
+    }
+    this.cache = { key: key, canvas: canvas };
+    return canvas;
+  },
+  /** One wall: a lit top face lifted above the floor, and a darker front face where the floor shows below it. */
+  wallBlock: function (c, m, y, x) {
+    const g = this.grid;
+    if (g[y][x] !== "#") return;
+    const size = m.size;
+    const lift = m.lift;
+    const px = m.ox + x * size;
+    const py = m.oy + y * size;
+    const open = y + 1 < g.length && g[y + 1][x] !== "#";
+    if (open) {
+      const front = c.createLinearGradient(0, py + size - lift, 0, py + size);
+      front.addColorStop(0, "#18213a");
+      front.addColorStop(1, "#0d1224");
+      c.fillStyle = front;
+      c.fillRect(px, py + size - lift, size, lift);
+    }
+    const top = c.createLinearGradient(px, py - lift, px + size, py + size - lift);
+    top.addColorStop(0, "#3a4d6e");
+    top.addColorStop(1, PALETTE.wall);
+    c.fillStyle = top;
+    c.fillRect(px, py - lift, size, open ? size - lift : size);
+    c.fillStyle = "rgba(255, 255, 255, 0.10)";
+    c.fillRect(px, py - lift, size, Math.max(1, size * 0.05));
+  },
+  draw: function (view) {
+    const ctx = view.ctx;
+    const m = this.metrics(view);
+    const size = m.size;
+    ctx.drawImage(this.board(view, m), 0, 0, view.w, view.h);
+    for (let y = 0; y < m.rows; y++) {
+      for (let x = 0; x < m.cols; x++) {
+        if (this.grid[y][x] !== "G") continue;
+        const gx = m.ox + (x + 0.5) * size;
+        const gy = m.oy + (y + 0.5) * size;
+        const pulse = 0.5 + 0.5 * Math.sin(this.levelTime * 4);
+        halo(ctx, gx, gy, size * (0.9 + 0.25 * pulse), PALETTE.mint, 0.55);
+        ctx.fillStyle = PALETTE.mint;
+        ctx.fillRect(gx - size * 0.25, gy - size * 0.25, size * 0.5, size * 0.5);
+        ctx.strokeStyle = "#04241f";
+        ctx.lineWidth = Math.max(1.5, size * 0.04);
+        ctx.strokeRect(gx - size * 0.15, gy - size * 0.15, size * 0.3, size * 0.3);
+      }
+    }
+    const bx = m.ox + this.ball.x * size;
+    const by = m.oy + this.ball.y * size;
+    const rad = size * 0.26;
+    halo(ctx, bx + rad * 0.45, by + rad * 0.7, rad * 1.6, "#000000", 0.75);
+    halo(ctx, bx, by, rad * 3.2, PALETTE.cyan, 0.38);
+    const sphere = ctx.createRadialGradient(bx - rad * 0.4, by - rad * 0.45, rad * 0.1, bx, by, rad);
+    sphere.addColorStop(0, "#e9ffff");
+    sphere.addColorStop(0.35, PALETTE.cyan);
+    sphere.addColorStop(1, "#0a5f8c");
+    ctx.fillStyle = sphere;
     ctx.beginPath();
-    ctx.arc(ox + this.ball.x * size, oy + this.ball.y * size, size * 0.26, 0, Math.PI * 2);
+    ctx.arc(bx, by, rad, 0, Math.PI * 2);
     ctx.fill();
+    const row = Math.floor(this.ball.y) + 1;
+    const col = Math.floor(this.ball.x);
+    if (row < m.rows) {
+      for (let k = Math.max(0, col - 1); k <= Math.min(m.cols - 1, col + 1); k++) this.wallBlock(ctx, m, row, k);
+    }
     ctx.fillStyle = "#fff";
     ctx.font = "700 20px sans-serif";
     ctx.textAlign = "left";

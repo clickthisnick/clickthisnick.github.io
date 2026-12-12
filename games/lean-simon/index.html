@@ -12,6 +12,7 @@
 <canvas id="gameCanvas">Lean Simon draws the four lean directions here.</canvas>
 <script type="module">
 import { mountGame } from "/games/shared/shell.js";
+import { PALETTE, halo } from "/games/shared/theme.js";
 
 const NAMES = ["up", "right", "down", "left"];
 
@@ -82,11 +83,11 @@ const game = {
           if (dir === this.seq[this.cursor]) {
             this.cursor += 1;
             if (this.cursor >= this.seq.length) {
-              view.add(this.seq.length * 10);
+              view.add(this.seq.length * 10, view.w / 2, (view.h + view.safe) / 2);
               this.fresh(this.seq.length + 1);
             }
           } else {
-            view.add(-15);
+            view.add(-15, view.w / 2, (view.h + view.safe) / 2);
             this.fresh(Math.max(1, this.seq.length - 1));
           }
         }
@@ -105,7 +106,8 @@ const game = {
     const gap = Math.min(view.w, view.h) * 0.22;
     const spots = [[cx, cy - gap], [cx + gap, cy], [cx, cy + gap], [cx - gap, cy]];
     for (let i = 0; i < 4; i++) {
-      ctx.fillStyle = this.lit === i ? "#7dffe8" : "#1c2740";
+      if (this.lit === i) halo(ctx, spots[i][0], spots[i][1], 84, PALETTE.mint, 0.5);
+      ctx.fillStyle = this.lit === i ? PALETTE.mint : "#1c2740";
       ctx.beginPath();
       ctx.arc(spots[i][0], spots[i][1], 36, 0, Math.PI * 2);
       ctx.fill();

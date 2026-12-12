@@ -12,6 +12,7 @@
 <canvas id="gameCanvas">Basket Catch draws falling fruit and a basket here.</canvas>
 <script type="module">
 import { mountGame } from "/games/shared/shell.js";
+import { PALETTE, halo } from "/games/shared/theme.js";
 import { rampSpeed, containSpeed } from "/games/shared/tilt.js";
 import { tuningFor } from "/games/shared/tuning.js";
 
@@ -154,29 +155,18 @@ function basket(ctx, x, y, w) {
 
 const game = {
   items: [],
-  bits: [],
   wait: 0.4,
   time: 0,
-  flash: 0,
   x: 0.5,
   vx: 0,
   begin: function () {
     this.items = [];
-    this.bits = [];
     this.wait = 0.4;
-    this.flash = 0;
     this.x = 0.5;
     this.vx = 0;
   },
-  burst: function (x, y, color) {
-    for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * Math.PI * 2;
-      this.bits.push({ x: x, y: y, vx: Math.cos(a) * 90, vy: Math.sin(a) * 90, life: 0.35, color: color });
-    }
-  },
   step: function (view) {
     this.time += view.dt;
-    this.flash = Math.max(0, this.flash - view.dt);
     this.wait -= view.dt;
     if (this.wait <= 0) {
       this.wait = 0.85;
@@ -201,50 +191,25 @@ const game = {
       const ix = item.x * view.w;
       const caught = item.y > by - 10 && item.y < by + 28 && Math.abs(ix - bx) < 54;
       if (caught) {
-        view.add(item.kind === "bomb" ? -30 : 12);
-        if (item.kind === "bomb") {
-          this.flash = 0.18;
-          this.burst(ix, item.y, "#ff4466");
-        } else {
-          this.burst(ix, item.y, item.kind === "apple" ? "#ff6b57" : "#f18a12");
-        }
+        if (item.kind === "bomb") view.add(-30, ix, item.y);
+        else view.add(12, ix, item.y, item.kind === "apple" ? "#ff6b57" : "#f18a12");
       } else if (item.y < view.h + 20) {
         next.push(item);
       }
     }
     this.items = next;
-    const alive = [];
-    for (let b = 0; b < this.bits.length; b++) {
-      const bit = this.bits[b];
-      bit.x += bit.vx * view.dt;
-      bit.y += bit.vy * view.dt;
-      bit.life -= view.dt;
-      if (bit.life > 0) alive.push(bit);
-    }
-    this.bits = alive;
     const ctx = view.ctx;
     const r = Math.max(22, Math.min(view.w, view.h) * 0.058);
     for (let j = 0; j < this.items.length; j++) {
       const item = this.items[j];
       const ix = item.x * view.w;
+      if (item.kind !== "bomb") halo(ctx, ix, item.y, r * 2.2, item.kind === "apple" ? "#ff6b57" : "#f18a12", 0.32);
       if (item.kind === "apple") apple(ctx, ix, item.y, r);
       else if (item.kind === "orange") orange(ctx, ix, item.y, r);
       else bomb(ctx, ix, item.y, r, this.time);
     }
+    halo(ctx, bx, by + 14, Math.max(108, r * 6.2) * 0.8, PALETTE.amber, 0.28);
     basket(ctx, bx, by, Math.max(108, r * 6.2));
-    for (let p = 0; p < this.bits.length; p++) {
-      const bit = this.bits[p];
-      ctx.globalAlpha = Math.max(0, bit.life / 0.35);
-      ctx.fillStyle = bit.color;
-      ctx.beginPath();
-      ctx.arc(bit.x, bit.y, 4, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.globalAlpha = 1;
-    if (this.flash > 0) {
-      ctx.fillStyle = "rgba(255, 40, 50, " + (0.35 * this.flash / 0.18) + ")";
-      ctx.fillRect(0, 0, view.w, view.h);
-    }
   }
 };
 
