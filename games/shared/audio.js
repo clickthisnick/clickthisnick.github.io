@@ -92,6 +92,10 @@ export function createAudio(options) {
   let on = readSoundOn(opts.storage);
   let humOsc = null;
   let humGain = null;
+  let pulseClock = 0;
+  let pulseStep = 0;
+  let pulseVoices = [];
+  const PULSE_BASS = [55, 65.41, 82.41, 73.42];
 
   function Ctor() {
     if (opts.AudioContext) return opts.AudioContext;
@@ -216,6 +220,61 @@ export function createAudio(options) {
     }
   }
 
+  function stopPulse() {
+    pulseClock = 0;
+    pulseStep = 0;
+    const list = pulseVoices;
+    pulseVoices = [];
+    for (let i = 0; i < list.length; i++) {
+      try { list[i].stop(); } catch (err) { /* already ended */ }
+    }
+  }
+
+  function pulseVoice(hz, type, vol, len, t0) {
+    const osc = ctx.createOscillator();
+    const amp = ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(hz, t0);
+    amp.gain.setValueAtTime(0.0001, t0);
+    amp.gain.exponentialRampToValueAtTime(vol, t0 + 0.018);
+    amp.gain.exponentialRampToValueAtTime(0.0001, t0 + len);
+    osc.connect(amp);
+    amp.connect(master);
+    osc.start(t0);
+    osc.stop(t0 + len + 0.02);
+    pulseVoices.push(osc);
+  }
+
+  /**
+   * Quiet arpeggio under the sound effects. dt 0 stops it (pause or game over).
+   * energy > 0 shortens the beat and lifts the bass, for Meteor Rush.
+   * Silent until unlock(), and silent while muted.
+   */
+  function pulse(dt, energy) {
+    if (!on || !ctx || !master || !(dt > 0)) {
+      if (!on || !(dt > 0)) stopPulse();
+      return false;
+    }
+    wake();
+    const rushOn = energy > 0;
+    const interval = rushOn ? 0.28 : 0.46;
+    pulseClock += dt;
+    if (pulseClock < interval) return true;
+    pulseClock -= interval;
+    if (pulseClock > interval) pulseClock = 0;
+    const bass = PULSE_BASS[pulseStep % PULSE_BASS.length] * (rushOn ? 1.5 : 1);
+    pulseStep += 1;
+    try {
+      const t0 = ctx.currentTime;
+      pulseVoice(bass, "triangle", rushOn ? 0.04 : 0.026, rushOn ? 0.13 : 0.18, t0);
+      pulseVoice(bass * 1.5, "sine", rushOn ? 0.014 : 0.009, rushOn ? 0.1 : 0.14, t0);
+      if (pulseVoices.length > 8) pulseVoices.splice(0, pulseVoices.length - 8);
+      return true;
+    } catch (err) {
+      return false;
+    }
+  }
+
   function stopHum() {
     if (!humOsc || !ctx) {
       humOsc = null;
@@ -282,11 +341,15 @@ export function createAudio(options) {
     play,
     tick,
     hum,
+    pulse,
     enabled: function () { return on; },
     setEnabled: function (next) {
       on = !!next;
       writeSoundOn(on, opts.storage);
-      if (!on) stopHum();
+      if (!on) {
+        stopHum();
+        stopPulse();
+      }
     },
     ready: function () { return !!ctx; }
   };

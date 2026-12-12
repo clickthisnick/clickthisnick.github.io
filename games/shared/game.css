@@ -112,6 +112,7 @@ button:focus-visible, a:focus-visible { outline: 3px solid #fff; outline-offset:
 .screen p.clock-up, .screen p.clock-down { font-size: 20px; font-weight: 800; }
 .primary { padding: 14px 32px; font-size: 20px; }
 .scoreBig { font-size: 36px; font-weight: 800; }
+#runStats { font-size: 15px; font-weight: 700; letter-spacing: 0.01em; }
 .screen h1.celebrate {
   background: var(--g-mint);
   color: #04241f;
@@ -322,6 +323,7 @@ button:focus-visible, a:focus-visible { outline: 3px solid #fff; outline-offset:
   #summaryScreen .summary-copy p { font-size: 14px; line-height: 1.15; }
   #summaryScreen .scoreBig { font-size: 26px; }
   #summaryScreen .clock-up { font-size: 14px; padding: 2px 8px; }
+  #summaryScreen #runStats { font-size: 13px; line-height: 1.05; white-space: nowrap; }
   #summaryScreen .primary,
   #summaryScreen .back-link {
     min-height: 48px;
@@ -360,6 +362,8 @@ button:focus-visible, a:focus-visible { outline: 3px solid #fff; outline-offset:
 #stage[data-layout="270"] #summaryScreen .scoreBig { font-size: 26px; }
 #stage[data-layout="90"] #summaryScreen .clock-up,
 #stage[data-layout="270"] #summaryScreen .clock-up { font-size: 14px; padding: 2px 8px; }
+#stage[data-layout="90"] #summaryScreen #runStats,
+#stage[data-layout="270"] #summaryScreen #runStats { font-size: 13px; line-height: 1.05; white-space: nowrap; }
 #stage[data-layout="90"] #summaryScreen .primary,
 #stage[data-layout="270"] #summaryScreen .primary,
 #stage[data-layout="90"] #summaryScreen .back-link,
