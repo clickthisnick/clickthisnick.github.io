@@ -33,6 +33,8 @@ export function clockParts(mode, elapsedSeconds, durationSeconds) {
 }
 
 export function modeName(mode, durationSeconds) {
-  if (mode === "timed") return "Timed " + durationSeconds / 60 + " min";
-  return "Free Play";
+  if (mode !== "timed") return "Free Play";
+  const seconds = Math.max(0, Math.round(Number(durationSeconds) || 0));
+  if (seconds > 0 && seconds % 60 === 0) return "Timed " + (seconds / 60) + " min";
+  return "Timed " + seconds + "s";
 }

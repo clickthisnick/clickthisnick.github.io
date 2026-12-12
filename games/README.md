@@ -38,7 +38,7 @@ Import these from the game page. Paths start with `/games/shared/` so they resol
 - `modes.js` builds the Free Play count-up and Timed count-down clock (`Elapsed ▲` / `Remaining ▼`).
 - `best.js` reads and writes `games.<slug>.best.free` and `games.<slug>.best.timed.<seconds>`. The first finished score is stored even when it is 0 or negative.
 - `menu.js` stores each game at `games.<slug>.settings`. A game with no record yet inherits `games.settings.mode`, `games.settings.duration`, and `games.settings.layout` (`left` is 90°, `right` is 270°). `settingsSummary` renders a line such as `Timed 60s · Rotated 90°`.
-- `shell.js` and `game.css` are the shared start screen, HUD, pause sheet, and summary. Every tilt game, including Core Pilot, calls `mountGame`. The start screen has Play, Rotate (90° clockwise), sound, and haptics. The only in-round control is Pause. The pause sheet has Resume, Rotate, Recenter, Restart, and Back to games. Gameplay must not require a tap during the round. The summary counts the score up, and a new best throws confetti.
+- `shell.js` and `game.css` are the shared start screen, HUD, pause sheet, and summary. Every tilt game, including Core Pilot, calls `mountGame`. The start screen has Play, Rotate (90° clockwise), sound, and haptics. During a round, tap the playfield to pause. Escape and P do the same. The sound button in the HUD does not pause. The pause sheet has Resume, End game, Rotate, Recenter, Restart, and Back to games. End game opens the same summary as the timer running out, in Free Play and Timed. Gameplay must not require a tap during the round. The summary counts the score up, and a new best throws confetti.
 
 ```javascript
 import { mountGame } from "/games/shared/shell.js";
@@ -96,13 +96,13 @@ Portrait and landscape both have to work.
 - Listen for `resize`, `orientationchange`, and `screen.orientation` changes.
 - Resize the canvas to the viewport and scale the backing store with `devicePixelRatio`.
 - A resize must not reset the score, the clock, or the mode. Move existing objects into the new viewport.
-- Keep the HUD and the End button on screen in both orientations, including notches (`viewport-fit=cover` and `env(safe-area-inset-*)`).
+- Keep the HUD on screen in both orientations, including notches (`viewport-fit=cover` and `env(safe-area-inset-*)`). The pause sheet and the summary have to fit without scrolling, including iPhone 16 landscape (`852×393` and about `852×320` once Safari chrome is in) with safe-area insets.
 - Text that the player reads is at least 16px. Buttons are at least 44 by 44 pixels.
 - Every `<button>` has `type="button"`.
 
 Two modes, chosen on the start screen before play:
 
-- **Free Play** has no limit. The clock counts up from `00:00`. Label it like `Elapsed ▲ 03:12`. The player stops it with an End or Stop button.
+- **Free Play** has no limit. The clock counts up from `00:00`. Label it like `Elapsed ▲ 03:12`. The player stops it by tapping the playfield and choosing End game.
 - **Timed** counts down from a duration the player picks (1, 2, 3, and 5 minutes is the set Core Pilot uses; default 1). Label it like `Remaining ▼ 00:45`. It ends at `00:00`.
 - The direction has to be obvious without reading carefully. Use the word (`Elapsed` or `Remaining`), the arrow (`▲` up, `▼` down), and a different color for each direction. Color alone is not enough.
 
@@ -114,7 +114,7 @@ Best scores:
 - Show the best for the selected mode on the start screen and in the HUD.
 - When the session ends, show the score, the time, and the best on the summary, and show that best on the start screen and the HUD. The first finished score is the best even when it is 0 or negative. A later score replaces it only when it is higher.
 
-Exercise games do not end when the player makes a mistake. A hit subtracts points, flashes or shakes the screen, and opens a short invulnerability window. Play continues. Ending the session is the End button, or the Timed clock reaching `00:00`.
+Exercise games do not end when the player makes a mistake. A hit subtracts points, flashes or shakes the screen, and opens a short invulnerability window. Play continues. Ending the session is End game on the pause sheet, or the Timed clock reaching `00:00`. Both open the same summary.
 
 Do not request fonts from Google or any other CDN. `test/site.test.js` fails if a page contains `fonts.googleapis.com` or `fonts.gstatic.com`. Use a system font stack. The site faces (`Body Gothic`, `Title Slab`) are only available to pages that link `/style.css`. A self-contained game does not.
 
@@ -135,6 +135,8 @@ No remote script, image, or stylesheet.
 - [ ] If `test/site.test.js` lists pages or URLs, add the new page.
 
 ## Starter skeleton
+
+`mountGame` games pause from a playfield tap and end from the pause sheet. This skeleton is the manual frame, with its own End button, for a page that does not call `mountGame`.
 
 Replace `SLUG` and the copy, then fill in the playfield.
 
