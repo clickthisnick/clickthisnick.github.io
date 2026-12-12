@@ -193,6 +193,10 @@ test("core pilot stays a plank at games/core-pilot", function () {
   assert.ok(menu.includes('id = "durMinus"'));
   assert.ok(menu.includes("Decrease 10 seconds"));
   assert.ok(index.includes('id="consoleRotate"'));
+  assert.ok(index.includes("readConsoleRotation()"));
+  assert.ok(index.includes('addEventListener("pageshow"'));
+  assert.ok(read("games/shared/shell.js").includes("markGameOpened()"));
+  assert.ok(game.includes("markGameOpened()"));
   assert.ok(index.includes('class="shot-land"'));
   assert.ok(index.includes("/games/shots/core-pilot-land.webp"));
   const buttons = game.match(/<button\b[^>]*>/g) || [];
@@ -552,7 +556,28 @@ test("play settings summarize in one line", async function () {
   assert.equal(menu.clampDuration("nope", 60), 60);
   menu.writeGameSettings("trace", { duration: 36 }, storage);
   assert.equal(menu.readGameSettings("trace", storage).duration, 36);
-  assert.equal(menu.readConsoleRotation(storage), 90);
+  assert.equal(menu.readConsoleRotation(storage), 0, "no game opened yet: portrait");
+  const HOUR = 60 * 60 * 1000;
+  const t0 = Date.UTC(2026, 11, 12, 12, 0, 0);
+  assert.equal(menu.CONSOLE_WINDOW_MS, 2 * HOUR);
+  assert.equal(menu.CONSOLE_SEEN_KEY, "games.settings.consoleAt");
+  menu.markGameOpened(storage, t0);
+  assert.equal(storage.getItem("games.settings.consoleAt"), String(t0));
+  assert.equal(menu.readConsoleRotation(storage, t0), 90);
+  assert.equal(menu.readConsoleRotation(storage, t0 + 2 * HOUR - 1), 90, "still landscape just under two hours");
+  assert.equal(menu.readConsoleRotation(storage, t0 + 2 * HOUR), 0, "portrait at two hours");
+  assert.equal(menu.readConsoleRotation(storage, t0 + 5 * HOUR), 0);
+  menu.markGameOpened(storage, t0 + HOUR);
+  assert.equal(menu.readConsoleRotation(storage, t0 + 2 * HOUR + 30 * 60 * 1000), 90, "opening another game restarts the window");
+  assert.equal(menu.readConsoleRotation(storage, t0 + 3 * HOUR), 0);
+  for (const bad of ["", "abc", "NaN", "Infinity", "-5", "0", String(t0 + 10 * HOUR)]) {
+    storage.setItem("games.settings.consoleAt", bad);
+    assert.equal(menu.readConsoleRotation(storage, t0), 0, "bad time " + JSON.stringify(bad));
+  }
+  const blocked = { getItem() { throw new Error("blocked"); }, setItem() { throw new Error("blocked"); } };
+  assert.equal(menu.readConsoleRotation(blocked, t0), 0);
+  assert.doesNotThrow(function () { menu.markGameOpened(blocked, t0); });
+  storage.setItem("games.settings.consoleAt", String(t0));
   const tuning = await import(pathToFileURL(path.join(root, "games/shared/tuning.js")).href);
   const tiltMod = await import(pathToFileURL(path.join(root, "games/shared/tilt.js")).href);
   assert.equal(tuning.DEFAULT_TUNING.sensitivity, 1);

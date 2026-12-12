@@ -305,7 +305,7 @@ import { createTilt, applyStage, rampSpeed } from "/games/shared/tilt.js";
 import { tuningFor } from "/games/shared/tuning.js";
 import { formatClock, clockParts, modeName } from "/games/shared/modes.js";
 import { bestKey, readBest, recordScore } from "/games/shared/best.js";
-import { readGameSettings, writeGameSettings, writeConsoleRotation, settingsSummary, renderOptions, nextRotation, runCountdown, ROTATE_ICON } from "/games/shared/menu.js";
+import { readGameSettings, writeGameSettings, writeConsoleRotation, markGameOpened, settingsSummary, renderOptions, nextRotation, runCountdown, ROTATE_ICON } from "/games/shared/menu.js";
 
   var stage = document.getElementById("stage");
   var canvas = document.getElementById("gameCanvas");
@@ -341,6 +341,7 @@ import { readGameSettings, writeGameSettings, writeConsoleRotation, settingsSumm
   var opened = readGameSettings("core-pilot");
   tilt.setLayout(opened.rotation, false);
   writeConsoleRotation(opened.rotation);
+  markGameOpened();
 
   var HIT_PENALTY = 100;
   var ORB_POINTS = 50;
