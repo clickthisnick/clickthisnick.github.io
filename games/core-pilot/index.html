@@ -9,34 +9,65 @@
 <link rel="stylesheet" href="/games/shared/game.css">
 </head>
 <body>
-<canvas id="gameCanvas">Core Pilot draws the ship, orbs, and asteroids here.</canvas>
+<canvas id="gameCanvas">Core Pilot draws the ship, orbs, and hazards here.</canvas>
 <script type="module">
 import { mountGame } from "/games/shared/shell.js";
-import { PALETTE, halo } from "/games/shared/theme.js";
+import { PALETTE, halo, rgba } from "/games/shared/theme.js";
 import { rampSpeed } from "/games/shared/tilt.js";
 import { tuningFor } from "/games/shared/tuning.js";
 import { trackNearMiss } from "/games/shared/near.js";
+import { prefersReducedMotion } from "/games/shared/fx.js";
 
 const tune = tuningFor("core-pilot");
+const reducedMotion = prefersReducedMotion();
 const HIT_PENALTY = 100;
 const ORB_POINTS = 50;
+const GOLD_POINTS = 150;
+const GOLD_LIFE = 4.5;
+const ORB_URGENT = 2.5;
 const SURVIVAL_POINTS = 10;
 const NEAR_POINTS = 10;
 const INVULN_S = 1.6;
+const SHIELD_INVULN = 0.85;
+const MAGNET_S = 5;
+const MAGNET_COLOR = "#ff4ec9";
+const COMET_WARN = 0.65;
+const RUSH_S = 8;
+const RUSH_EVERY = 30;
+const LAYERS = [
+  { count: 32, size: 1.6, speed: 22 },
+  { count: 18, size: 2.15, speed: 50 },
+  { count: 10, size: 2.7, speed: 92 }
+];
 
 const world = { w: 0, h: 0 };
 const ship = { x: 0, y: 0, size: 28, vx: 0, vy: 0, bank: 0, thrust: 0 };
 let asteroids = [];
+let comets = [];
+let warnings = [];
 let orbs = [];
+let pickups = [];
 let debris = [];
 let exhaust = [];
+let stars = [];
 let invuln = 0;
 let age = 0;
 let awarded = 0;
 let spawnTimer = 0.6;
 let orbTimer = 1.2;
+let trailTimer = 6;
+let goldTimer = 11;
+let pickupTimer = 8;
+let cometTimer = 3.4;
 let puff = 0;
 let whoosh = 0;
+let shield = 0;
+let magnet = 0;
+let rush = 0;
+let rushBanner = 0;
+let rushChapter = 0;
+let pickupFlip = 0;
+let trailSerial = 1;
 let live = null;
 
 function scaleList(list, sx, sy) {
@@ -57,6 +88,12 @@ function clampShip(view) {
   else if (ship.y > bottom) { ship.y = bottom; if (ship.vy > 0) ship.vy = 0; }
 }
 
+function clampPlayY(view, y) {
+  const top = view.safe + 42;
+  const bottom = Math.max(top + 8, view.h - 24);
+  return Math.max(top, Math.min(bottom, y));
+}
+
 function onResize(view) {
   const prevW = world.w;
   const prevH = world.h;
@@ -74,9 +111,22 @@ function onResize(view) {
   ship.x *= sx;
   ship.y *= sy;
   scaleList(asteroids, sx, sy);
+  scaleList(comets, sx, sy);
+  scaleList(warnings, sx, sy);
   scaleList(orbs, sx, sy);
+  scaleList(pickups, sx, sy);
   scaleList(debris, sx, sy);
   scaleList(exhaust, sx, sy);
+  for (let layer = 0; layer < stars.length; layer++) {
+    const list = stars[layer];
+    for (let i = 0; i < list.length; i++) {
+      const star = list[i];
+      star.x *= sx;
+      star.y *= sy;
+      if (star.x < 0 || star.x > view.w) star.x = Math.random() * view.w;
+      if (star.y < 0 || star.y > view.h) star.y = Math.random() * view.h;
+    }
+  }
   clampShip(view);
 }
 
@@ -89,16 +139,62 @@ function heat() {
   return Math.min(1.6, age / 34);
 }
 
+function warpAmount() {
+  if (reducedMotion) return 0;
+  let n = 0;
+  if (rush > 0) n += 0.62;
+  const h = heat();
+  if (h > 0.75) n += (h - 0.75) / 0.85;
+  if (ship.thrust > 0.7) n += (ship.thrust - 0.7) * 1.5;
+  const streak = live && live.streak ? live.streak : 0;
+  if (streak >= 4) n += Math.min(0.55, (streak - 3) * 0.1);
+  return Math.max(0, Math.min(1, n));
+}
+
+function seedStars(w, h) {
+  stars = LAYERS.map(function (layer) {
+    const list = [];
+    for (let i = 0; i < layer.count; i++) {
+      list.push({
+        x: Math.random() * w,
+        y: Math.random() * h,
+        tw: Math.random() * Math.PI * 2,
+        size: layer.size * (0.7 + Math.random() * 0.6)
+      });
+    }
+    return list;
+  });
+}
+
+function stepStars(dt, view) {
+  if (!stars.length) seedStars(view.w, view.h);
+  const pace = (1 + heat() * 1.45) * (rush > 0 ? 1.8 : 1);
+  for (let layer = 0; layer < stars.length; layer++) {
+    const speed = LAYERS[layer].speed * pace;
+    const list = stars[layer];
+    for (let i = 0; i < list.length; i++) {
+      const star = list[i];
+      star.y += speed * dt;
+      if (star.y > view.h + 6) {
+        star.y = -4;
+        star.x = Math.random() * view.w;
+      }
+    }
+  }
+}
+
 function shatter(rock) {
+  const driftX = Math.max(-4, Math.min(4, rock.vx));
+  const driftY = Math.max(-4, Math.min(4, rock.vy));
   for (let i = 0; i < 6; i++) {
     const ang = (i / 6) * Math.PI * 2 + Math.random() * 0.4;
     const speed = 90 + Math.random() * 170;
     debris.push({
       x: rock.x,
       y: rock.y,
-      vx: rock.vx * 60 + Math.cos(ang) * speed,
-      vy: rock.vy * 60 + Math.sin(ang) * speed,
-      rot: rock.rot,
+      vx: driftX * 60 + Math.cos(ang) * speed,
+      vy: driftY * 60 + Math.sin(ang) * speed,
+      rot: rock.rot || 0,
       spin: (Math.random() - 0.5) * 9,
       size: rock.size * (0.18 + Math.random() * 0.2),
       life: 0.5 + Math.random() * 0.35
@@ -107,7 +203,23 @@ function shatter(rock) {
   if (debris.length > 48) debris.splice(0, debris.length - 48);
 }
 
+function resolveHit(view, body) {
+  body.nearEligible = false;
+  if (invuln <= 0 && shield > 0) {
+    shield = 0;
+    invuln = SHIELD_INVULN;
+    view.fx.burst(body.x, body.y, PALETTE.cyan, 26);
+    view.fx.burst(body.x, body.y, PALETTE.ink, 12);
+    view.fx.pop(ship.x, ship.y - ship.size * 1.6, "SHIELD!", PALETTE.cyan, 1.15);
+    view.play("whoosh");
+  } else if (invuln <= 0) {
+    penalize(ship.x, ship.y);
+  }
+  shatter(body);
+}
+
 function spawnAsteroid(view) {
+  if (asteroids.length > 16) return;
   const side = Math.random() < 0.5 ? -1 : 1;
   const fromTop = Math.random() < 0.7;
   const h = heat();
@@ -140,13 +252,115 @@ function spawnAsteroid(view) {
   });
 }
 
-function spawnOrb(view) {
-  orbs.push({
-    x: 40 + Math.random() * Math.max(1, view.w - 80),
-    y: view.safe + 16 + Math.random() * Math.max(1, view.h * 0.5),
-    size: 14,
+function queueComet(view) {
+  if (warnings.length + comets.length >= 2) return;
+  const h = heat();
+  const fromTop = Math.random() < 0.58;
+  let x;
+  let y;
+  let vx;
+  let vy;
+  if (fromTop) {
+    x = view.w * (0.1 + Math.random() * 0.8);
+    y = -10;
+    vx = (Math.random() - 0.5) * 2.2;
+    vy = 11 + h * 2;
+  } else {
+    const fromLeft = Math.random() < 0.5;
+    x = fromLeft ? -12 : view.w + 12;
+    y = clampPlayY(view, view.safe + 48 + Math.random() * Math.max(1, (view.h - view.safe) * 0.5));
+    vx = (fromLeft ? 1 : -1) * (11.5 + h * 1.8);
+    vy = 1.2 + Math.random() * 2;
+  }
+  warnings.push({ x: x, y: y, vx: vx, vy: vy, life: COMET_WARN, max: COMET_WARN });
+}
+
+function launchComet(warn) {
+  comets.push({
+    x: warn.x,
+    y: warn.y,
+    vx: warn.vx,
+    vy: warn.vy,
+    size: Math.max(14, ship.size * 0.62),
+    rot: 0,
+    rotSpeed: 0,
+    nearEligible: false,
+    inNear: false,
+    nearDone: false
+  });
+}
+
+function makeOrb(x, y, gold, life) {
+  const span = life == null ? (gold ? GOLD_LIFE : 8 + Math.random() * 4) : life;
+  return {
+    x: x,
+    y: y,
+    size: gold ? 17 : 14,
     pulse: Math.random() * Math.PI * 2,
-    life: 8 + Math.random() * 4
+    life: span,
+    maxLife: span,
+    gold: !!gold,
+    trail: 0
+  };
+}
+
+function spawnOrb(view) {
+  if (orbs.length > 14) return;
+  const spot = {
+    x: 36 + Math.random() * Math.max(1, view.w - 72),
+    y: clampPlayY(view, view.safe + 16 + Math.random() * Math.max(1, view.h * 0.5))
+  };
+  orbs.push(makeOrb(spot.x, spot.y, false));
+}
+
+function spawnTrail(view) {
+  if (orbs.length > 12) return;
+  const count = Math.random() < 0.5 ? 4 : 3;
+  const id = trailSerial++;
+  const margin = Math.max(32, ship.size + 8);
+  const span = Math.max(1, view.w - margin * 2);
+  const yMid = clampPlayY(view, view.safe + 48 + Math.random() * Math.max(8, (view.h - view.safe) * 0.34));
+  const amp = Math.min(48, Math.max(18, view.h * 0.08));
+  const dir = Math.random() < 0.5 ? 1 : -1;
+  for (let i = 0; i < count; i++) {
+    const u = count === 1 ? 0.5 : i / (count - 1);
+    const orb = makeOrb(
+      margin + u * span,
+      clampPlayY(view, yMid + Math.sin(u * Math.PI) * amp * dir),
+      false,
+      7.4
+    );
+    orb.trail = id;
+    orbs.push(orb);
+  }
+}
+
+function goldAlive() {
+  for (let i = 0; i < orbs.length; i++) if (orbs[i].gold) return true;
+  return false;
+}
+
+function spawnGold(view) {
+  if (goldAlive() || orbs.length > 14) return;
+  orbs.push(makeOrb(
+    48 + Math.random() * Math.max(1, view.w - 96),
+    clampPlayY(view, view.safe + 28 + Math.random() * Math.max(1, view.h * 0.42)),
+    true
+  ));
+}
+
+function spawnPickup(view) {
+  if (pickups.length > 1) return;
+  let kind = pickupFlip % 2 === 0 ? "shield" : "magnet";
+  pickupFlip += 1;
+  if (kind === "shield" && shield > 0) kind = "magnet";
+  else if (kind === "magnet" && magnet > 2) kind = "shield";
+  pickups.push({
+    x: 40 + Math.random() * Math.max(1, view.w - 80),
+    y: clampPlayY(view, view.safe + 30 + Math.random() * Math.max(1, view.h * 0.4)),
+    kind: kind,
+    phase: Math.random() * Math.PI * 2,
+    life: 9
   });
 }
 
@@ -169,6 +383,70 @@ function awardSurvival(view) {
   }
 }
 
+function beginRush(view) {
+  rush = RUSH_S;
+  rushBanner = 2.3;
+  spawnTimer = Math.min(spawnTimer, 0.42);
+  cometTimer = Math.min(cometTimer, 0.85);
+  orbTimer = Math.min(orbTimer, 0.8);
+  view.play("level");
+}
+
+function collectOrb(view, orb) {
+  const pts = (orb.gold ? GOLD_POINTS : ORB_POINTS) * (rush > 0 ? 2 : 1);
+  const color = orb.gold ? PALETTE.amber : PALETTE.mint;
+  view.add(pts, orb.x, orb.y, color);
+  if (!orb.gold) return;
+  view.fx.burst(orb.x, orb.y, PALETTE.amber, 22);
+  view.fx.burst(orb.x, orb.y, PALETTE.ink, 8);
+  view.play("level");
+}
+
+function grantPickup(view, pickup) {
+  if (pickup.kind === "shield") {
+    shield = 1;
+    view.fx.burst(pickup.x, pickup.y, PALETTE.cyan, 16);
+    view.fx.pop(pickup.x, pickup.y, "SHIELD", PALETTE.cyan);
+  } else {
+    magnet = MAGNET_S;
+    view.fx.burst(pickup.x, pickup.y, MAGNET_COLOR, 16);
+    view.fx.pop(pickup.x, pickup.y, "MAGNET", PALETTE.amber);
+  }
+  view.play("catch");
+}
+
+function magnetRadius(view) {
+  return Math.max(ship.size * 9, Math.min(view.w, view.h) * 0.58);
+}
+
+function pullOrbs(dt, view) {
+  if (magnet <= 0) return;
+  const radius = magnetRadius(view);
+  for (let i = 0; i < orbs.length; i++) {
+    const orb = orbs[i];
+    const dx = ship.x - orb.x;
+    const dy = ship.y - orb.y;
+    const dist = Math.hypot(dx, dy);
+    if (dist < 1 || dist > radius) continue;
+    const closeness = 1 - dist / radius;
+    const speed = 150 + closeness * closeness * 680;
+    const step = Math.min(dist, speed * dt);
+    orb.x += (dx / dist) * step;
+    orb.y += (dy / dist) * step;
+  }
+}
+
+function closestOnSegment(x0, y0, x1, y1, px, py) {
+  const dx = x1 - x0;
+  const dy = y1 - y0;
+  const len2 = dx * dx + dy * dy;
+  let t = 0;
+  if (len2 > 0) t = Math.max(0, Math.min(1, ((px - x0) * dx + (py - y0) * dy) / len2));
+  const cx = x0 + dx * t;
+  const cy = y0 + dy * t;
+  return Math.hypot(px - cx, py - cy);
+}
+
 function stepParticles(dt) {
   for (let i = debris.length - 1; i >= 0; i--) {
     const bit = debris[i];
@@ -186,6 +464,11 @@ function stepParticles(dt) {
     puffBit.y += puffBit.vy * dt;
     if (puffBit.life <= 0) exhaust.splice(j, 1);
   }
+}
+
+function hazardInterval(base, heatCut) {
+  const rushK = rush > 0 ? 0.72 : 1;
+  return Math.max(0.32, (base - heat() * heatCut) * rushK);
 }
 
 function drawShip(ctx) {
@@ -227,16 +510,292 @@ function drawShip(ctx) {
   ctx.restore();
 }
 
-function draw(view) {
-  const ctx = view.ctx;
-  ctx.fillStyle = "#ffffff";
-  for (let i = 0; i < 36; i++) {
-    const sx = (i * 137) % view.w;
-    const sy = (i * 97 + age * 22) % view.h;
-    ctx.globalAlpha = 0.25 + (i % 5) * 0.1;
-    ctx.fillRect(sx, sy, 2, 2);
+function drawStars(ctx, view) {
+  const warp = warpAmount();
+  const hot = rush > 0;
+  for (let layer = 0; layer < stars.length; layer++) {
+    const list = stars[layer];
+    const boost = 0.42 + layer * 0.2;
+    ctx.fillStyle = hot ? "#ffe7c4" : "#ffffff";
+    for (let i = 0; i < list.length; i++) {
+      const star = list[i];
+      const tw = reducedMotion ? 0.85 : 0.55 + 0.45 * Math.sin(age * (1.1 + layer * 0.35) + star.tw);
+      ctx.globalAlpha = boost * tw;
+      const len = star.size + warp * (4 + layer * 7);
+      if (len > star.size + 1.25) ctx.fillRect(star.x, star.y - len, Math.max(1, star.size * 0.8), len);
+      else ctx.fillRect(star.x, star.y, star.size, star.size);
+    }
   }
   ctx.globalAlpha = 1;
+}
+
+function drawRushWash(ctx, view) {
+  if (rush <= 0) return;
+  const inn = Math.min(1, (RUSH_S - rush) / 0.4);
+  const out = Math.min(1, rush / 0.45);
+  const k = Math.max(0, Math.min(inn, out));
+  if (k <= 0) return;
+  ctx.fillStyle = rgba(PALETTE.amber, 0.14 * k);
+  ctx.fillRect(0, 0, view.w, view.h);
+}
+
+function drawTrailLinks(ctx) {
+  const groups = new Map();
+  for (let i = 0; i < orbs.length; i++) {
+    const orb = orbs[i];
+    if (!orb.trail) continue;
+    let list = groups.get(orb.trail);
+    if (!list) {
+      list = [];
+      groups.set(orb.trail, list);
+    }
+    list.push(orb);
+  }
+  ctx.strokeStyle = rgba(PALETTE.mint, 0.38);
+  ctx.lineWidth = 2;
+  groups.forEach(function (list) {
+    if (list.length < 2) return;
+    list.sort(function (a, b) { return a.x - b.x; });
+    ctx.beginPath();
+    ctx.moveTo(list[0].x, list[0].y);
+    for (let i = 1; i < list.length; i++) ctx.lineTo(list[i].x, list[i].y);
+    ctx.stroke();
+  });
+}
+
+function drawOrb(ctx, orb) {
+  const gold = !!orb.gold;
+  const urgent = !gold && orb.life <= ORB_URGENT;
+  const pulseAmp = urgent ? 0.26 : (gold ? 0.14 : 0.12);
+  const pulse = 1 + Math.sin(orb.pulse) * (reducedMotion ? pulseAmp * 0.35 : pulseAmp);
+  const color = gold ? PALETTE.amber : PALETTE.mint;
+  halo(ctx, orb.x, orb.y, orb.size * (gold ? 3.2 : 2.4) * pulse, color, gold ? 0.62 : 0.45);
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.arc(orb.x, orb.y, orb.size * pulse, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = gold ? "#fff6d0" : "#ffffff";
+  ctx.beginPath();
+  ctx.arc(orb.x, orb.y, orb.size * 0.38 * pulse, 0, Math.PI * 2);
+  ctx.fill();
+  if (!gold && !urgent) return;
+  const total = gold ? (orb.maxLife || GOLD_LIFE) : ORB_URGENT;
+  const frac = Math.max(0, Math.min(1, orb.life / total));
+  const shrink = gold ? 1 : 0.8 + 0.2 * frac;
+  const radius = orb.size * (gold ? 1.78 : 1.58 * shrink) * pulse;
+  ctx.save();
+  ctx.lineCap = "round";
+  ctx.lineWidth = gold ? 3 : 1.7;
+  ctx.beginPath();
+  ctx.strokeStyle = rgba(color, gold ? 0.28 : 0.22);
+  ctx.arc(orb.x, orb.y, radius, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.strokeStyle = rgba(color, gold ? 0.95 : 0.45 + (1 - frac) * 0.5);
+  ctx.arc(orb.x, orb.y, radius, -Math.PI / 2, -Math.PI / 2 + Math.max(0.02, frac) * Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawPickup(ctx, pickup) {
+  const bob = reducedMotion ? 0 : Math.sin(age * 3 + pickup.phase) * 3;
+  const x = pickup.x;
+  const y = pickup.y + bob;
+  const icon = Math.max(15, ship.size * 0.72);
+  const fade = pickup.life < 1.6 ? Math.max(0.3, pickup.life / 1.6) : 1;
+  ctx.save();
+  ctx.globalAlpha = fade;
+  if (pickup.kind === "shield") {
+    halo(ctx, x, y, icon * 2.1, PALETTE.cyan, 0.42);
+    ctx.translate(x, y);
+    ctx.rotate(age * 0.7);
+    ctx.beginPath();
+    for (let k = 0; k < 6; k++) {
+      const ang = -Math.PI / 2 + (k / 6) * Math.PI * 2;
+      const px = Math.cos(ang) * icon;
+      const py = Math.sin(ang) * icon;
+      if (k === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fillStyle = rgba(PALETTE.cyan, 0.22);
+    ctx.fill();
+    ctx.strokeStyle = PALETTE.cyan;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(0, 0, icon * 0.38, 0, Math.PI * 2);
+    ctx.strokeStyle = rgba(PALETTE.ink, 0.85);
+    ctx.stroke();
+  } else {
+    halo(ctx, x, y, icon * 2.1, MAGNET_COLOR, 0.4);
+    ctx.translate(x, y);
+    ctx.lineCap = "round";
+    ctx.lineWidth = Math.max(3, icon * 0.22);
+    ctx.strokeStyle = MAGNET_COLOR;
+    ctx.beginPath();
+    ctx.arc(0, icon * 0.05, icon * 0.62, Math.PI * 0.12, Math.PI * 0.88, true);
+    ctx.stroke();
+    ctx.strokeStyle = PALETTE.amber;
+    ctx.beginPath();
+    ctx.moveTo(-icon * 0.52, icon * 0.42);
+    ctx.lineTo(-icon * 0.52, icon * 0.92);
+    ctx.moveTo(icon * 0.52, icon * 0.42);
+    ctx.lineTo(icon * 0.52, icon * 0.92);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawWarning(ctx, warn, view) {
+  const ang = Math.atan2(warn.vy, warn.vx);
+  const span = Math.hypot(view.w, view.h);
+  const pulse = 0.55 + Math.sin(age * 26) * 0.35;
+  const urgency = 1 - warn.life / warn.max;
+  const fromTop = warn.vy > Math.abs(warn.vx) && warn.y < view.safe;
+  const lead = fromTop ? Math.max(24, view.safe * 0.95) : 28;
+  ctx.save();
+  ctx.translate(warn.x, warn.y);
+  ctx.rotate(ang);
+  ctx.strokeStyle = PALETTE.red;
+  ctx.globalAlpha = 0.55 + pulse * 0.3;
+  ctx.lineWidth = 2.5;
+  ctx.setLineDash([8, 8]);
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.lineTo(span, 0);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.fillStyle = PALETTE.red;
+  ctx.globalAlpha = 0.7 + urgency * 0.3;
+  const march = reducedMotion ? 0 : (age * 78) % 24;
+  for (let i = 0; i < 4; i++) {
+    const cx = lead + march + i * 24;
+    ctx.beginPath();
+    ctx.moveTo(cx + 13, 0);
+    ctx.lineTo(cx - 1, -7);
+    ctx.lineTo(cx - 1, 7);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function drawComet(ctx, comet) {
+  const ang = Math.atan2(comet.vy, comet.vx);
+  const speed = Math.hypot(comet.vx, comet.vy);
+  const tail = 42 + Math.min(96, speed * 5);
+  ctx.save();
+  ctx.translate(comet.x, comet.y);
+  ctx.rotate(ang);
+  const grad = ctx.createLinearGradient(-tail, 0, comet.size, 0);
+  grad.addColorStop(0, rgba(PALETTE.red, 0));
+  grad.addColorStop(0.28, rgba(PALETTE.red, 0.45));
+  grad.addColorStop(0.68, rgba(PALETTE.amber, 0.82));
+  grad.addColorStop(1, rgba("#fff6d0", 1));
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.moveTo(comet.size * 0.9, 0);
+  ctx.quadraticCurveTo(-tail * 0.4, comet.size * 0.7, -tail, comet.size * 0.12);
+  ctx.lineTo(-tail, -comet.size * 0.12);
+  ctx.quadraticCurveTo(-tail * 0.4, -comet.size * 0.7, comet.size * 0.9, 0);
+  ctx.fill();
+  ctx.restore();
+  halo(ctx, comet.x, comet.y, comet.size * 2.8, PALETTE.amber, 0.62);
+  ctx.fillStyle = "#fff6d0";
+  ctx.beginPath();
+  ctx.arc(comet.x, comet.y, comet.size * 0.42, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function drawShieldAura(ctx) {
+  if (shield <= 0) return;
+  const r = ship.size * 1.7;
+  halo(ctx, ship.x, ship.y, r * 1.65, PALETTE.cyan, 0.2);
+  ctx.save();
+  ctx.translate(ship.x, ship.y);
+  ctx.rotate(reducedMotion ? 0 : age * 0.8);
+  ctx.beginPath();
+  ctx.arc(0, 0, r * 0.88, 0, Math.PI * 2);
+  ctx.fillStyle = rgba(PALETTE.cyan, 0.1);
+  ctx.fill();
+  ctx.beginPath();
+  for (let k = 0; k < 6; k++) {
+    const ang = -Math.PI / 2 + (k / 6) * Math.PI * 2;
+    const px = Math.cos(ang) * r;
+    const py = Math.sin(ang) * r;
+    if (k === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = rgba(PALETTE.cyan, 0.92);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawMagnetRing(ctx) {
+  if (magnet <= 0) return;
+  const frac = Math.max(0, Math.min(1, magnet / MAGNET_S));
+  const pulse = reducedMotion ? 1 : 1 + Math.sin(age * 7) * 0.05;
+  const r = ship.size * 2.35 * pulse;
+  ctx.save();
+  ctx.translate(ship.x, ship.y);
+  ctx.lineCap = "round";
+  ctx.lineWidth = 2.6;
+  ctx.strokeStyle = rgba(MAGNET_COLOR, 0.78);
+  ctx.beginPath();
+  ctx.arc(0, 0, r, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.lineWidth = 3.4;
+  ctx.strokeStyle = rgba(PALETTE.amber, 0.95);
+  ctx.beginPath();
+  ctx.arc(0, 0, r, -Math.PI / 2, -Math.PI / 2 + frac * Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function bannerAlpha() {
+  if (rushBanner <= 0) return 0;
+  const intro = Math.min(1, (2.3 - rushBanner) / 0.16);
+  const outro = Math.min(1, rushBanner / 0.4);
+  return Math.max(0, Math.min(intro, outro));
+}
+
+function drawBanner(ctx, view) {
+  const barY = Math.min(view.h - 40, view.safe + 4);
+  if (rush > 0) {
+    const frac = Math.max(0, Math.min(1, rush / RUSH_S));
+    const barW = Math.min(280, Math.max(120, view.w * 0.36));
+    const x0 = (view.w - barW) / 2;
+    ctx.globalAlpha = 0.95;
+    ctx.fillStyle = rgba(PALETTE.amber, 0.22);
+    ctx.fillRect(x0, barY, barW, 3);
+    ctx.fillStyle = PALETTE.amber;
+    ctx.fillRect(x0, barY, barW * frac, 3);
+    ctx.globalAlpha = 1;
+  }
+  const alpha = bannerAlpha();
+  if (alpha <= 0) return;
+  const px = Math.round(Math.max(14, Math.min(24, view.w * 0.03)));
+  const textY = Math.min(view.h - 18, barY + px * 0.95);
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.font = "800 " + px + "px -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
+  ctx.lineWidth = 4;
+  ctx.strokeStyle = "rgba(7, 7, 19, 0.9)";
+  ctx.strokeText("METEOR RUSH · 2× ORBS", view.w * 0.5, textY);
+  ctx.fillStyle = PALETTE.amber;
+  ctx.fillText("METEOR RUSH · 2× ORBS", view.w * 0.5, textY);
+  ctx.restore();
+}
+
+function draw(view) {
+  const ctx = view.ctx;
+  drawStars(ctx, view);
+  drawRushWash(ctx, view);
   for (let e = 0; e < exhaust.length; e++) {
     const bit = exhaust[e];
     const t = Math.max(0, bit.life / 0.4);
@@ -247,19 +806,10 @@ function draw(view) {
     ctx.fill();
   }
   ctx.globalAlpha = 1;
-  for (let o = 0; o < orbs.length; o++) {
-    const orb = orbs[o];
-    const pulse = 1 + Math.sin(orb.pulse) * 0.15;
-    halo(ctx, orb.x, orb.y, orb.size * 2.4 * pulse, PALETTE.mint, 0.45);
-    ctx.fillStyle = PALETTE.mint;
-    ctx.beginPath();
-    ctx.arc(orb.x, orb.y, orb.size * pulse, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = "#ffffff";
-    ctx.beginPath();
-    ctx.arc(orb.x, orb.y, orb.size * 0.38 * pulse, 0, Math.PI * 2);
-    ctx.fill();
-  }
+  for (let w = 0; w < warnings.length; w++) drawWarning(ctx, warnings[w], view);
+  drawTrailLinks(ctx);
+  for (let o = 0; o < orbs.length; o++) drawOrb(ctx, orbs[o]);
+  for (let p = 0; p < pickups.length; p++) drawPickup(ctx, pickups[p]);
   for (let a = 0; a < asteroids.length; a++) {
     const rock = asteroids[a];
     ctx.save();
@@ -281,6 +831,7 @@ function draw(view) {
     ctx.stroke();
     ctx.restore();
   }
+  for (let c = 0; c < comets.length; c++) drawComet(ctx, comets[c]);
   for (let d = 0; d < debris.length; d++) {
     const bit = debris[d];
     ctx.save();
@@ -293,7 +844,19 @@ function draw(view) {
   }
   ctx.globalAlpha = 1;
   halo(ctx, ship.x, ship.y, ship.size * 2.6, PALETTE.cyan, 0.28);
+  drawShieldAura(ctx);
   drawShip(ctx);
+  drawMagnetRing(ctx);
+  drawBanner(ctx, view);
+}
+
+function moveHazard(body, dt) {
+  const prevX = body.x;
+  const prevY = body.y;
+  body.x += body.vx * dt * 60;
+  body.y += body.vy * dt * 60;
+  body.rot += (body.rotSpeed || 0) * dt * 60;
+  return closestOnSegment(prevX, prevY, body.x, body.y, ship.x, ship.y);
 }
 
 const game = {
@@ -304,8 +867,17 @@ const game = {
     invuln = 0;
     whoosh = 0;
     puff = 0;
+    shield = 0;
+    magnet = 0;
+    rush = 0;
+    rushBanner = 0;
+    rushChapter = 0;
+    pickupFlip = 0;
     asteroids = [];
+    comets = [];
+    warnings = [];
     orbs = [];
+    pickups = [];
     debris = [];
     exhaust = [];
     ship.vx = 0;
@@ -316,6 +888,11 @@ const game = {
     ship.y = Math.min(view.h * 0.72, view.h - ship.size - 16);
     spawnTimer = 0.6;
     orbTimer = 1.2;
+    trailTimer = 5.5;
+    goldTimer = 10;
+    pickupTimer = 7.5;
+    cometTimer = 3.2;
+    seedStars(view.w, view.h);
     clampShip(view);
   },
   layout: function (view) { onResize(view); },
@@ -325,6 +902,14 @@ const game = {
     age += dt;
     whoosh = Math.max(0, whoosh - dt);
     invuln = Math.max(0, invuln - dt);
+    if (magnet > 0) magnet = Math.max(0, magnet - dt);
+    if (rush > 0) rush = Math.max(0, rush - dt);
+    if (rushBanner > 0) rushBanner = Math.max(0, rushBanner - dt);
+    const chapter = Math.floor(age / RUSH_EVERY);
+    if (chapter > rushChapter) {
+      rushChapter = chapter;
+      if (chapter > 0) beginRush(view);
+    }
     awardSurvival(view);
     const speed = 420 * tune.boost;
     ship.vx = rampSpeed(ship.vx, view.stick.x, dt, speed, tune);
@@ -351,34 +936,59 @@ const game = {
       });
       if (exhaust.length > 28) exhaust.shift();
     }
+    stepStars(dt, view);
     spawnTimer -= dt;
     if (spawnTimer <= 0) {
       spawnAsteroid(view);
-      spawnTimer = Math.max(0.34, 1.28 - heat() * 0.58);
+      spawnTimer = hazardInterval(1.28, 0.58);
     }
     orbTimer -= dt;
     if (orbTimer <= 0) {
       spawnOrb(view);
-      orbTimer = 2.4 + Math.random() * 1.8;
+      orbTimer = (rush > 0 ? 0.82 : 1) * (2.4 + Math.random() * 1.8);
+    }
+    trailTimer -= dt;
+    if (trailTimer <= 0) {
+      spawnTrail(view);
+      trailTimer = 13 + Math.random() * 5;
+    }
+    goldTimer -= dt;
+    if (goldTimer <= 0) {
+      if (goldAlive() || orbs.length > 14) goldTimer = 2.2;
+      else {
+        spawnGold(view);
+        goldTimer = 17 + Math.random() * 7;
+      }
+    }
+    pickupTimer -= dt;
+    if (pickupTimer <= 0) {
+      spawnPickup(view);
+      pickupTimer = 14 + Math.random() * 7;
+    }
+    cometTimer -= dt;
+    if (cometTimer <= 0) {
+      queueComet(view);
+      cometTimer = Math.max(2.8, (7.5 - heat() * 2.1) * (rush > 0 ? 0.74 : 1));
+    }
+    for (let w = warnings.length - 1; w >= 0; w--) {
+      warnings[w].life -= dt;
+      if (warnings[w].life <= 0) {
+        launchComet(warnings[w]);
+        warnings.splice(w, 1);
+      }
     }
     for (let i = asteroids.length - 1; i >= 0; i--) {
       const rock = asteroids[i];
-      rock.x += rock.vx * dt * 60;
-      rock.y += rock.vy * dt * 60;
-      rock.rot += rock.rotSpeed * dt * 60;
+      const swept = moveHazard(rock, dt);
       if (rock.y > view.h + 80 || rock.x < -80 || rock.x > view.w + 80) {
         asteroids.splice(i, 1);
         continue;
       }
-      const dx = rock.x - ship.x;
-      const dy = rock.y - ship.y;
-      const dist = Math.hypot(dx, dy);
+      const dist = Math.min(Math.hypot(rock.x - ship.x, rock.y - ship.y), swept);
       const hitR = rock.size * 0.7 + ship.size * 0.55;
       const nearR = hitR + ship.size * 0.85;
       if (dist < hitR) {
-        rock.nearEligible = false;
-        if (invuln <= 0) penalize(ship.x, ship.y);
-        shatter(rock);
+        resolveHit(view, rock);
         asteroids.splice(i, 1);
         continue;
       }
@@ -386,17 +996,52 @@ const game = {
         grantNearMiss(view, (rock.x + ship.x) / 2, (rock.y + ship.y) / 2);
       }
     }
+    for (let c = comets.length - 1; c >= 0; c--) {
+      const comet = comets[c];
+      const swept = moveHazard(comet, dt);
+      if (comet.y > view.h + 90 || comet.y < -120 || comet.x < -120 || comet.x > view.w + 120) {
+        comets.splice(c, 1);
+        continue;
+      }
+      const dist = Math.min(Math.hypot(comet.x - ship.x, comet.y - ship.y), swept);
+      const hitR = comet.size * 0.75 + ship.size * 0.5;
+      const nearR = hitR + ship.size * 0.85;
+      if (dist < hitR) {
+        resolveHit(view, comet);
+        comets.splice(c, 1);
+        continue;
+      }
+      if (trackNearMiss(comet, dist, nearR, invuln <= 0)) {
+        grantNearMiss(view, (comet.x + ship.x) / 2, (comet.y + ship.y) / 2);
+      }
+    }
+    pullOrbs(dt, view);
     for (let j = orbs.length - 1; j >= 0; j--) {
       const orb = orbs[j];
-      orb.pulse += dt * 4;
+      const urgent = !orb.gold && orb.life <= ORB_URGENT;
+      const rate = reducedMotion ? 2.4 : (orb.gold ? 5 : (urgent ? 10 : 3.6));
+      orb.pulse += dt * rate;
       orb.life -= dt;
       if (orb.life <= 0) {
         orbs.splice(j, 1);
         continue;
       }
       if (Math.hypot(orb.x - ship.x, orb.y - ship.y) < orb.size + ship.size * 0.7) {
-        view.add(ORB_POINTS, orb.x, orb.y, PALETTE.mint);
+        collectOrb(view, orb);
         orbs.splice(j, 1);
+      }
+    }
+    for (let p = pickups.length - 1; p >= 0; p--) {
+      const pickup = pickups[p];
+      pickup.life -= dt;
+      if (pickup.life <= 0) {
+        pickups.splice(p, 1);
+        continue;
+      }
+      const reach = Math.max(16, ship.size * 0.7) + ship.size * 0.6;
+      if (Math.hypot(pickup.x - ship.x, pickup.y - ship.y) < reach) {
+        grantPickup(view, pickup);
+        pickups.splice(p, 1);
       }
     }
     stepParticles(dt);

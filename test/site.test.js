@@ -1102,3 +1102,51 @@ test("near misses pay after a clean pass and stay off the combo", async function
   assert.equal(glide.includes("grazed"), false);
   assert.equal(glide.includes("crossed"), false);
 });
+
+test("core pilot arcade upgrades stay tilt-only", function () {
+  const game = read("games/core-pilot/index.html");
+  assert.equal(game.includes("<button"), false);
+  assert.ok(game.includes("const GOLD_POINTS = 150"));
+  assert.ok(game.includes("const GOLD_LIFE = 4.5"));
+  assert.ok(game.includes("const ORB_URGENT = 2.5"));
+  assert.ok(game.includes("const MAGNET_S = 5"));
+  assert.ok(game.includes("const COMET_WARN = 0.65"));
+  assert.ok(game.includes("const RUSH_S = 8"));
+  assert.ok(game.includes("const RUSH_EVERY = 30"));
+  assert.ok(game.includes("METEOR RUSH · 2× ORBS"));
+  assert.ok(game.includes("rush > 0 ? 2 : 1"));
+  assert.ok(game.includes("trackNearMiss(comet, dist, nearR, invuln <= 0)"));
+  assert.ok(game.includes("scaleList(comets, sx, sy)"));
+  assert.ok(game.includes("scaleList(pickups, sx, sy)"));
+  assert.ok(game.includes("scaleList(warnings, sx, sy)"));
+  assert.ok(game.includes("const LAYERS = ["));
+  assert.ok(game.includes("resolveHit(view, rock)"));
+  assert.ok(game.includes("resolveHit(view, comet)"));
+
+  function fnBody(source, name) {
+    const marker = "function " + name + "(";
+    const start = source.indexOf(marker);
+    assert.ok(start !== -1, marker);
+    const brace = source.indexOf("{", start);
+    let depth = 0;
+    for (let i = brace; i < source.length; i++) {
+      if (source[i] === "{") depth += 1;
+      else if (source[i] === "}") {
+        depth -= 1;
+        if (depth === 0) return source.slice(start, i + 1);
+      }
+    }
+    assert.fail("no end for " + name);
+  }
+
+  const hit = fnBody(game, "resolveHit");
+  assert.ok(hit.includes('view.fx.pop(ship.x, ship.y - ship.size * 1.6, "SHIELD!", PALETTE.cyan, 1.15)'));
+  assert.ok(hit.includes("shield > 0"));
+  assert.ok(hit.includes("SHIELD_INVULN"));
+  assert.ok(hit.indexOf('"SHIELD!"') < hit.indexOf("penalize"));
+  assert.equal(hit.includes("view.add"), false);
+  const resize = fnBody(game, "onResize");
+  assert.ok(resize.includes("stars"));
+  assert.equal(resize.includes("score"), false);
+  assert.equal(resize.includes("elapsedMs"), false);
+});
