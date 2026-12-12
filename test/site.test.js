@@ -894,3 +894,53 @@ test("tilt smoothing calms a shaky hold and still answers a real lean", async fu
   euro.reset();
   assert.equal(euro.next(-3, 0.016), -3);
 });
+
+test("near misses pay after a clean pass and stay off the combo", async function () {
+  const near = await import(pathToFileURL(path.join(root, "games/shared/near.js")).href);
+
+  const pass = {};
+  assert.equal(near.trackNearMiss(pass, 49, 50, true), false, "entering the band does not pay");
+  assert.equal(pass.nearEligible, true);
+  assert.equal(near.trackNearMiss(pass, 30, 50, true), false, "closing in still does not pay");
+  assert.equal(near.trackNearMiss(pass, 50, 50, true), true, "leaving the band pays once");
+  assert.equal(pass.nearDone, true);
+  assert.equal(near.trackNearMiss(pass, 40, 50, true), false, "a second pass does not pay again");
+  assert.equal(near.trackNearMiss(pass, 80, 50, true), false);
+
+  const crashed = {};
+  assert.equal(near.trackNearMiss(crashed, 48, 60, true), false);
+  crashed.nearEligible = false;
+  assert.equal(near.trackNearMiss(crashed, 80, 60, true), false, "a hit clears the arm before the exit");
+
+  const grace = {};
+  assert.equal(near.trackNearMiss(grace, 40, 50, true), false);
+  assert.equal(near.trackNearMiss(grace, 35, 50, false), false, "invulnerability clears the arm");
+  assert.equal(grace.nearEligible, false);
+  assert.equal(near.trackNearMiss(grace, 30, 50, true), false, "still inside after grace does not rearm");
+  assert.equal(near.trackNearMiss(grace, 80, 50, true), false, "leaving after a tainted pass does not pay");
+
+  const shielded = {};
+  assert.equal(near.trackNearMiss(shielded, 40, 50, false), false, "entering while invulnerable does not arm");
+  assert.equal(shielded.nearEligible, false);
+  assert.equal(near.trackNearMiss(shielded, 90, 50, true), false);
+  assert.equal(near.trackNearMiss(shielded, 40, 50, true), false);
+  assert.equal(shielded.nearEligible, true, "a later vulnerable entry can arm");
+  assert.equal(near.trackNearMiss(shielded, 90, 50, true), true);
+
+  const pilot = read("games/core-pilot/index.html");
+  assert.ok(pilot.includes("if (trackNearMiss(rock, dist, nearR, invuln <= 0))"));
+  assert.ok(pilot.includes("view.set(view.score + NEAR_POINTS)"));
+  assert.ok(pilot.includes('view.play("whoosh")'));
+  assert.ok(pilot.includes("view.fx.burst"));
+  assert.ok(pilot.includes('view.fx.pop(x, y, "NEAR MISS +" + NEAR_POINTS, PALETTE.cyan)'));
+  assert.equal(pilot.includes("view.add(10"), false);
+  assert.equal(pilot.includes("grazed"), false);
+
+  const glide = read("games/sky-glide/index.html");
+  assert.ok(glide.includes("trackNearMiss(thing, dist, nearR, this.hurt === 0)"));
+  assert.ok(glide.includes("view.set(view.score + NEAR_POINTS)"));
+  assert.ok(glide.includes('view.fx.pop(x, y, "NEAR MISS +" + NEAR_POINTS, PALETTE.cyan)'));
+  assert.equal(glide.includes("view.add(6"), false);
+  assert.equal(glide.includes("grazed"), false);
+  assert.equal(glide.includes("crossed"), false);
+});

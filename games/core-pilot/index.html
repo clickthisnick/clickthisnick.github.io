@@ -15,11 +15,13 @@ import { mountGame } from "/games/shared/shell.js";
 import { PALETTE, halo } from "/games/shared/theme.js";
 import { rampSpeed } from "/games/shared/tilt.js";
 import { tuningFor } from "/games/shared/tuning.js";
+import { trackNearMiss } from "/games/shared/near.js";
 
 const tune = tuningFor("core-pilot");
 const HIT_PENALTY = 100;
 const ORB_POINTS = 50;
 const SURVIVAL_POINTS = 10;
+const NEAR_POINTS = 10;
 const INVULN_S = 1.6;
 
 const world = { w: 0, h: 0 };
@@ -132,7 +134,9 @@ function spawnAsteroid(view) {
     size: 18 + Math.random() * 22,
     rot: Math.random() * Math.PI * 2,
     rotSpeed: (Math.random() - 0.5) * 0.08,
-    grazed: false
+    nearEligible: false,
+    inNear: false,
+    nearDone: false
   });
 }
 
@@ -144,6 +148,16 @@ function spawnOrb(view) {
     pulse: Math.random() * Math.PI * 2,
     life: 8 + Math.random() * 4
   });
+}
+
+function grantNearMiss(view, x, y) {
+  view.set(view.score + NEAR_POINTS);
+  if (whoosh <= 0) {
+    whoosh = 0.12;
+    view.play("whoosh");
+  }
+  view.fx.burst(x, y, PALETTE.cyan, 8);
+  view.fx.pop(x, y, "NEAR MISS +" + NEAR_POINTS, PALETTE.cyan);
 }
 
 function awardSurvival(view) {
@@ -362,19 +376,14 @@ const game = {
       const hitR = rock.size * 0.7 + ship.size * 0.55;
       const nearR = hitR + ship.size * 0.85;
       if (dist < hitR) {
+        rock.nearEligible = false;
         if (invuln <= 0) penalize(ship.x, ship.y);
         shatter(rock);
         asteroids.splice(i, 1);
         continue;
       }
-      const alongside = Math.abs(dy) < rock.size + ship.size * 0.35;
-      if (!rock.grazed && alongside && dist < nearR) {
-        rock.grazed = true;
-        view.add(10, (rock.x + ship.x) / 2, (rock.y + ship.y) / 2, PALETTE.cyan);
-        if (whoosh <= 0) {
-          whoosh = 0.12;
-          view.play("whoosh");
-        }
+      if (trackNearMiss(rock, dist, nearR, invuln <= 0)) {
+        grantNearMiss(view, (rock.x + ship.x) / 2, (rock.y + ship.y) / 2);
       }
     }
     for (let j = orbs.length - 1; j >= 0; j--) {

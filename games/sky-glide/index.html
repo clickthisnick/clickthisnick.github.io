@@ -16,8 +16,11 @@ import { PALETTE, halo } from "/games/shared/theme.js";
 import { glideSpeed, circlesHit } from "/games/shared/glide.js";
 import { rampSpeed, containSpeed } from "/games/shared/tilt.js";
 import { tuningFor } from "/games/shared/tuning.js";
+import { trackNearMiss } from "/games/shared/near.js";
 
 const tune = tuningFor("sky-glide");
+const NEAR_POINTS = 6;
+const NEAR_PAD = 36;
 
 const SKY = (function () {
   let seed = 20260101;
@@ -144,6 +147,25 @@ function drawBalloon(ctx, x, y) {
   ctx.stroke();
 }
 
+function makeThing(kind, x, y, r) {
+  return {
+    kind: kind,
+    x: x,
+    y: y,
+    r: r,
+    nearEligible: false,
+    inNear: false,
+    nearDone: false
+  };
+}
+
+function grantNearMiss(view, x, y) {
+  view.set(view.score + NEAR_POINTS);
+  view.play("whoosh");
+  view.fx.burst(x, y, PALETTE.cyan, 8);
+  view.fx.pop(x, y, "NEAR MISS +" + NEAR_POINTS, PALETTE.cyan);
+}
+
 function drawRing(ctx, x, y) {
   halo(ctx, x, y, 44, PALETTE.amber, 0.45);
   ctx.strokeStyle = PALETTE.amber;
@@ -199,10 +221,10 @@ const game = {
     if (!this.seeded) {
       this.seeded = true;
       this.things.push(
-        { kind: "tree", x: view.w * 0.22, y: view.h * 0.46, r: 22 },
-        { kind: "balloon", x: view.w * 0.78, y: view.h * 0.34, r: 20 },
-        { kind: "ring", x: view.w * 0.58, y: view.h * 0.56, r: 18 },
-        { kind: "bird", x: view.w * 0.4, y: view.h * 0.28, r: 16 }
+        makeThing("tree", view.w * 0.22, view.h * 0.46, 22),
+        makeThing("balloon", view.w * 0.78, view.h * 0.34, 20),
+        makeThing("ring", view.w * 0.58, view.h * 0.56, 18),
+        makeThing("bird", view.w * 0.4, view.h * 0.28, 16)
       );
     }
     this.elapsed += view.dt;
@@ -213,7 +235,7 @@ const game = {
     if (this.wait <= 0) {
       this.wait = 1.15;
       const kind = ["tree", "bird", "balloon", "ring"][Math.floor(Math.random() * 4)];
-      this.things.push({ kind: kind, x: 40 + Math.random() * (view.w - 80), y: view.safe - 20, r: kind === "ring" ? 18 : 20 });
+      this.things.push(makeThing(kind, 40 + Math.random() * (view.w - 80), view.safe - 20, kind === "ring" ? 18 : 20));
     }
     this.vx = rampSpeed(this.vx, view.stick.x, view.dt, tune.cruise, tune);
     const moved = containSpeed(this.x + this.vx * view.dt, this.vx, 0.08, 0.92);
@@ -228,19 +250,14 @@ const game = {
     for (let i = 0; i < this.things.length; i++) {
       const thing = this.things[i];
       thing.y += speed * view.dt;
+      const dist = Math.hypot(thing.x - px, thing.y - py);
+      const nearR = 16 + thing.r + NEAR_PAD;
       const hit = circlesHit(px, py, 16, thing.x, thing.y, thing.r);
-      const crossed = thing.y > py + 8 && thing.y - speed * view.dt <= py + 8;
-      const gap = Math.abs(thing.x - px);
-      const beside = gap > thing.r + 18 && gap < thing.r + 52;
       if (hit && thing.kind === "ring") {
         view.add(8, thing.x, thing.y, PALETTE.amber);
         this.boost = 2;
-      } else if (!hit && thing.kind !== "ring" && !thing.grazed && crossed && beside) {
-        thing.grazed = true;
-        view.add(6, thing.x, py, PALETTE.cyan);
-        view.play("whoosh");
-        keep.push(thing);
-      } else if (hit && this.hurt === 0) {
+      } else if (hit && thing.kind !== "ring" && this.hurt === 0) {
+        thing.nearEligible = false;
         view.add(-25, px, py);
         this.hurt = 1.1;
         this.tumble = 1;
@@ -249,8 +266,11 @@ const game = {
           this.lives = 3;
           view.add(-10, px, py - 24);
         }
-      } else if (thing.y < view.h + 40) {
-        keep.push(thing);
+      } else {
+        if (thing.kind !== "ring" && trackNearMiss(thing, dist, nearR, this.hurt === 0)) {
+          grantNearMiss(view, (thing.x + px) / 2, (thing.y + py) / 2);
+        }
+        if (thing.y < view.h + 40) keep.push(thing);
       }
     }
     this.things = keep;
