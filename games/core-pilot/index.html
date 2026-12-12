@@ -7,900 +7,400 @@
 <meta name="description" content="A plank exercise game. Tilt the phone to steer. Free Play counts up and Timed counts down.">
 <link rel="canonical" href="/games/core-pilot/">
 <link rel="stylesheet" href="/games/shared/game.css">
-<style>
-  * { box-sizing: border-box; }
-  html, body {
-    margin: 0;
-    height: 100%;
-    height: 100dvh;
-    background: #0a0a1a;
-    color: #fff;
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    overflow: hidden;
-    overscroll-behavior: none;
-    touch-action: none;
-  }
-  #stage {
-    position: fixed;
-    top: 0;
-    left: 0;
-    transform-origin: top left;
-    overflow: hidden;
-    background: #0a0a1a;
-  }
-  #gameCanvas {
-    display: block;
-    width: 100%;
-    height: 100%;
-    background: radial-gradient(ellipse at 50% 38%, rgba(123, 104, 238, 0.18) 0%, rgba(123, 104, 238, 0) 60%), linear-gradient(180deg, var(--g-bg-2) 0%, var(--g-bg-1) 55%, var(--g-bg-0) 100%);
-  }
-  #stage[data-layout="left"] .screen,
-  #stage[data-layout="right"] .screen { justify-content: flex-start; }
-  #stage[data-layout="left"] .screen h1,
-  #stage[data-layout="right"] .screen h1 { font-size: 30px; }
-  #stage[data-layout="left"] .screen p,
-  #stage[data-layout="right"] .screen p { font-size: 16px; }
-  #hud {
-    position: absolute;
-    top: 0;
-    left: 0;
-    right: 0;
-    z-index: 10;
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px;
-    padding:
-      max(8px, env(safe-area-inset-top))
-      max(10px, env(safe-area-inset-right))
-      8px
-      max(10px, env(safe-area-inset-left));
-    pointer-events: none;
-  }
-  .hud-stat {
-    margin: 0;
-    color: #fff;
-    font-size: 18px;
-    font-weight: 700;
-    text-shadow: 0 2px 4px rgba(0, 0, 0, 0.8);
-  }
-  #score.is-down { color: #ff4466; }
-  .clock-up, .clock-down {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.35em;
-    margin: 0;
-    padding: 6px 12px;
-    border-radius: 999px;
-    font-size: 20px;
-    font-weight: 800;
-    line-height: 1.2;
-    white-space: nowrap;
-    font-variant-numeric: tabular-nums;
-  }
-  .clock-up { color: #04241f; background: #7dffe8; }
-  .clock-down { color: #2a1600; background: #ffb020; }
-  .pause-btn {
-    position: absolute;
-    right: max(12px, env(safe-area-inset-right));
-    bottom: max(12px, env(safe-area-inset-bottom));
-    z-index: 12;
-    min-width: 112px;
-    min-height: 56px;
-    font-size: 22px;
-  }
-  .sheet {
-    position: absolute;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    z-index: 30;
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-    max-height: 100%;
-    overflow: auto;
-    padding: 16px 16px max(16px, env(safe-area-inset-bottom));
-    background: rgba(10, 10, 26, 0.97);
-  }
-  .sheet h2 { margin: 0; font-size: 28px; }
-  .sheet button, .sheet a.sheet-link {
-    width: 100%;
-    min-height: 48px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-  }
-  .sheet a.sheet-link { color: #9ad7ff; font-weight: 700; text-decoration: none; font-size: 18px; }
-  .settings-summary { margin: 0; color: #c9e7ff; font-weight: 700; }
-  #startScreen { overflow: hidden; gap: 6px; padding: 8px 10px; }
-  .stepper { display: flex; align-items: center; justify-content: center; gap: 8px; }
-  .stepper button, #durInput { min-width: 64px; min-height: 48px; font-size: 22px; text-align: center; }
-  #durValue { min-width: 84px; }
-  #durInput { width: 84px; border: 0; border-radius: 999px; color: #0a0a1a; background: #fff; font-weight: 800; }
-  .count-overlay { position: absolute; inset: 0; z-index: 25; display: flex; align-items: center; justify-content: center; background: rgba(7, 7, 18, 0.78); }
-  .count-overlay p { margin: 0; font-size: min(28vh, 140px); font-weight: 800; line-height: 1; color: #7dffe8; }
-  #stage[data-layout="90"] #startScreen, #stage[data-layout="270"] #startScreen {
-    display: grid; grid-template-columns: 1fr 1fr; align-items: center; justify-items: center; overflow: hidden; gap: 6px 10px;
-  }
-  #stage[data-layout="90"] .start-play, #stage[data-layout="270"] .start-play,
-  #stage[data-layout="90"] .start-options, #stage[data-layout="270"] .start-options {
-    display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 0;
-  }
-  #stage[data-layout="90"] #gameBlurb, #stage[data-layout="270"] #gameBlurb { display: none; }
-  .play-row { display: flex; align-items: center; justify-content: center; gap: 12px; width: min(100%, 420px); }
-  .play-btn { min-height: 84px; min-width: 58%; font-size: 32px; }
-  .rotate-btn, .rotate-row { min-width: 84px; min-height: 84px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
-  .rotate-row { width: 100%; min-height: 56px; font-size: 20px; }
-  #stage[data-layout="90"] .screen, #stage[data-layout="270"] .screen { justify-content: flex-start; }
-  button {
-    min-height: 48px;
-    min-width: 48px;
-    padding: 10px 18px;
-    font: 700 18px/1.2 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    color: #0a0a1a;
-    background: linear-gradient(90deg, #00f0ff, #7b68ee);
-    border: none;
-    border-radius: 999px;
-    cursor: pointer;
-  }
-  button:active { transform: scale(0.97); }
-  button:focus-visible, a:focus-visible {
-    outline: 3px solid #fff;
-    outline-offset: 3px;
-  }
-  .choices {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: center;
-    gap: 8px;
-  }
-  .choices button { margin: 0; }
-  .choices button[aria-pressed="false"] { opacity: 0.5; }
-  .choices button[aria-pressed="true"] {
-    opacity: 1;
-    box-shadow: 0 0 0 3px #fff;
-  }
-  .screen {
-    position: absolute;
-    inset: 0;
-    z-index: 20;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 10px;
-    overflow-y: auto;
-    -webkit-overflow-scrolling: touch;
-    touch-action: pan-y;
-    text-align: center;
-    padding:
-      max(16px, env(safe-area-inset-top))
-      max(16px, env(safe-area-inset-right))
-      max(20px, env(safe-area-inset-bottom))
-      max(16px, env(safe-area-inset-left));
-    background: rgba(10, 10, 26, 0.94);
-  }
-  [hidden] { display: none !important; }
-  .screen h1 {
-    margin: 0;
-    font-size: 40px;
-    line-height: 1.1;
-    background: linear-gradient(90deg, #00f0ff, #7b68ee);
-    -webkit-background-clip: text;
-    background-clip: text;
-    -webkit-text-fill-color: transparent;
-  }
-  .screen h1.celebrate {
-    background: #7dffe8;
-    color: #04241f;
-    -webkit-text-fill-color: #04241f;
-    border-radius: 16px;
-    padding: 8px 18px;
-  }
-  .screen p {
-    max-width: 36rem;
-    margin: 0;
-    font-size: 18px;
-    line-height: 1.35;
-  }
-  .screen p.clock-up,
-  .screen p.clock-down {
-    font-size: 20px;
-    font-weight: 800;
-  }
-  .primary { margin-top: 6px; padding: 14px 32px; font-size: 20px; }
-  .scoreBig { font-size: 36px; font-weight: 800; }
-  .back-link {
-    display: inline-flex;
-    align-items: center;
-    min-height: 44px;
-    color: #9ad7ff;
-    font-size: 18px;
-  }
-  .sr-only {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    padding: 0;
-    margin: -1px;
-    overflow: hidden;
-    clip: rect(0, 0, 0, 0);
-    white-space: nowrap;
-    border: 0;
-  }
-  body.is-hit::after {
-    content: "";
-    position: fixed;
-    inset: 0;
-    z-index: 15;
-    pointer-events: none;
-    background: rgba(255, 40, 60, 0.2);
-    box-shadow: inset 0 0 0 10px rgba(255, 50, 70, 0.95);
-  }
-  @media (orientation: landscape), (max-height: 520px) {
-    .screen { justify-content: flex-start; }
-    .screen h1 { font-size: 30px; }
-    .screen p { font-size: 16px; }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .screen h1.celebrate { transition: none; }
-  }
-</style>
 </head>
-<body data-running="false">
-<div id="stage">
+<body>
 <canvas id="gameCanvas">Core Pilot draws the ship, orbs, and asteroids here.</canvas>
-<div id="startScreen" class="screen">
-  <div class="start-play">
-    <a class="back-link" href="/games/">Back</a>
-    <h1>Core Pilot</h1>
-    <p id="startSummary" class="settings-summary"></p>
-    <div class="play-row">
-      <button type="button" id="rotateBtn" class="rotate-btn" aria-label="Rotate"></button>
-      <button type="button" id="startBtn" class="play-btn">Play</button>
-      <button type="button" id="soundBtn" class="sound-btn" aria-pressed="true" aria-label="Sound on"></button>
-    </div>
-  </div>
-  <div class="start-options">
-    <p id="gameBlurb">Tilt the phone to steer. Collect orbs. A hit costs points, then you keep the plank.</p>
-    <div id="optionChips"></div>
-  </div>
-</div>
-<div id="countOverlay" class="count-overlay" hidden><p id="countNum">3</p></div>
-<div id="hud" hidden aria-hidden="true">
-  <p class="hud-stat">Score <span id="score">0</span></p>
-  <p class="hud-stat">Best <span id="best">None yet</span></p>
-  <p id="clock" class="clock-up"><span id="clockLabel">Elapsed</span> <span id="clockArrow">▲</span> <span id="clockTime">00:00</span></p>
-</div>
-<button type="button" id="pauseBtn" class="pause-btn" hidden>Pause</button>
-<div id="pauseSheet" class="sheet" hidden>
-  <p id="pauseSummary" class="settings-summary"></p>
-  <button type="button" id="resumeBtn">Resume</button>
-  <button type="button" id="pauseRotate" class="rotate-row">Rotate</button>
-  <button type="button" id="recenterBtn">Recenter</button>
-  <button type="button" id="restartBtn">Restart</button>
-  <a class="sheet-link" href="/games/">Back to games</a>
-</div>
-<p id="hitAnnounce" class="sr-only" aria-live="assertive"></p>
-
-
-<div id="summaryScreen" class="screen" hidden>
-  <h1 id="summaryTitle" tabindex="-1">Plank complete</h1>
-  <p id="summaryMode">Free Play</p>
-  <p id="newBest" hidden>You beat your best for this mode.</p>
-  <p id="finalClock" class="clock-up">Elapsed ▲ 00:00</p>
-  <p class="scoreBig">Score <span id="finalScore">0</span></p>
-  <p id="finalTime">Time 00:00</p>
-  <p>Best <span id="finalBest">None yet</span></p>
-  <button type="button" id="againBtn" class="primary">Play again</button>
-  <a class="back-link" href="/games/">All games</a>
-</div>
-</div>
-
 <script type="module">
-import { createAudio, SOUND_ICONS } from "/games/shared/audio.js";
+import { mountGame } from "/games/shared/shell.js";
 import { PALETTE, halo } from "/games/shared/theme.js";
-import { createTilt, applyStage, rampSpeed } from "/games/shared/tilt.js";
+import { rampSpeed } from "/games/shared/tilt.js";
 import { tuningFor } from "/games/shared/tuning.js";
-import { formatClock, clockParts, modeName } from "/games/shared/modes.js";
-import { bestKey, readBest, recordScore } from "/games/shared/best.js";
-import { readGameSettings, writeGameSettings, writeConsoleRotation, settingsSummary, renderOptions, nextRotation, runCountdown, ROTATE_ICON } from "/games/shared/menu.js";
 
-  var stage = document.getElementById("stage");
-  var canvas = document.getElementById("gameCanvas");
-  var ctx = canvas.getContext("2d");
-  var hud = document.getElementById("hud");
-  var scoreEl = document.getElementById("score");
-  var bestEl = document.getElementById("best");
-  var clockEl = document.getElementById("clock");
-  var clockLabelEl = document.getElementById("clockLabel");
-  var clockArrowEl = document.getElementById("clockArrow");
-  var clockTimeEl = document.getElementById("clockTime");
-  var pauseBtn = document.getElementById("pauseBtn");
-  var startScreen = document.getElementById("startScreen");
-  var pauseSheet = document.getElementById("pauseSheet");
-  var recenterBtn = document.getElementById("recenterBtn");
-  var tune = tuningFor("core-pilot");
-  var tilt = createTilt({ tuning: tune });
-  var audio = createAudio();
-  tilt.attachKeyboard();
-  tilt.attachPointer(canvas);
-  var hitAnnounce = document.getElementById("hitAnnounce");
-  var summaryScreen = document.getElementById("summaryScreen");
-  var summaryTitle = document.getElementById("summaryTitle");
-  var summaryMode = document.getElementById("summaryMode");
-  var newBestEl = document.getElementById("newBest");
-  var finalClock = document.getElementById("finalClock");
-  var finalScoreEl = document.getElementById("finalScore");
-  var finalTimeEl = document.getElementById("finalTime");
-  var finalBestEl = document.getElementById("finalBest");
-  var againBtn = document.getElementById("againBtn");
-  document.getElementById("rotateBtn").innerHTML = ROTATE_ICON;
-  document.getElementById("pauseRotate").insertAdjacentHTML("afterbegin", ROTATE_ICON);
-  var opened = readGameSettings("core-pilot");
-  tilt.setLayout(opened.rotation, false);
-  writeConsoleRotation(opened.rotation);
+const tune = tuningFor("core-pilot");
+const HIT_PENALTY = 100;
+const ORB_POINTS = 50;
+const SURVIVAL_POINTS = 10;
+const INVULN_S = 1.6;
 
-  var HIT_PENALTY = 100;
-  var ORB_POINTS = 50;
-  var SURVIVAL_POINTS = 10;
-  var INVULN_S = 1.6;
-  var SHAKE_S = 0.45;
-  var FLASH_S = 0.4;
+const world = { w: 0, h: 0 };
+const ship = { x: 0, y: 0, size: 28, vx: 0, vy: 0, bank: 0, thrust: 0 };
+let asteroids = [];
+let orbs = [];
+let debris = [];
+let exhaust = [];
+let invuln = 0;
+let age = 0;
+let awarded = 0;
+let spawnTimer = 0.6;
+let orbTimer = 1.2;
+let puff = 0;
+let whoosh = 0;
+let live = null;
 
-  var W = 0;
-  var H = 0;
-  var dpr = 1;
-  var mode = opened.mode;
-  var duration = opened.duration;
-  var running = false;
-  var paused = false;
-  var score = 0;
-  var elapsedMs = 0;
-  var awardedSeconds = 0;
-  var invuln = 0;
-  var shake = 0;
-  var flash = 0;
-  var tiltX = 0;
-  var tiltY = 0;
-  var shipVx = 0;
-  var shipVy = 0;
-  var spawnTimer = 0;
-  var orbTimer = 0;
-  var ship = { x: 0, y: 0, size: 28 };
-  var asteroids = [];
-  var orbs = [];
-  var particles = [];
-  var floaters = [];
-  var lastStamp = 0;
-
-  function elapsedSeconds() {
-    return elapsedMs / 1000;
+function scaleList(list, sx, sy) {
+  for (let i = 0; i < list.length; i++) {
+    list[i].x *= sx;
+    list[i].y *= sy;
   }
+}
 
-  function paintClock(el, labelEl, arrowEl, timeEl) {
-    var parts = clockParts(mode, elapsedSeconds(), duration);
-    el.className = parts.className;
-    if (labelEl) labelEl.textContent = parts.label;
-    if (arrowEl) arrowEl.textContent = parts.arrow;
-    if (timeEl) timeEl.textContent = parts.time;
-    else el.textContent = parts.text;
-  }
+function clampShip(view) {
+  const top = ship.size + view.safe;
+  const bottom = Math.max(top + ship.size, view.h - ship.size - 16);
+  const left = ship.size;
+  const right = Math.max(left + 1, view.w - ship.size);
+  if (ship.x < left) { ship.x = left; if (ship.vx < 0) ship.vx = 0; }
+  else if (ship.x > right) { ship.x = right; if (ship.vx > 0) ship.vx = 0; }
+  if (ship.y < top) { ship.y = top; if (ship.vy < 0) ship.vy = 0; }
+  else if (ship.y > bottom) { ship.y = bottom; if (ship.vy > 0) ship.vy = 0; }
+}
 
-  function paintHud() {
-    scoreEl.textContent = String(score);
-    var best = readBest(bestKey("core-pilot", mode, duration));
-    bestEl.textContent = best == null ? "None yet" : String(best);
-    paintClock(clockEl, clockLabelEl, clockArrowEl, clockTimeEl);
+function onResize(view) {
+  const prevW = world.w;
+  const prevH = world.h;
+  world.w = view.w;
+  world.h = view.h;
+  ship.size = Math.round(Math.max(22, Math.min(view.w, view.h) * 0.045));
+  if (!(prevW > 0) || !(prevH > 0)) {
+    ship.x = view.w * 0.5;
+    ship.y = view.h * 0.72;
+    clampShip(view);
+    return;
   }
+  const sx = view.w / prevW;
+  const sy = view.h / prevH;
+  ship.x *= sx;
+  ship.y *= sy;
+  scaleList(asteroids, sx, sy);
+  scaleList(orbs, sx, sy);
+  scaleList(debris, sx, sy);
+  scaleList(exhaust, sx, sy);
+  clampShip(view);
+}
 
-  function paintSummary() {
-    var line = settingsSummary(readGameSettings("core-pilot"));
-    document.getElementById("startSummary").textContent = line;
-    document.getElementById("pauseSummary").textContent = line;
-  }
-  function rotateGame() {
-    var next = writeGameSettings("core-pilot", { rotation: nextRotation(tilt.layout()) });
-    tilt.setLayout(next.rotation, false);
-    onResize();
-    paintSummary();
-  }
-  function showStart() {
-    running = false;
-    paused = false;
-    pauseSheet.hidden = true;
-    summaryScreen.hidden = true;
-    setRunning(false);
-    startScreen.hidden = false;
-    document.getElementById("startBtn").focus();
-  }
+function penalize(x, y) {
+  invuln = INVULN_S;
+  if (live) live.add(-HIT_PENALTY, x, y);
+}
 
-  function scaleList(list, sx, sy) {
-    for (var i = 0; i < list.length; i++) {
-      list[i].x *= sx;
-      list[i].y *= sy;
-    }
-  }
+function heat() {
+  return Math.min(1.6, age / 34);
+}
 
-  function hudLimit() {
-    return (hud ? hud.offsetHeight : 64) + 8;
-  }
-
-  function clampShip() {
-    var top = Math.min(ship.size + hudLimit(), H * 0.45);
-    var bottom = Math.max(top + ship.size, H - ship.size - 12);
-    var left = ship.size;
-    var right = W - ship.size;
-    if (ship.x < left) { ship.x = left; if (shipVx < 0) shipVx = 0; }
-    else if (ship.x > right) { ship.x = right; if (shipVx > 0) shipVx = 0; }
-    if (ship.y < top) { ship.y = top; if (shipVy < 0) shipVy = 0; }
-    else if (ship.y > bottom) { ship.y = bottom; if (shipVy > 0) shipVy = 0; }
-  }
-
-  function onResize() {
-    var place = applyStage(stage, tilt.layout(), window.innerWidth, window.innerHeight);
-    var nextW = place.w;
-    var nextH = place.h;
-    var nextDpr = Math.min(window.devicePixelRatio || 1, 3);
-    if (nextW === W && nextH === H && nextDpr === dpr) return;
-    var prevW = W;
-    var prevH = H;
-    W = nextW;
-    H = nextH;
-    dpr = nextDpr;
-    canvas.width = Math.round(W * dpr);
-    canvas.height = Math.round(H * dpr);
-    canvas.style.width = W + "px";
-    canvas.style.height = H + "px";
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ship.size = Math.round(Math.max(22, Math.min(W, H) * 0.045));
-    if (prevW > 0 && prevH > 0) {
-      var sx = W / prevW;
-      var sy = H / prevH;
-      ship.x *= sx;
-      ship.y *= sy;
-      scaleList(asteroids, sx, sy);
-      scaleList(orbs, sx, sy);
-      scaleList(particles, sx, sy);
-      scaleList(floaters, sx, sy);
-    } else {
-      ship.x = W / 2;
-      ship.y = H * 0.72;
-    }
-    clampShip();
-  }
-
-  function createParticles(x, y, color, count) {
-    for (var i = 0; i < count; i++) {
-      var a = Math.random() * Math.PI * 2;
-      var s = 1 + Math.random() * 3;
-      particles.push({
-        x: x,
-        y: y,
-        vx: Math.cos(a) * s,
-        vy: Math.sin(a) * s,
-        life: 1,
-        color: color
-      });
-    }
-  }
-
-  function penalize(x, y) {
-    score -= HIT_PENALTY;
-    invuln = INVULN_S;
-    shake = SHAKE_S;
-    flash = FLASH_S;
-    document.body.classList.add("is-hit");
-    scoreEl.classList.add("is-down");
-    scoreEl.textContent = String(score);
-    hitAnnounce.textContent = "Hit. Minus " + HIT_PENALTY + " points. Keep the plank.";
-    audio.play("hit");
-    createParticles(x, y, "#ff4466", 28);
-    floaters.push({ x: x, y: y - 24, text: "-" + HIT_PENALTY, life: 1, color: "#ff6677" });
-  }
-
-  function spawnAsteroid() {
-    var side = Math.random() < 0.5 ? -1 : 1;
-    var fromTop = Math.random() < 0.7;
-    var x;
-    var y;
-    var vx;
-    var vy;
-    if (fromTop) {
-      x = Math.random() * W;
-      y = -40;
-      vx = (Math.random() - 0.5) * 3;
-      vy = 1.5 + Math.random() * 2.5 + score / 500;
-    } else {
-      x = side < 0 ? -40 : W + 40;
-      y = Math.random() * H * 0.6;
-      vx = side * (1.5 + Math.random() * 2);
-      vy = 0.5 + Math.random() * 1.5;
-    }
-    asteroids.push({
-      x: x,
-      y: y,
-      vx: vx,
-      vy: vy,
-      size: 18 + Math.random() * 22,
-      rot: Math.random() * Math.PI * 2,
-      rotSpeed: (Math.random() - 0.5) * 0.08
+function shatter(rock) {
+  for (let i = 0; i < 6; i++) {
+    const ang = (i / 6) * Math.PI * 2 + Math.random() * 0.4;
+    const speed = 90 + Math.random() * 170;
+    debris.push({
+      x: rock.x,
+      y: rock.y,
+      vx: rock.vx * 60 + Math.cos(ang) * speed,
+      vy: rock.vy * 60 + Math.sin(ang) * speed,
+      rot: rock.rot,
+      spin: (Math.random() - 0.5) * 9,
+      size: rock.size * (0.18 + Math.random() * 0.2),
+      life: 0.5 + Math.random() * 0.35
     });
   }
+  if (debris.length > 48) debris.splice(0, debris.length - 48);
+}
 
-  function spawnOrb() {
-    orbs.push({
-      x: 40 + Math.random() * Math.max(1, W - 80),
-      y: hudLimit() + 10 + Math.random() * Math.max(1, H * 0.55),
-      size: 14,
-      pulse: Math.random() * Math.PI * 2,
-      life: 8 + Math.random() * 4
-    });
+function spawnAsteroid(view) {
+  const side = Math.random() < 0.5 ? -1 : 1;
+  const fromTop = Math.random() < 0.7;
+  const h = heat();
+  let x;
+  let y;
+  let vx;
+  let vy;
+  if (fromTop) {
+    x = Math.random() * view.w;
+    y = -40;
+    vx = (Math.random() - 0.5) * 3.2;
+    vy = 1.6 + Math.random() * 2.2 + h * 2;
+  } else {
+    x = side < 0 ? -40 : view.w + 40;
+    y = Math.random() * view.h * 0.55;
+    vx = side * (1.5 + Math.random() * 2 + h);
+    vy = 0.5 + Math.random() * 1.6;
   }
+  asteroids.push({
+    x: x,
+    y: y,
+    vx: vx,
+    vy: vy,
+    size: 18 + Math.random() * 22,
+    rot: Math.random() * Math.PI * 2,
+    rotSpeed: (Math.random() - 0.5) * 0.08,
+    grazed: false
+  });
+}
 
-  function setRunning(next) {
-    running = next;
-    document.body.dataset.running = next ? "true" : "false";
-    pauseBtn.hidden = !next;
-    hud.hidden = !next;
-    hud.setAttribute("aria-hidden", next ? "false" : "true");
+function spawnOrb(view) {
+  orbs.push({
+    x: 40 + Math.random() * Math.max(1, view.w - 80),
+    y: view.safe + 16 + Math.random() * Math.max(1, view.h * 0.5),
+    size: 14,
+    pulse: Math.random() * Math.PI * 2,
+    life: 8 + Math.random() * 4
+  });
+}
+
+function awardSurvival(view) {
+  const whole = Math.floor(age);
+  if (whole > awarded) {
+    const gain = (whole - awarded) * SURVIVAL_POINTS;
+    awarded = whole;
+    view.set(view.score + gain);
   }
+}
 
-  function finishSession() {
-    if (!running) return;
-    setRunning(false);
-    if (mode === "timed") elapsedMs = Math.min(elapsedMs, duration * 1000);
-    var result = recordScore("core-pilot", mode, duration, score);
-    summaryTitle.classList.toggle("celebrate", result.isNew);
-    summaryTitle.textContent = result.isNew ? "New best!" : "Plank complete";
-    newBestEl.hidden = !result.isNew;
-    summaryMode.textContent = modeName(mode, duration);
-    finalScoreEl.textContent = String(score);
-    finalTimeEl.textContent = "Time " + formatClock(elapsedSeconds());
-    finalBestEl.textContent = result.best == null ? "None yet" : String(result.best);
-    var parts = clockParts(mode, elapsedSeconds(), duration);
-    finalClock.className = parts.className;
-    finalClock.textContent = parts.text;
-    paused = false;
-    pauseSheet.hidden = true;
-    startScreen.hidden = true;
-    summaryScreen.hidden = false;
-    paintHud();
-    summaryTitle.focus();
+function stepParticles(dt) {
+  for (let i = debris.length - 1; i >= 0; i--) {
+    const bit = debris[i];
+    bit.life -= dt;
+    bit.vy += 320 * dt;
+    bit.x += bit.vx * dt;
+    bit.y += bit.vy * dt;
+    bit.rot += bit.spin * dt;
+    if (bit.life <= 0) debris.splice(i, 1);
   }
+  for (let j = exhaust.length - 1; j >= 0; j--) {
+    const puffBit = exhaust[j];
+    puffBit.life -= dt;
+    puffBit.x += puffBit.vx * dt;
+    puffBit.y += puffBit.vy * dt;
+    if (puffBit.life <= 0) exhaust.splice(j, 1);
+  }
+}
 
-  function startGame() {
-    score = 0;
-    elapsedMs = 0;
-    awardedSeconds = 0;
+function drawShip(ctx) {
+  const flick = 0.72 + Math.sin(age * 42) * 0.28;
+  const flame = (8 + ship.thrust * 26) * flick;
+  ctx.save();
+  ctx.translate(ship.x, ship.y);
+  ctx.rotate(ship.bank);
+  if (invuln > 0 && Math.floor(invuln * 14) % 2 === 0) ctx.globalAlpha = 0.35;
+  ctx.fillStyle = ship.thrust > 0.35 ? "#ffb020" : "#ff7a3a";
+  ctx.beginPath();
+  ctx.moveTo(-ship.size * 0.18, ship.size * 0.42);
+  ctx.lineTo(0, ship.size * 0.42 + flame);
+  ctx.lineTo(ship.size * 0.18, ship.size * 0.42);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = "#fff6d0";
+  ctx.beginPath();
+  ctx.moveTo(-ship.size * 0.08, ship.size * 0.46);
+  ctx.lineTo(0, ship.size * 0.46 + flame * 0.55);
+  ctx.lineTo(ship.size * 0.08, ship.size * 0.46);
+  ctx.closePath();
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(0, -ship.size);
+  ctx.lineTo(ship.size * 0.62, ship.size * 0.7);
+  ctx.lineTo(0, ship.size * 0.38);
+  ctx.lineTo(-ship.size * 0.62, ship.size * 0.7);
+  ctx.closePath();
+  ctx.fillStyle = PALETTE.cyan;
+  ctx.fill();
+  ctx.strokeStyle = "#ffffff";
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(0, -ship.size * 0.18, ship.size * 0.22, 0, Math.PI * 2);
+  ctx.fillStyle = "#eaffff";
+  ctx.fill();
+  ctx.restore();
+}
+
+function draw(view) {
+  const ctx = view.ctx;
+  ctx.fillStyle = "#ffffff";
+  for (let i = 0; i < 36; i++) {
+    const sx = (i * 137) % view.w;
+    const sy = (i * 97 + age * 22) % view.h;
+    ctx.globalAlpha = 0.25 + (i % 5) * 0.1;
+    ctx.fillRect(sx, sy, 2, 2);
+  }
+  ctx.globalAlpha = 1;
+  for (let e = 0; e < exhaust.length; e++) {
+    const bit = exhaust[e];
+    const t = Math.max(0, bit.life / 0.4);
+    ctx.globalAlpha = t;
+    ctx.fillStyle = bit.hot ? "#ffb020" : PALETTE.cyan;
+    ctx.beginPath();
+    ctx.arc(bit.x, bit.y, bit.size * t, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  for (let o = 0; o < orbs.length; o++) {
+    const orb = orbs[o];
+    const pulse = 1 + Math.sin(orb.pulse) * 0.15;
+    halo(ctx, orb.x, orb.y, orb.size * 2.4 * pulse, PALETTE.mint, 0.45);
+    ctx.fillStyle = PALETTE.mint;
+    ctx.beginPath();
+    ctx.arc(orb.x, orb.y, orb.size * pulse, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#ffffff";
+    ctx.beginPath();
+    ctx.arc(orb.x, orb.y, orb.size * 0.38 * pulse, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  for (let a = 0; a < asteroids.length; a++) {
+    const rock = asteroids[a];
+    ctx.save();
+    ctx.translate(rock.x, rock.y);
+    ctx.rotate(rock.rot);
+    halo(ctx, 0, 0, rock.size * 1.6, PALETTE.red, 0.12);
+    ctx.beginPath();
+    for (let k = 0; k < 8; k++) {
+      const ang = (k / 8) * Math.PI * 2;
+      const rad = rock.size * (0.7 + (k % 3) * 0.15);
+      if (k === 0) ctx.moveTo(Math.cos(ang) * rad, Math.sin(ang) * rad);
+      else ctx.lineTo(Math.cos(ang) * rad, Math.sin(ang) * rad);
+    }
+    ctx.closePath();
+    ctx.fillStyle = "#556677";
+    ctx.fill();
+    ctx.strokeStyle = "#8899aa";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.restore();
+  }
+  for (let d = 0; d < debris.length; d++) {
+    const bit = debris[d];
+    ctx.save();
+    ctx.translate(bit.x, bit.y);
+    ctx.rotate(bit.rot);
+    ctx.globalAlpha = Math.max(0, bit.life);
+    ctx.fillStyle = "#8899aa";
+    ctx.fillRect(-bit.size * 0.5, -bit.size * 0.35, bit.size, bit.size * 0.7);
+    ctx.restore();
+  }
+  ctx.globalAlpha = 1;
+  halo(ctx, ship.x, ship.y, ship.size * 2.6, PALETTE.cyan, 0.28);
+  drawShip(ctx);
+}
+
+const game = {
+  begin: function (view) {
+    live = view;
+    age = 0;
+    awarded = 0;
     invuln = 0;
-    shake = 0;
-    flash = 0;
+    whoosh = 0;
+    puff = 0;
     asteroids = [];
     orbs = [];
-    particles = [];
-    floaters = [];
+    debris = [];
+    exhaust = [];
+    ship.vx = 0;
+    ship.vy = 0;
+    ship.bank = 0;
+    ship.thrust = 0;
+    ship.x = view.w / 2;
+    ship.y = Math.min(view.h * 0.72, view.h - ship.size - 16);
     spawnTimer = 0.6;
     orbTimer = 1.2;
-    document.body.classList.remove("is-hit");
-    scoreEl.classList.remove("is-down");
-    hitAnnounce.textContent = "";
-    shipVx = 0;
-    shipVy = 0;
-    ship.x = W / 2;
-    ship.y = Math.min(H * 0.72, H - ship.size - 16);
-    paused = false;
-    pauseSheet.hidden = true;
-    startScreen.hidden = true;
-    summaryScreen.hidden = true;
-    setRunning(true);
-    clampShip();
-    paintHud();
-  }
-
-  function awardSurvival() {
-    var whole = Math.floor(elapsedMs / 1000);
-    if (whole > awardedSeconds) {
-      score += (whole - awardedSeconds) * SURVIVAL_POINTS;
-      awardedSeconds = whole;
+    clampShip(view);
+  },
+  layout: function (view) { onResize(view); },
+  step: function (view) {
+    live = view;
+    const dt = view.dt;
+    age += dt;
+    whoosh = Math.max(0, whoosh - dt);
+    invuln = Math.max(0, invuln - dt);
+    awardSurvival(view);
+    const speed = 420 * tune.boost;
+    ship.vx = rampSpeed(ship.vx, view.stick.x, dt, speed, tune);
+    ship.vy = rampSpeed(ship.vy, view.stick.y, dt, speed, tune);
+    ship.x += ship.vx * dt;
+    ship.y += ship.vy * dt;
+    clampShip(view);
+    const aim = Math.max(-1, Math.min(1, ship.vx / speed)) * 0.72;
+    ship.bank += (aim - ship.bank) * (1 - Math.exp(-dt / 0.13));
+    ship.thrust = Math.min(1, Math.hypot(ship.vx, ship.vy) / speed);
+    puff -= dt;
+    if (puff <= 0) {
+      puff = 0.03;
+      const backX = Math.sin(ship.bank);
+      const backY = Math.cos(ship.bank);
+      exhaust.push({
+        x: ship.x + backX * ship.size * 0.75,
+        y: ship.y + backY * ship.size * 0.75,
+        vx: backX * (50 + ship.thrust * 180) - ship.vx * 0.15,
+        vy: backY * (50 + ship.thrust * 180) - ship.vy * 0.15,
+        life: 0.22 + ship.thrust * 0.16,
+        size: 3 + ship.thrust * 5,
+        hot: ship.thrust > 0.45
+      });
+      if (exhaust.length > 28) exhaust.shift();
     }
-  }
-
-  function update(dt) {
-    if (!running || paused) return;
-    elapsedMs += dt * 1000;
-    if (mode === "timed" && elapsedMs >= duration * 1000) {
-      elapsedMs = duration * 1000;
-      awardSurvival();
-      paintHud();
-      finishSession();
-      return;
-    }
-    awardSurvival();
-    var stick = tilt.read();
-    tiltX = stick.x;
-    tiltY = stick.y;
-
-    var speed = 420 * tune.boost;
-    shipVx = rampSpeed(shipVx, tiltX, dt, speed, tune);
-    shipVy = rampSpeed(shipVy, tiltY, dt, speed, tune);
-    ship.x += shipVx * dt;
-    ship.y += shipVy * dt;
-    clampShip();
-
     spawnTimer -= dt;
     if (spawnTimer <= 0) {
-      spawnAsteroid();
-      spawnTimer = Math.max(0.45, 1.4 - score / 800);
+      spawnAsteroid(view);
+      spawnTimer = Math.max(0.34, 1.28 - heat() * 0.58);
     }
     orbTimer -= dt;
     if (orbTimer <= 0) {
-      spawnOrb();
-      orbTimer = 2.5 + Math.random() * 2;
+      spawnOrb(view);
+      orbTimer = 2.4 + Math.random() * 1.8;
     }
-
-    for (var i = asteroids.length - 1; i >= 0; i--) {
-      var a = asteroids[i];
-      a.x += a.vx * dt * 60;
-      a.y += a.vy * dt * 60;
-      a.rot += a.rotSpeed;
-      if (a.y > H + 80 || a.x < -80 || a.x > W + 80) {
+    for (let i = asteroids.length - 1; i >= 0; i--) {
+      const rock = asteroids[i];
+      rock.x += rock.vx * dt * 60;
+      rock.y += rock.vy * dt * 60;
+      rock.rot += rock.rotSpeed * dt * 60;
+      if (rock.y > view.h + 80 || rock.x < -80 || rock.x > view.w + 80) {
         asteroids.splice(i, 1);
         continue;
       }
-      var dx = a.x - ship.x;
-      var dy = a.y - ship.y;
-      if (Math.hypot(dx, dy) < a.size * 0.7 + ship.size * 0.6) {
+      const dx = rock.x - ship.x;
+      const dy = rock.y - ship.y;
+      const dist = Math.hypot(dx, dy);
+      const hitR = rock.size * 0.7 + ship.size * 0.55;
+      const nearR = hitR + ship.size * 0.85;
+      if (dist < hitR) {
         if (invuln <= 0) penalize(ship.x, ship.y);
+        shatter(rock);
         asteroids.splice(i, 1);
+        continue;
+      }
+      const alongside = Math.abs(dy) < rock.size + ship.size * 0.35;
+      if (!rock.grazed && alongside && dist < nearR) {
+        rock.grazed = true;
+        view.add(10, (rock.x + ship.x) / 2, (rock.y + ship.y) / 2, PALETTE.cyan);
+        if (whoosh <= 0) {
+          whoosh = 0.12;
+          view.play("whoosh");
+        }
       }
     }
-
-    for (var j = orbs.length - 1; j >= 0; j--) {
-      var o = orbs[j];
-      o.pulse += dt * 4;
-      o.life -= dt;
-      if (o.life <= 0) {
+    for (let j = orbs.length - 1; j >= 0; j--) {
+      const orb = orbs[j];
+      orb.pulse += dt * 4;
+      orb.life -= dt;
+      if (orb.life <= 0) {
         orbs.splice(j, 1);
         continue;
       }
-      if (Math.hypot(o.x - ship.x, o.y - ship.y) < o.size + ship.size) {
-        score += ORB_POINTS;
-        audio.play("catch");
-        floaters.push({ x: o.x, y: o.y - 24, text: "+" + ORB_POINTS, life: 1, color: PALETTE.mint });
-        createParticles(o.x, o.y, "#00ffaa", 16);
+      if (Math.hypot(orb.x - ship.x, orb.y - ship.y) < orb.size + ship.size * 0.7) {
+        view.add(ORB_POINTS, orb.x, orb.y, PALETTE.mint);
         orbs.splice(j, 1);
       }
     }
-
-    for (var p = particles.length - 1; p >= 0; p--) {
-      particles[p].x += particles[p].vx;
-      particles[p].y += particles[p].vy;
-      particles[p].life -= dt * 2;
-      if (particles[p].life <= 0) particles.splice(p, 1);
-    }
-    for (var f = floaters.length - 1; f >= 0; f--) {
-      floaters[f].y -= 36 * dt;
-      floaters[f].life -= dt;
-      if (floaters[f].life <= 0) floaters.splice(f, 1);
-    }
-
-    invuln = Math.max(0, invuln - dt);
-    shake = Math.max(0, shake - dt);
-    flash = Math.max(0, flash - dt);
-    if (flash === 0) {
-      document.body.classList.remove("is-hit");
-      scoreEl.classList.remove("is-down");
-    }
-    paintHud();
+    stepParticles(dt);
+    draw(view);
   }
+};
 
-  function drawShip() {
-    halo(ctx, ship.x, ship.y, ship.size * 3, PALETTE.cyan, 0.3);
-    ctx.save();
-    ctx.translate(ship.x, ship.y);
-    ctx.rotate(tiltX * 0.4);
-    if (invuln > 0) ctx.globalAlpha = Math.floor(invuln * 12) % 2 === 0 ? 0.3 : 1;
-    ctx.beginPath();
-    ctx.moveTo(0, -ship.size);
-    ctx.lineTo(ship.size * 0.6, ship.size * 0.7);
-    ctx.lineTo(0, ship.size * 0.4);
-    ctx.lineTo(-ship.size * 0.6, ship.size * 0.7);
-    ctx.closePath();
-    ctx.fillStyle = "#00ddff";
-    ctx.fill();
-    ctx.strokeStyle = "#ffffff";
-    ctx.lineWidth = 2;
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.arc(0, -ship.size * 0.2, ship.size * 0.25, 0, Math.PI * 2);
-    ctx.fillStyle = "#aaffff";
-    ctx.fill();
-    ctx.restore();
-  }
-
-  function draw() {
-    var reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, W, H);
-    if (shake > 0 && !reduce) {
-      var mag = 8 * (shake / SHAKE_S);
-      ctx.translate((Math.random() - 0.5) * 2 * mag, (Math.random() - 0.5) * 2 * mag);
-    }
-    ctx.fillStyle = "#ffffff";
-    for (var i = 0; i < 40; i++) {
-      var sx = (i * 137) % W;
-      var sy = (i * 97 + Date.now() * 0.02) % H;
-      ctx.globalAlpha = 0.3 + (i % 5) * 0.1;
-      ctx.fillRect(sx, sy, 2, 2);
-    }
-    ctx.globalAlpha = 1;
-
-    for (var o = 0; o < orbs.length; o++) {
-      var orb = orbs[o];
-      var pulse = 1 + Math.sin(orb.pulse) * 0.15;
-      ctx.beginPath();
-      ctx.arc(orb.x, orb.y, orb.size * pulse, 0, Math.PI * 2);
-      ctx.fillStyle = "#00ffcc";
-      ctx.shadowBlur = 20;
-      ctx.shadowColor = "#00ffcc";
-      ctx.fill();
-      ctx.shadowBlur = 0;
-      ctx.beginPath();
-      ctx.arc(orb.x, orb.y, orb.size * 0.4 * pulse, 0, Math.PI * 2);
-      ctx.fillStyle = "#ffffff";
-      ctx.fill();
-    }
-
-    for (var a = 0; a < asteroids.length; a++) {
-      var rock = asteroids[a];
-      ctx.save();
-      ctx.translate(rock.x, rock.y);
-      ctx.rotate(rock.rot);
-      halo(ctx, 0, 0, rock.size * 1.9, PALETTE.red, 0.1);
-      ctx.beginPath();
-      for (var k = 0; k < 8; k++) {
-        var ang = (k / 8) * Math.PI * 2;
-        var rad = rock.size * (0.7 + (k % 3) * 0.15);
-        var px = Math.cos(ang) * rad;
-        var py = Math.sin(ang) * rad;
-        if (k === 0) ctx.moveTo(px, py);
-        else ctx.lineTo(px, py);
-      }
-      ctx.closePath();
-      ctx.fillStyle = "#556677";
-      ctx.fill();
-      ctx.strokeStyle = "#8899aa";
-      ctx.lineWidth = 2;
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    drawShip();
-
-    for (var n = 0; n < particles.length; n++) {
-      var bit = particles[n];
-      ctx.globalAlpha = Math.max(0, bit.life);
-      ctx.fillStyle = bit.color;
-      ctx.beginPath();
-      ctx.arc(bit.x, bit.y, 3 * bit.life, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.globalAlpha = 1;
-    ctx.font = "700 22px sans-serif";
-    ctx.textAlign = "center";
-    for (var t = 0; t < floaters.length; t++) {
-      ctx.globalAlpha = Math.max(0, floaters[t].life);
-      ctx.fillStyle = floaters[t].color;
-      ctx.fillText(floaters[t].text, floaters[t].x, floaters[t].y);
-    }
-    ctx.globalAlpha = 1;
-
-    if (flash > 0) {
-      ctx.fillStyle = "rgba(255, 50, 70, " + (0.28 * flash / FLASH_S) + ")";
-      ctx.fillRect(-20, -20, W + 40, H + 40);
-    }
-  }
-
-  function loop(now) {
-    if (!lastStamp) lastStamp = now;
-    var dt = Math.min(0.05, (now - lastStamp) / 1000);
-    lastStamp = now;
-    if (!document.hidden) {
-      update(dt);
-      draw();
-    }
-    requestAnimationFrame(loop);
-  }
-
-  function engage(recenter) {
-    return tilt.requestPermission().then(function () {
-      tilt.start();
-      if (recenter) tilt.recenter();
-    });
-  }
-  function pauseGame() {
-    if (!running || paused) return;
-    paused = true;
-    pauseBtn.hidden = true;
-    paintSummary();
-    pauseSheet.hidden = false;
-    document.getElementById("resumeBtn").focus();
-  }
-  function resumeGame() {
-    paused = false;
-    pauseSheet.hidden = true;
-    pauseBtn.hidden = !running;
-    lastStamp = 0;
-  }
-  renderOptions(document.getElementById("optionChips"), {
-    slug: "core-pilot",
-    onChange: function (next) {
-      mode = next.mode;
-      duration = next.duration;
-      paintSummary();
-    }
-  });
-  paintSummary();
-  document.getElementById("rotateBtn").addEventListener("click", rotateGame);
-  document.getElementById("pauseRotate").addEventListener("click", rotateGame);
-  var soundBtn = document.getElementById("soundBtn");
-  function paintSound() {
-    var on = audio.enabled();
-    soundBtn.innerHTML = on ? SOUND_ICONS.on : SOUND_ICONS.off;
-    soundBtn.setAttribute("aria-label", on ? "Sound on" : "Sound off");
-    soundBtn.setAttribute("title", on ? "Sound on" : "Sound off");
-    soundBtn.setAttribute("aria-pressed", on ? "true" : "false");
-  }
-  soundBtn.addEventListener("click", function () {
-    audio.setEnabled(!audio.enabled());
-    audio.unlock();
-    paintSound();
-    audio.play("catch");
-  });
-  paintSound();
-  document.getElementById("startBtn").addEventListener("click", function () {
-    audio.unlock();
-    var locked = writeGameSettings("core-pilot", {});
-    mode = locked.mode;
-    duration = locked.duration;
-    startScreen.hidden = true;
-    engage(true).then(function () {
-      onResize();
-      runCountdown(document.getElementById("countOverlay"), document.getElementById("countNum"), function () {
-        audio.play("go");
-        startGame();
-      }, function () { audio.play("beep"); });
-    });
-  });
-  pauseBtn.addEventListener("click", pauseGame);
-  document.getElementById("resumeBtn").addEventListener("click", resumeGame);
-  recenterBtn.addEventListener("click", function () { tilt.recenter(); });
-  document.getElementById("restartBtn").addEventListener("click", showStart);
-  againBtn.addEventListener("click", showStart);
-  window.addEventListener("pagehide", function () {
-    if (running) recordScore("core-pilot", mode, duration, score);
-  });
-  window.addEventListener("keydown", function (e) {
-    if (running && e.key.indexOf("Arrow") === 0) e.preventDefault();
-    if (e.key === "Escape" && running) {
-      e.preventDefault();
-      if (paused) resumeGame();
-      else pauseGame();
-    }
-  });
-  window.addEventListener("resize", onResize);
-  window.addEventListener("orientationchange", onResize);
-  if (window.visualViewport) window.visualViewport.addEventListener("resize", onResize);
-  if (screen.orientation && screen.orientation.addEventListener) {
-    screen.orientation.addEventListener("change", onResize);
-  }
-  stage.addEventListener("pointerdown", function () { engage(false); });
-
-  onResize();
-  paintHud();
-  requestAnimationFrame(loop);
+mountGame({
+  slug: "core-pilot",
+  title: "Core Pilot",
+  blurb: "Tilt the phone to steer. Collect orbs. A hit costs points, then you keep the plank.",
+  game: game
+});
 </script>
 </body>
 </html>

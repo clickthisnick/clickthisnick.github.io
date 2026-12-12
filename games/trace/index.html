@@ -41,10 +41,22 @@ function multiplier(elapsed) {
   return band.start + (band.cap - band.start) * eased;
 }
 
+function trailColor(acc) {
+  if (acc > 0.75) return PALETTE.mint;
+  if (acc > 0.4) return PALETTE.amber;
+  return PALETTE.red;
+}
+
 const game = {
   phase: 0,
   elapsed: 0,
   on: 0,
+  run: 0,
+  marks: 0,
+  bonus: 0,
+  shape: 0,
+  wasOn: false,
+  breakT: 0,
   trail: [],
   sx: 0,
   sy: 0,
@@ -53,6 +65,12 @@ const game = {
     this.phase = 0;
     this.elapsed = 0;
     this.on = 0;
+    this.run = 0;
+    this.marks = 0;
+    this.bonus = 0;
+    this.shape = 0;
+    this.wasOn = false;
+    this.breakT = 0;
     this.trail = [];
     this.placed = false;
   },
@@ -61,18 +79,26 @@ const game = {
     const cy = (view.h + view.safe) / 2;
     const rx = Math.min(view.w * 0.4, Math.max(40, view.w * 0.28));
     const ry = Math.max(30, (view.h - view.safe) * 0.22);
-    return {
-      x: cx + Math.sin(time * OLD_X) * rx,
-      y: cy + Math.sin(time * OLD_Y) * ry,
-      cx: cx,
-      cy: cy,
-      rx: rx,
-      ry: ry
-    };
+    const shape = this.shape;
+    let x = cx + Math.sin(time * OLD_X) * rx;
+    let y = cy + Math.sin(time * OLD_Y) * ry;
+    if (shape === 1) {
+      x = cx + Math.sin(time * OLD_X) * rx;
+      y = cy + Math.cos(time * OLD_X) * ry;
+    } else if (shape === 2) {
+      x = cx + Math.sin(time * OLD_X) * rx;
+      y = cy + Math.sin(time * OLD_Y) * Math.cos(time * OLD_X) * ry;
+    } else if (shape === 3) {
+      x = cx + Math.sin(time * OLD_Y) * rx;
+      y = cy + Math.sin(time * OLD_X * 2) * ry * 0.85;
+    }
+    return { x: x, y: y, cx: cx, cy: cy, rx: rx, ry: ry };
   },
   step: function (view) {
     this.elapsed += view.dt;
+    this.breakT = Math.max(0, this.breakT - view.dt);
     this.phase += view.dt * multiplier(this.elapsed);
+    const nextShape = Math.floor(this.on / 14) % 4;
     const raw = this.point(view, this.phase);
     if (!this.placed) {
       this.sx = raw.x;
@@ -88,33 +114,72 @@ const game = {
       x: target.cx + view.stick.x * target.rx,
       y: target.cy + view.stick.y * target.ry
     };
-    const near = Math.hypot(cursor.x - target.x, cursor.y - target.y) < Math.max(28, view.w * 0.06);
-    if (near) this.on += view.dt;
-    view.set(Math.floor(this.on * 10));
-    this.trail.push({ x: target.x, y: target.y });
-    if (this.trail.length > 48) this.trail.shift();
+    const gate = Math.max(28, view.w * 0.06);
+    const dist = Math.hypot(cursor.x - target.x, cursor.y - target.y);
+    const near = dist < gate;
+    const acc = Math.max(0, 1 - dist / (gate * 1.8));
+    if (near) {
+      this.on += view.dt;
+      this.run += view.dt;
+      this.wasOn = true;
+      view.hum(180 + Math.min(this.run, 12) * 30, 0.03 + Math.min(this.run, 8) * 0.006);
+    } else {
+      if (this.wasOn) {
+        view.miss();
+        view.fx.pop(cursor.x, cursor.y - 16, "BREAK", PALETTE.red);
+        view.fx.burst(cursor.x, cursor.y, PALETTE.red, 10);
+        this.run = 0;
+        this.marks = 0;
+        this.breakT = 0.35;
+      }
+      this.wasOn = false;
+      view.hum(0, 0);
+    }
+    if (nextShape !== this.shape) {
+      this.shape = nextShape;
+      view.fx.burst(target.x, target.y, PALETTE.violet, 18);
+    }
+    const mark = Math.floor(this.run / 8);
+    if (mark > this.marks) {
+      this.bonus += 8 * (mark - this.marks);
+      this.marks = mark;
+      view.boost(target.x, target.y, PALETTE.mint);
+    }
+    view.set(Math.floor(this.on * 10) + this.bonus);
+    this.trail.push({ x: target.x, y: target.y, acc: near ? Math.max(acc, 0.8) : acc });
+    if (this.trail.length > 56) this.trail.shift();
     const ctx = view.ctx;
-    ctx.strokeStyle = "#243044";
     ctx.lineWidth = 10;
     ctx.lineJoin = "round";
-    ctx.beginPath();
-    for (let i = 0; i < this.trail.length; i++) {
-      if (i === 0) ctx.moveTo(this.trail[i].x, this.trail[i].y);
-      else ctx.lineTo(this.trail[i].x, this.trail[i].y);
+    ctx.lineCap = "round";
+    for (let i = 1; i < this.trail.length; i++) {
+      ctx.strokeStyle = trailColor(this.trail[i].acc);
+      ctx.globalAlpha = 0.35 + 0.65 * (i / this.trail.length);
+      ctx.beginPath();
+      ctx.moveTo(this.trail[i - 1].x, this.trail[i - 1].y);
+      ctx.lineTo(this.trail[i].x, this.trail[i].y);
+      ctx.stroke();
     }
-    ctx.stroke();
+    ctx.globalAlpha = 1;
     halo(ctx, target.x, target.y, 46, PALETTE.amber, 0.55);
     ctx.fillStyle = PALETTE.amber;
     ctx.beginPath();
     ctx.arc(target.x, target.y, 14, 0, Math.PI * 2);
     ctx.fill();
-    glow(ctx, near ? PALETTE.mint : PALETTE.cyan, 14, function () {
-      ctx.strokeStyle = near ? PALETTE.mint : "#ffffff";
+    const ring = this.breakT > 0 ? PALETTE.red : near ? PALETTE.mint : PALETTE.cyan;
+    glow(ctx, ring, 14, function () {
+      ctx.strokeStyle = ring;
       ctx.lineWidth = 4;
       ctx.beginPath();
       ctx.arc(cursor.x, cursor.y, 22, 0, Math.PI * 2);
       ctx.stroke();
     });
+    const meter = Math.min(1, this.run / 8);
+    const barW = Math.min(220, view.w - 32);
+    ctx.fillStyle = "#1c2740";
+    ctx.fillRect(16, view.h - 36, barW, 12);
+    ctx.fillStyle = near ? PALETTE.mint : PALETTE.amber;
+    ctx.fillRect(16, view.h - 36, barW * meter, 12);
     ctx.fillStyle = "#fff";
     ctx.font = "700 20px sans-serif";
     ctx.textAlign = "left";

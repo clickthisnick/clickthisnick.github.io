@@ -27,8 +27,27 @@ export const SOUNDS = {
     { at: 0, len: 0.09, hz: 523, type: "triangle", vol: 0.14 },
     { at: 0.08, len: 0.09, hz: 659, type: "triangle", vol: 0.14 },
     { at: 0.16, len: 0.16, hz: 784, type: "triangle", vol: 0.14 }
+  ],
+  miss: [
+    { at: 0, len: 0.14, hz: 240, type: "triangle", vol: 0.1, to: 110 }
+  ],
+  whoosh: [
+    { at: 0, len: 0.16, hz: 520, type: "sine", vol: 0.07, to: 150 }
   ]
 };
+
+/** Catch pitch climbs with a combo and stays in a musical range. */
+export function comboPitch(streak) {
+  const n = Math.max(0, streak | 0);
+  return 1 + Math.min(Math.max(0, n - 1), 12) * 0.055;
+}
+
+/** Combo pop-ups grow from ×2 upward and then stop getting bigger. */
+export function comboScale(streak) {
+  const n = streak | 0;
+  if (n < 2) return 1;
+  return 1 + Math.min(n - 2, 8) * 0.14;
+}
 
 const ICON_BASE = '<svg viewBox="0 0 24 24" width="36" height="36" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9H4z"/>';
 
@@ -66,6 +85,8 @@ export function createAudio(options) {
   let ctx = null;
   let master = null;
   let on = readSoundOn(opts.storage);
+  let humOsc = null;
+  let humGain = null;
 
   function Ctor() {
     if (opts.AudioContext) return opts.AudioContext;
@@ -124,6 +145,54 @@ export function createAudio(options) {
     }
   }
 
+  function stopHum() {
+    if (!humOsc || !ctx) {
+      humOsc = null;
+      humGain = null;
+      return;
+    }
+    try {
+      const t = ctx.currentTime;
+      if (humGain) humGain.gain.setTargetAtTime(0.0001, t, 0.02);
+      humOsc.stop(t + 0.08);
+    } catch (err) { /* already stopped */ }
+    humOsc = null;
+    humGain = null;
+  }
+
+  /**
+   * A soft sine that can rise while a hold is building.
+   * Pass hz 0 (or vol 0) to release it. Safe before unlock and when muted.
+   */
+  function hum(hz, vol) {
+    if (!on || !ctx || !master) return false;
+    const freq = Number(hz);
+    const volume = Math.max(0, Math.min(0.12, Number(vol) || 0));
+    try {
+      if (!(freq > 20) || volume <= 0.0001) {
+        stopHum();
+        return false;
+      }
+      if (!humOsc) {
+        humOsc = ctx.createOscillator();
+        humGain = ctx.createGain();
+        humOsc.type = "sine";
+        humGain.gain.setValueAtTime(0.0001, ctx.currentTime);
+        humOsc.connect(humGain);
+        humGain.connect(master);
+        humOsc.start();
+      }
+      const t = ctx.currentTime;
+      humOsc.frequency.setTargetAtTime(freq, t, 0.04);
+      humGain.gain.setTargetAtTime(volume, t, 0.05);
+      return true;
+    } catch (err) {
+      humOsc = null;
+      humGain = null;
+      return false;
+    }
+  }
+
   /** One short square-wave tick at any pitch, for rhythm games. */
   function tick(hz) {
     if (!on || !ctx || !master) return false;
@@ -139,10 +208,12 @@ export function createAudio(options) {
     unlock,
     play,
     tick,
+    hum,
     enabled: function () { return on; },
     setEnabled: function (next) {
       on = !!next;
       writeSoundOn(on, opts.storage);
+      if (!on) stopHum();
     },
     ready: function () { return !!ctx; }
   };

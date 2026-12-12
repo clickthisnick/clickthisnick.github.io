@@ -22,7 +22,7 @@ npm run check
 - Do not request fonts from Google. The used faces are subset WOFF2 files in `fonts/`, with their OFL licenses. News Cycle and Arvo have reserved names, so the subsets are `Body Gothic` and `Title Slab`.
 - Don't make visible UI changes unless asked.
 - Keep existing URLs working: `/`, `/blog/`, `/projects/`, `/contact/`, `/recruiters/`, `/hyREOVPtbabaoyLOQbqaserONMvsRMlt/`, `/404.html`, `/feed.xml`, `/2017/03/14/Pi-Day.html`. `/foo.html` was removed on purpose.
-- Exercise games live in `games/<slug>/index.html` and are listed on `games/index.html`. Follow `games/README.md`. Shared tilt, clock, best scores, and the plank shell are in `games/shared/`. Core Pilot is only at `/games/core-pilot/`.
+- Exercise games live in `games/<slug>/index.html` and are listed on `games/index.html`. Follow `games/README.md`. Shared tilt, clock, best scores, and the plank shell are in `games/shared/`. Core Pilot uses that shell and is only at `/games/core-pilot/`.
 - `/itinerary/` and `/dynamic-release-checklist/` are GitHub Pages project sites from other repositories. Link to them. Do not add those directories here.
 
 ## CI

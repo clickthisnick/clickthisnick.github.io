@@ -71,19 +71,38 @@ function drawSky(ctx, view, scroll, bank, time) {
 }
 
 
-function drawGlider(ctx, x, y) {
+function drawGlider(ctx, x, y, bank, squash) {
   halo(ctx, x + 9, y + 20, 34, "#000000", 0.55);
   halo(ctx, x, y, 60, PALETTE.cyan, 0.32);
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(bank);
+  ctx.scale(1 + squash, 1 - squash * 0.85);
   ctx.fillStyle = "#e8fbff";
   ctx.beginPath();
-  ctx.moveTo(x, y - 18);
-  ctx.lineTo(x + 28, y + 8);
-  ctx.lineTo(x, y);
-  ctx.lineTo(x - 28, y + 8);
+  ctx.moveTo(0, -18);
+  ctx.lineTo(28, 8);
+  ctx.lineTo(0, 0);
+  ctx.lineTo(-28, 8);
   ctx.closePath();
   ctx.fill();
   ctx.fillStyle = PALETTE.mint;
-  ctx.fillRect(x - 4, y - 6, 8, 18);
+  ctx.fillRect(-4, -6, 8, 18);
+  ctx.restore();
+}
+
+function drawLife(ctx, x, y, on) {
+  ctx.save();
+  ctx.globalAlpha = on ? 1 : 0.28;
+  ctx.fillStyle = on ? PALETTE.mint : "#ffffff";
+  ctx.beginPath();
+  ctx.moveTo(x, y - 9);
+  ctx.lineTo(x + 10, y + 5);
+  ctx.lineTo(x, y + 1);
+  ctx.lineTo(x - 10, y + 5);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
 }
 
 function drawTree(ctx, x, y) {
@@ -151,6 +170,12 @@ const game = {
   trail: 0,
   x: 0.5,
   vx: 0,
+  bank: 0,
+  tumble: 0,
+  travel: 0,
+  paid: 0,
+  tips: [],
+  spark: 0,
   begin: function () {
     this.scroll = 0;
     this.trail = 0;
@@ -163,6 +188,12 @@ const game = {
     this.lives = 3;
     this.x = 0.5;
     this.vx = 0;
+    this.bank = 0;
+    this.tumble = 0;
+    this.travel = 0;
+    this.paid = 0;
+    this.tips = [];
+    this.spark = 0;
   },
   step: function (view) {
     if (!this.seeded) {
@@ -188,6 +219,9 @@ const game = {
     const moved = containSpeed(this.x + this.vx * view.dt, this.vx, 0.08, 0.92);
     this.x = moved.pos;
     this.vx = moved.velocity;
+    const aim = Math.max(-1, Math.min(1, this.vx / tune.cruise)) * 0.7;
+    this.bank += (aim - this.bank) * (1 - Math.exp(-view.dt / 0.1));
+    this.tumble = Math.max(0, this.tumble - view.dt * 1.7);
     const px = this.x * view.w;
     const py = view.h * 0.72;
     const keep = [];
@@ -195,12 +229,21 @@ const game = {
       const thing = this.things[i];
       thing.y += speed * view.dt;
       const hit = circlesHit(px, py, 16, thing.x, thing.y, thing.r);
+      const crossed = thing.y > py + 8 && thing.y - speed * view.dt <= py + 8;
+      const gap = Math.abs(thing.x - px);
+      const beside = gap > thing.r + 18 && gap < thing.r + 52;
       if (hit && thing.kind === "ring") {
         view.add(8, thing.x, thing.y, PALETTE.amber);
         this.boost = 2;
+      } else if (!hit && thing.kind !== "ring" && !thing.grazed && crossed && beside) {
+        thing.grazed = true;
+        view.add(6, thing.x, py, PALETTE.cyan);
+        view.play("whoosh");
+        keep.push(thing);
       } else if (hit && this.hurt === 0) {
         view.add(-25, px, py);
         this.hurt = 1.1;
+        this.tumble = 1;
         this.lives -= 1;
         if (this.lives <= 0) {
           this.lives = 3;
@@ -211,9 +254,29 @@ const game = {
       }
     }
     this.things = keep;
+    this.travel += speed * view.dt;
+    const gained = Math.floor(this.travel / 24);
+    if (gained > this.paid) {
+      const n = gained - this.paid;
+      this.paid = gained;
+      view.set(view.score + n);
+    }
     const ctx = view.ctx;
     this.scroll += speed * view.dt;
     drawSky(ctx, view, this.scroll, this.x - 0.5, this.elapsed);
+    this.spark -= view.dt;
+    if (this.spark <= 0) {
+      this.spark = 0.045;
+      const c = Math.cos(this.bank);
+      const s = Math.sin(this.bank);
+      this.tips.push({ x: px - c * 26, y: py + 6 - s * 6, life: 0.38 });
+      this.tips.push({ x: px + c * 26, y: py + 6 + s * 6, life: 0.38 });
+      if (this.tips.length > 40) this.tips.splice(0, this.tips.length - 40);
+    }
+    for (let t = this.tips.length - 1; t >= 0; t--) {
+      this.tips[t].life -= view.dt;
+      if (this.tips[t].life <= 0) this.tips.splice(t, 1);
+    }
     this.trail -= view.dt;
     if (this.trail <= 0) {
       this.trail = this.boost > 0 ? 0.03 : 0.07;
@@ -226,11 +289,19 @@ const game = {
       else if (thing.kind === "balloon") drawBalloon(ctx, thing.x, thing.y);
       else drawRing(ctx, thing.x, thing.y);
     }
-    if (this.hurt === 0 || Math.floor(this.hurt * 10) % 2 === 0) drawGlider(ctx, px, py);
-    ctx.fillStyle = "#fff";
-    ctx.font = "700 20px sans-serif";
-    ctx.textAlign = "left";
-    ctx.fillText("Lives " + this.lives, 16, view.h - 24);
+    for (let tip = 0; tip < this.tips.length; tip++) {
+      const bit = this.tips[tip];
+      ctx.globalAlpha = Math.max(0, bit.life / 0.38);
+      ctx.fillStyle = tip % 2 ? PALETTE.mint : PALETTE.cyan;
+      ctx.beginPath();
+      ctx.arc(bit.x, bit.y, 3.5 * (bit.life / 0.38), 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    const squash = Math.min(0.24, Math.abs(this.bank) * 0.3);
+    const spin = this.bank + Math.sin(this.tumble * 14) * this.tumble * 0.65;
+    if (this.hurt === 0 || Math.floor(this.hurt * 10) % 2 === 0) drawGlider(ctx, px, py, spin, squash);
+    for (let life = 0; life < 3; life++) drawLife(ctx, 22 + life * 26, view.h - 28, life < this.lives);
   }
 };
 

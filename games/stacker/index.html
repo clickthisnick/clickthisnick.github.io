@@ -14,49 +14,116 @@
 import { mountGame } from "/games/shared/shell.js";
 import { PALETTE, halo } from "/games/shared/theme.js";
 
+const PERFECT_SLIP = 0.02;
+
 const game = {
   pieces: [],
+  scraps: [],
   mover: { x: 0.28, w: 0.44, dir: 1 },
   dropIn: 2.2,
+  dropMax: 2.2,
   still: 0,
   lastX: 0,
   leaned: false,
+  perfects: 0,
+  flash: 0,
   begin: function () {
     this.pieces = [];
+    this.scraps = [];
     this.mover = { x: 0.28, w: 0.44, dir: 1 };
+    this.perfects = 0;
+    this.flash = 0;
     this.arm();
   },
   arm: function () {
-    this.dropIn = Math.max(0.85, 2.2 - this.pieces.length * 0.07);
+    this.dropMax = Math.max(0.85, 2.2 - this.pieces.length * 0.07);
+    this.dropIn = this.dropMax;
     this.still = 0;
     this.leaned = false;
   },
+  metrics: function (view) {
+    const left = view.w * 0.08;
+    const width = view.w * 0.84;
+    const bh = Math.min(22, (view.h - view.safe - 40) / Math.max(8, this.pieces.length + 2));
+    const base = view.h - 28;
+    return { left: left, width: width, bh: bh, base: base };
+  },
+  scrap: function (x, w, y, vx) {
+    if (w <= 0.004) return;
+    this.scraps.push({
+      x: x,
+      w: w,
+      y: y,
+      vx: vx,
+      vy: 40,
+      rot: 0,
+      spin: (Math.random() - 0.5) * 7,
+      life: 1.15
+    });
+  },
   drop: function (view) {
     const prev = this.pieces[this.pieces.length - 1];
-    let x = this.mover.x;
-    let w = this.mover.w;
+    const rawX = this.mover.x;
+    const rawW = this.mover.w;
+    const m = this.metrics(view);
+    const y = m.base - (this.pieces.length + 1) * m.bh;
+    let x = rawX;
+    let w = rawW;
+    let perfect = false;
     if (prev) {
-      const left = Math.max(x, prev.x);
-      const right = Math.min(x + w, prev.x + prev.w);
-      w = right - left;
-      x = left;
+      perfect = Math.abs(rawX - prev.x) <= PERFECT_SLIP;
+      if (perfect) {
+        x = prev.x;
+        w = prev.w;
+      } else {
+        const left = Math.max(rawX, prev.x);
+        const right = Math.min(rawX + rawW, prev.x + prev.w);
+        w = right - left;
+        x = left;
+      }
     }
-    const fx = view.w * 0.08 + (x + w / 2) * view.w * 0.84;
-    const fy = typeof this.topY === "number" ? this.topY : undefined;
+    const fx = m.left + (x + w / 2) * m.width;
     if (w < 0.06) {
-      view.add(-20, view.w * 0.08 + (this.mover.x + this.mover.w / 2) * view.w * 0.84, fy);
+      this.scrap(rawX, rawW, y, (Math.random() - 0.5) * 80);
+      view.add(-20, m.left + (rawX + rawW / 2) * m.width, y);
       this.pieces = [];
+      this.perfects = 0;
       this.mover = { x: 0.28, w: 0.44, dir: this.mover.dir };
     } else {
+      if (prev && !perfect) {
+        if (rawX < x - 0.001) this.scrap(rawX, x - rawX, y, -70);
+        if (rawX + rawW > x + w + 0.001) this.scrap(x + w, rawX + rawW - (x + w), y, 70);
+        view.breakCombo();
+        this.perfects = 0;
+      }
       this.pieces.push({ x: x, w: w });
-      view.add(Math.max(5, Math.round(w * 30)), fx, fy);
+      const points = Math.max(5, Math.round(w * 30)) + (perfect ? this.perfects * 4 + 6 : 0);
+      if (perfect) this.perfects += 1;
+      view.add(points, fx, y, perfect ? PALETTE.amber : PALETTE.mint);
+      if (perfect) {
+        view.fx.pop(fx, y - 28, "PERFECT \u00d7" + this.perfects, PALETTE.amber, 1 + Math.min(this.perfects, 6) * 0.1);
+        this.flash = 0.22;
+      } else if (prev) {
+        view.breakCombo();
+      }
       this.mover = { x: x, w: w, dir: this.mover.dir };
     }
     this.arm();
   },
   step: function (view) {
+    const dt = view.dt;
+    this.flash = Math.max(0, this.flash - dt);
+    for (let s = this.scraps.length - 1; s >= 0; s--) {
+      const scrap = this.scraps[s];
+      scrap.vy += 900 * dt;
+      scrap.y += scrap.vy * dt;
+      scrap.x += (scrap.vx * dt) / Math.max(1, view.w);
+      scrap.rot += scrap.spin * dt;
+      scrap.life -= dt;
+      if (scrap.life <= 0 || scrap.y > view.h + 40) this.scraps.splice(s, 1);
+    }
     const speed = 0.32 + this.pieces.length * 0.05;
-    this.mover.x += this.mover.dir * speed * view.dt + view.stick.x * 0.7 * view.dt;
+    this.mover.x += this.mover.dir * speed * dt + view.stick.x * 0.7 * dt;
     if (this.mover.x < 0) { this.mover.x = 0; this.mover.dir = 1; }
     if (this.mover.x + this.mover.w > 1) {
       this.mover.x = 1 - this.mover.w;
@@ -65,38 +132,74 @@ const game = {
     const delta = Math.abs(view.stick.x - this.lastX);
     this.lastX = view.stick.x;
     if (Math.hypot(view.stick.x, view.stick.y) > 0.35) this.leaned = true;
-    if (this.leaned && delta < 0.05) this.still += view.dt;
+    if (this.leaned && delta < 0.05) this.still += dt;
     else this.still = 0;
-    this.dropIn -= view.dt;
+    this.dropIn -= dt;
     if (this.dropIn <= 0 || (this.leaned && this.still > 0.4)) this.drop(view);
     this.draw(view);
   },
   draw: function (view) {
     const ctx = view.ctx;
-    const left = view.w * 0.08;
-    const width = view.w * 0.84;
-    const bh = Math.min(22, (view.h - view.safe - 40) / Math.max(8, this.pieces.length + 2));
-    const base = view.h - 28;
-    this.topY = base - (this.pieces.length + 1) * bh;
+    const m = this.metrics(view);
+    const bh = m.bh;
     function rect(piece, y, color) {
       const g = ctx.createLinearGradient(0, y, 0, y + bh - 3);
       g.addColorStop(0, color);
       g.addColorStop(1, "rgba(7, 7, 19, 0.55)");
       ctx.fillStyle = color;
-      ctx.fillRect(left + piece.x * width, y, piece.w * width, bh - 3);
+      ctx.fillRect(m.left + piece.x * m.width, y, piece.w * m.width, bh - 3);
       ctx.fillStyle = g;
-      ctx.fillRect(left + piece.x * width, y, piece.w * width, bh - 3);
+      ctx.fillRect(m.left + piece.x * m.width, y, piece.w * m.width, bh - 3);
     }
     for (let i = 0; i < this.pieces.length; i++) {
-      rect(this.pieces[i], base - (i + 1) * bh, i % 2 ? "#3ad0ea" : "#1a8eaa");
+      rect(this.pieces[i], m.base - (i + 1) * bh, i % 2 ? "#3ad0ea" : "#1a8eaa");
     }
-    const mx = left + (this.mover.x + this.mover.w / 2) * width;
-    halo(ctx, mx, this.topY + bh / 2, Math.max(60, this.mover.w * width * 0.7), PALETTE.mint, 0.4);
-    rect(this.mover, this.topY, PALETTE.mint);
+    for (let s = 0; s < this.scraps.length; s++) {
+      const scrap = this.scraps[s];
+      ctx.save();
+      const sx = m.left + (scrap.x + scrap.w / 2) * m.width;
+      ctx.translate(sx, scrap.y + bh * 0.4);
+      ctx.rotate(scrap.rot);
+      ctx.globalAlpha = Math.max(0.2, scrap.life);
+      ctx.fillStyle = PALETTE.amber;
+      ctx.fillRect(-scrap.w * m.width / 2, -bh * 0.4, scrap.w * m.width, bh - 3);
+      ctx.restore();
+    }
+    ctx.globalAlpha = 1;
+    const topY = m.base - (this.pieces.length + 1) * bh;
+    const mx = m.left + (this.mover.x + this.mover.w / 2) * m.width;
+    halo(ctx, mx, topY + bh / 2, Math.max(60, this.mover.w * m.width * 0.7), PALETTE.mint, 0.4);
+    rect(this.mover, topY, PALETTE.mint);
+    const rad = Math.max(34, this.mover.w * m.width * 0.62);
+    const holdU = this.leaned ? Math.min(1, this.still / 0.4) : 0;
+    const timeU = 1 - Math.max(0, this.dropIn) / Math.max(0.01, this.dropMax);
+    ctx.lineCap = "round";
+    ctx.strokeStyle = "rgba(255,255,255,0.28)";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(mx, topY + bh * 0.5, rad, 0, Math.PI * 2);
+    ctx.stroke();
+    if (holdU > 0) {
+      ctx.strokeStyle = PALETTE.amber;
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.arc(mx, topY + bh * 0.5, rad, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * holdU);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = PALETTE.violet;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(mx, topY + bh * 0.5, rad + 8, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, timeU));
+    ctx.stroke();
+    if (this.flash > 0) {
+      ctx.fillStyle = "rgba(125, 255, 232, " + (0.22 * this.flash / 0.22) + ")";
+      ctx.fillRect(0, 0, view.w, view.h);
+    }
     ctx.fillStyle = "#fff";
     ctx.font = "700 20px sans-serif";
     ctx.textAlign = "left";
-    ctx.fillText("Layers " + this.pieces.length, 16, view.safe - 8);
+    const label = "Layers " + this.pieces.length + (this.perfects > 0 ? "   PERFECT \u00d7" + this.perfects : "");
+    ctx.fillText(label, 16, view.safe - 8);
   }
 };
 

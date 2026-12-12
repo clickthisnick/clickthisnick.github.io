@@ -12,7 +12,7 @@
 <canvas id="gameCanvas">Spotlight Hunt draws shapes and a flashlight circle here.</canvas>
 <script type="module">
 import { mountGame } from "/games/shared/shell.js";
-import { PALETTE, glow } from "/games/shared/theme.js";
+import { PALETTE, rgba } from "/games/shared/theme.js";
 import { makeScene, onTarget } from "/games/shared/hunt.js";
 import { rampSpeed, containSpeed } from "/games/shared/tilt.js";
 import { tuningFor } from "/games/shared/tuning.js";
@@ -42,6 +42,16 @@ function drawShape(ctx, obj, x, y, size) {
   ctx.stroke();
 }
 
+function studyFor(round) {
+  return Math.max(0.7, 2 - (round - 1) * 0.11);
+}
+
+function radiusFor(round, shown) {
+  const base = Math.max(46, 82 - (round - 1) * 4.5);
+  const flick = 1 + Math.sin(shown * 31) * 0.02 + Math.sin(shown * 57) * 0.012;
+  return base * flick;
+}
+
 const game = {
   scene: null,
   round: 1,
@@ -68,18 +78,20 @@ const game = {
     this.hold = 0;
   },
   step: function (view) {
-    this.shown += view.dt;
-    const dark = this.shown > 2;
+    const dt = view.dt;
+    this.shown += dt;
+    const study = studyFor(this.round);
+    const dark = this.shown > study;
     const ctx = view.ctx;
     const size = Math.max(22, Math.min(view.w, view.h) * 0.045);
     for (let i = 0; i < this.scene.objects.length; i++) {
       const obj = this.scene.objects[i];
       drawShape(ctx, obj, obj.x * view.w, view.safe + obj.y * (view.h - view.safe), size);
     }
-    this.vx = rampSpeed(this.vx, view.stick.x, view.dt, tune.cruise, tune);
-    this.vy = rampSpeed(this.vy, view.stick.y, view.dt, tune.cruise, tune);
-    const movedX = containSpeed(this.x + this.vx * view.dt, this.vx, 0.06, 0.94);
-    const movedY = containSpeed(this.y + this.vy * view.dt, this.vy, 0.08, 0.92);
+    this.vx = rampSpeed(this.vx, view.stick.x, dt, tune.cruise, tune);
+    this.vy = rampSpeed(this.vy, view.stick.y, dt, tune.cruise, tune);
+    const movedX = containSpeed(this.x + this.vx * dt, this.vx, 0.06, 0.94);
+    const movedY = containSpeed(this.y + this.vy * dt, this.vy, 0.08, 0.92);
     this.x = movedX.pos;
     this.vx = movedX.velocity;
     this.y = movedY.pos;
@@ -89,37 +101,52 @@ const game = {
     const target = this.scene.target;
     const tx = target.x * view.w;
     const ty = view.safe + target.y * (view.h - view.safe);
+    const radius = radiusFor(this.round, this.shown);
+    const huntLen = 12;
+    let remain = 1;
+    if (!dark) remain = 1 - this.shown / study;
+    else remain = 1 - Math.min(1, (this.shown - study) / huntLen);
     if (dark) {
       ctx.fillStyle = "#040610";
       ctx.fillRect(0, 0, view.w, view.h);
       ctx.save();
       ctx.globalCompositeOperation = "destination-out";
+      const hole = ctx.createRadialGradient(lx, ly, radius * 0.2, lx, ly, radius);
+      hole.addColorStop(0, "rgba(0,0,0,1)");
+      hole.addColorStop(0.55, "rgba(0,0,0,0.82)");
+      hole.addColorStop(0.82, "rgba(0,0,0,0.28)");
+      hole.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.fillStyle = hole;
       ctx.beginPath();
-      ctx.arc(lx, ly, 78, 0, Math.PI * 2);
+      ctx.arc(lx, ly, radius, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
-      for (let j = 0; j < this.scene.objects.length; j++) {
-        const obj = this.scene.objects[j];
-        const ox = obj.x * view.w;
-        const oy = view.safe + obj.y * (view.h - view.safe);
-        if (Math.hypot(ox - lx, oy - ly) < 78 + size) drawShape(ctx, obj, ox, oy, size);
-      }
-      glow(ctx, "#fff6c2", 18, function () {
-        ctx.strokeStyle = "#fff6c2";
-        ctx.lineWidth = 3;
-        ctx.beginPath();
-        ctx.arc(lx, ly, 78, 0, Math.PI * 2);
-        ctx.stroke();
-      });
-      if (onTarget(lx, ly, tx, ty, 78)) this.hold += view.dt;
-      else this.hold = Math.max(0, this.hold - view.dt * 0.4);
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+      const warm = ctx.createRadialGradient(lx, ly, 0, lx, ly, radius);
+      warm.addColorStop(0, rgba(PALETTE.amber, 0.2));
+      warm.addColorStop(0.6, rgba(PALETTE.amber, 0.06));
+      warm.addColorStop(1, rgba(PALETTE.amber, 0));
+      ctx.fillStyle = warm;
+      ctx.beginPath();
+      ctx.arc(lx, ly, radius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      if (onTarget(lx, ly, tx, ty, radius * 0.82)) this.hold += dt;
+      else this.hold = Math.max(0, this.hold - dt * 0.4);
       if (this.hold >= 1.5) {
-        view.add(15, tx, ty);
+        const took = this.shown - study;
+        const bonus = Math.max(0, Math.round((7 - took) * 2));
+        view.add(15 + bonus, tx, ty, PALETTE.amber);
+        if (bonus > 0) view.fx.pop(tx, ty - 28, "FAST", PALETTE.amber, 1.2);
         this.round += 1;
         this.next();
-      } else if (this.shown > 14) {
+        return;
+      } else if (this.shown > study + huntLen) {
+        view.miss();
         this.round += 1;
         this.next();
+        return;
       }
       ctx.strokeStyle = PALETTE.mint;
       ctx.lineWidth = 5;
@@ -127,6 +154,18 @@ const game = {
       ctx.arc(lx, ly, 28, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, this.hold / 1.5));
       ctx.stroke();
     }
+    const ringX = view.w - 36;
+    const ringY = view.safe + 8;
+    ctx.strokeStyle = "rgba(255,255,255,0.28)";
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(ringX, ringY, 16, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = remain < 0.25 ? PALETTE.red : PALETTE.amber;
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.arc(ringX, ringY, 16, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.max(0, remain));
+    ctx.stroke();
     ctx.fillStyle = "#fff";
     ctx.font = "700 22px sans-serif";
     ctx.textAlign = "left";
