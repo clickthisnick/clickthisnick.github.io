@@ -5,7 +5,7 @@ import { bestKey, readBest, recordScore } from "./best.js";
 import { createFx } from "./fx.js";
 import { createAudio, SOUND_ICONS } from "./audio.js";
 import { PALETTE, paintBackdrop } from "./theme.js";
-import { readGameSettings, writeGameSettings, writeConsoleRotation, settingsSummary, renderOptions, nextRotation, gameProfile, runCountdown, ROTATE_ICON } from "./menu.js";
+import { readGameSettings, writeGameSettings, writeConsoleRotation, markGameOpened, settingsSummary, renderOptions, nextRotation, gameProfile, runCountdown, ROTATE_ICON } from "./menu.js";
 
 function showBest(el, slug, mode, duration, extra) {
   const best = readBest(bestKey(slug, mode, duration, extra));
@@ -133,6 +133,7 @@ export function mountGame(opts) {
   tilt.attachPointer(canvas);
   tilt.setLayout(saved.rotation, false);
   writeConsoleRotation(saved.rotation);
+  markGameOpened();
 
   function paintSummary() {
     const line = settingsSummary(readGameSettings(slug), profile);

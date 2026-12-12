@@ -94,6 +94,11 @@
     paint();
   });
   window.addEventListener("resize", paint);
+  window.addEventListener("pageshow", function (e) {
+    if (!e.persisted) return;
+    turn = readConsoleRotation();
+    paint();
+  });
   paint();
 </script>
 <script>
