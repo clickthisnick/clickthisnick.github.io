@@ -7,6 +7,8 @@ const LEGACY_MODE = "games.settings.mode";
 const LEGACY_DURATION = "games.settings.duration";
 const LEGACY_SOUND = "games.settings.sound";
 export const CONSOLE_KEY = "games.settings.console";
+export const CONSOLE_SEEN_KEY = "games.settings.consoleAt";
+export const CONSOLE_WINDOW_MS = 2 * 60 * 60 * 1000;
 
 export { nextRotation };
 
@@ -74,8 +76,27 @@ export function clampDuration(value, fallback) {
   return Math.max(MIN_DURATION, Math.min(MAX_DURATION, n));
 }
 
-export function readConsoleRotation(storage) {
+/** True while the last game opened is under two hours old. A missing, corrupt, or future time is not. */
+export function consoleRotationLive(storage, now) {
+  const raw = get(storage, CONSOLE_SEEN_KEY);
+  if (raw === null || raw === "") return false;
+  const seen = Number(raw);
+  const clock = now == null ? Date.now() : Number(now);
+  if (!Number.isFinite(seen) || !Number.isFinite(clock)) return false;
+  return seen > 0 && seen <= clock && clock - seen < CONSOLE_WINDOW_MS;
+}
+
+/** The games list stays portrait until a game is opened, then follows the last rotation for two hours. */
+export function readConsoleRotation(storage, now) {
+  if (!consoleRotationLive(storage, now)) return 0;
   return normalizeLayout(get(storage, CONSOLE_KEY));
+}
+
+/** Call when a game opens. Starts, or restarts, the two hour window for the rotated games list. */
+export function markGameOpened(storage, now) {
+  const clock = now == null ? Date.now() : Number(now);
+  if (!Number.isFinite(clock)) return;
+  setItem(storage, CONSOLE_SEEN_KEY, Math.round(clock));
 }
 
 export function writeConsoleRotation(turn, storage) {

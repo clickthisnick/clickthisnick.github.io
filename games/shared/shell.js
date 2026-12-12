@@ -6,7 +6,7 @@ import { createFx, HITSTOP_SECONDS, prefersReducedMotion } from "./fx.js";
 import { createAudio, SOUND_ICONS, comboPitch, comboScale } from "./audio.js";
 import { createHaptics, HAPTIC_ICONS } from "./haptics.js";
 import { PALETTE, paintBackdrop } from "./theme.js";
-import { readGameSettings, writeGameSettings, writeConsoleRotation, settingsSummary, renderOptions, nextRotation, gameProfile, runCountdown, ROTATE_ICON } from "./menu.js";
+import { readGameSettings, writeGameSettings, writeConsoleRotation, markGameOpened, settingsSummary, renderOptions, nextRotation, gameProfile, runCountdown, ROTATE_ICON } from "./menu.js";
 
 /**
  * True when a tap on the playfield should pause.
@@ -246,6 +246,7 @@ export function mountGame(opts) {
   tilt.attachPointer(canvas);
   tilt.setLayout(saved.rotation, false);
   writeConsoleRotation(saved.rotation);
+  markGameOpened();
 
   function paintSummary() {
     const line = settingsSummary(readGameSettings(slug), profile);
