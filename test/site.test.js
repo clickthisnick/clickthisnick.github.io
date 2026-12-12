@@ -382,7 +382,7 @@ test("shared tilt steers from the plank baseline", async function () {
   const lean = tiltMod.steer(tiltMod.mapToScreen(8, 8, 0), { x: 0, y: 0 }, tiltMod.DEFAULT_TILT);
   assert.ok(lean.y > lean.x, JSON.stringify(lean));
   assert.ok(lean.y > 0.5 && lean.y < 1, JSON.stringify(lean));
-  assert.ok(lean.x > 0 && lean.x < 0.4, JSON.stringify(lean));
+  assert.equal(lean.x, 0.52);
   assert.deepEqual(tiltMod.steer({ x: 1, y: 1 }, { x: 0, y: 0 }, tiltMod.DEFAULT_TILT), { x: 0, y: 0 });
   assert.deepEqual(tiltMod.mapToScreen(0, 10, 90), { x: 0, y: -10 });
   assert.deepEqual(tiltMod.mapToScreen(0, 10, 270), { x: 0, y: 10 });
@@ -576,7 +576,7 @@ test("play settings summarize in one line", async function () {
   assert.equal(tuning.DEFAULT_TUNING.cruise, 2.4);
   assert.equal(tuning.tuningFor("core-pilot").accel, tuning.DEFAULT_TUNING.accel);
   assert.deepEqual(tuning.tuningFor("basket-catch"), tuning.DEFAULT_TUNING);
-  assert.equal(tuning.OVERRIDES.trace.sensitivityX, 4.62);
+  assert.equal(tuning.OVERRIDES.trace.sensitivityX, 1.93);
   assert.equal(tuning.tuningFor("trace").sensitivity, tuning.DEFAULT_TUNING.sensitivity);
   assert.equal(tuning.tuningFor("trace").sensitivityY, tuning.DEFAULT_TUNING.sensitivityY);
   const traceTune = tuning.tuningFor("trace");
@@ -586,19 +586,64 @@ test("play settings summarize in one line", async function () {
     win: { addEventListener() {}, screen: { orientation: { angle: 0, addEventListener() {} } } }
   });
   const traceSettings = traceTilt.settings();
-  assert.equal(traceSettings.sensitivityX, 4.62);
+  assert.equal(traceSettings.sensitivityX, 1.93);
   assert.equal(traceSettings.sensitivityY, 1.8);
   assert.equal(tiltMod.steer({ x: 8, y: 0 }, { x: 0, y: 0 }, traceSettings).x, 1);
   assert.equal(tiltMod.steer({ x: -8, y: 0 }, { x: 0, y: 0 }, traceSettings).x, -1);
   assert.equal(tiltMod.steer({ x: 10, y: 0 }, { x: 0, y: 0 }, traceSettings).x, 1);
   const almost = tiltMod.steer({ x: 7, y: 0 }, { x: 0, y: 0 }, traceSettings);
   assert.ok(almost.x > 0.8 && almost.x < 1, String(almost.x));
-  const plain = tiltMod.steer({ x: 8, y: 0 }, { x: 0, y: 0 }, { sensitivityX: 1, deadZone: 1.5, rangeX: 30 });
-  assert.ok(plain.x < 0.25, String(plain.x));
+  const plain = tiltMod.steer({ x: 8, y: 0 }, { x: 0, y: 0 }, tiltMod.DEFAULT_TILT);
+  assert.equal(plain.x, 0.52);
+  assert.equal(tiltMod.steer({ x: 14, y: 0 }, { x: 0, y: 0 }, tiltMod.DEFAULT_TILT).x, 1);
+  assert.equal(tiltMod.steer({ x: 13, y: 0 }, { x: 0, y: 0 }, tiltMod.DEFAULT_TILT).x, 0.92);
   const traceHtml = read("games/trace/index.html");
   assert.ok(traceHtml.includes("view.w * 0.28"));
   assert.ok(traceHtml.includes("view.w * 0.4"));
   assert.ok(traceHtml.includes("view.stick.x * target.rx"));
+});
+
+test("plank tilt reaches full left-right deflection at 14 degrees", async function () {
+  const tiltMod = await import(pathToFileURL(path.join(root, "games/shared/tilt.js")).href);
+  const tuning = await import(pathToFileURL(path.join(root, "games/shared/tuning.js")).href);
+  const s = tiltMod.DEFAULT_TILT;
+  assert.equal(s.deadZone, 1.5);
+  assert.equal(s.sensitivityX, 1);
+  assert.equal(s.rangeX, 12.5);
+  assert.equal(s.deadZone + s.rangeX / s.sensitivityX, 14);
+  const fullY = s.deadZone + s.rangeY / s.sensitivityY;
+  assert.ok(fullY > 9 && fullY < 9.5, String(fullY));
+
+  const steer = (x) => tiltMod.steer({ x: x, y: 0 }, { x: 0, y: 0 }, s).x;
+  assert.equal(steer(0), 0);
+  assert.equal(steer(1.5), 0);
+  assert.equal(steer(-1.5), 0);
+  assert.equal(steer(8), 0.52);
+  assert.equal(steer(-8), -0.52);
+  assert.equal(steer(7.75), 0.5);
+  assert.equal(steer(13), 0.92);
+  assert.equal(steer(14), 1);
+  assert.equal(steer(-14), -1);
+  assert.equal(steer(20), 1);
+  assert.equal(steer(13.9) < 1, true);
+
+  const half = tiltMod.tiltResponse(0.5);
+  assert.ok(half > 0.15 && half < 0.3, "half stick stays a fine adjustment, was " + half);
+  assert.equal(tiltMod.tiltResponse(steer(14)), 1);
+  assert.equal(tiltMod.rampSpeed(0, steer(14), 5, 100), 100);
+
+  const win = { addEventListener() {}, screen: { orientation: { angle: 0, addEventListener() {} } } };
+  const slugs = ["marble-maze", "tilt-snake", "stacker", "lean-simon", "basket-catch", "spirit-level", "sky-glide", "beat-lean", "lock-on", "spotlight-hunt", "core-pilot"];
+  for (const slug of slugs) {
+    assert.equal(tuning.tuningFor(slug).sensitivityX, undefined, slug);
+    const tilt = tiltMod.createTilt({ tuning: tuning.tuningFor(slug), storage: memoryStorage(), win: win });
+    assert.equal(tilt.settings().rangeX, 12.5, slug);
+    assert.equal(tilt.settings().sensitivityX, 1, slug);
+    assert.equal(tilt.settings().deadZone, 1.5, slug);
+  }
+  const trace = tiltMod.createTilt({ tuning: tuning.tuningFor("trace"), storage: memoryStorage(), win: win });
+  assert.equal(trace.settings().sensitivityX, 1.93);
+  assert.equal(tiltMod.steer({ x: 8, y: 0 }, { x: 0, y: 0 }, trace.settings()).x, 1);
 });
 
 test("tilt speed builds, then stops without overshoot", async function () {
@@ -689,6 +734,14 @@ test("every game uses the shared look, sound, and feedback", function () {
   assert.ok(shell.includes('id="hapticBtn"'));
   assert.ok(shell.includes("comboPitch"));
   assert.ok(shell.includes("confetti"));
+  assert.ok(shell.includes("summary-card"));
+  assert.ok(shell.includes('id="finalBestLine"'));
+  const css = read("games/shared/game.css");
+  assert.ok(css.includes("@media (max-height: 480px), (orientation: landscape) and (max-height: 500px)"));
+  assert.ok(css.includes("max-height: 100dvh"));
+  assert.ok(css.includes("overflow-y: auto"));
+  assert.ok(css.includes("env(safe-area-inset-bottom)"));
+  assert.ok(css.includes("#summaryScreen .summary-card"));
   assert.ok(read("games/marble-maze/index.html").includes("wallBlock"));
   assert.ok(read("games/sky-glide/index.html").includes("drawSky"));
 });
@@ -734,6 +787,111 @@ test("sound waits for a tap and remembers the mute choice", async function () {
   assert.equal(menu.soundOn("beat-lean", storage), true);
   audio.setEnabled(false);
   assert.equal(menu.soundOn("beat-lean", storage), false);
+});
+
+test("iOS Safari unlocks playback audio inside the gesture", async function () {
+  const audioMod = await import(pathToFileURL(path.join(root, "games/shared/audio.js")).href);
+  const shells = read("games/shared/shell.js");
+  assert.ok(shells.includes('addEventListener("pointerdown", armAudio)'));
+  assert.ok(shells.includes('addEventListener("touchstart", armAudio'));
+  assert.ok(read("games/shared/audio.js").includes('audioSession.type = "playback"'));
+  assert.ok(read("games/shared/audio.js").includes('"interrupted"'));
+
+  let resumes = 0;
+  let buffers = 0;
+  let started = 0;
+  const made = [];
+  const session = { type: "ambient" };
+  class FakeContext {
+    constructor() {
+      made.push(this);
+      this.currentTime = 0;
+      this.state = "suspended";
+      this.sampleRate = 44100;
+      this.destination = {};
+      this.events = {};
+    }
+    addEventListener(type, fn) { (this.events[type] = this.events[type] || []).push(fn); }
+    resume() {
+      resumes += 1;
+      this.state = "running";
+      return Promise.resolve();
+    }
+    createGain() {
+      return { gain: { value: 1, setValueAtTime() {}, setTargetAtTime() {}, exponentialRampToValueAtTime() {} }, connect() {} };
+    }
+    createBuffer() { buffers += 1; return { silence: true }; }
+    createBufferSource() {
+      return { connect() {}, start() { started += 1; } };
+    }
+    createOscillator() {
+      return {
+        frequency: { setValueAtTime() {}, setTargetAtTime() {}, exponentialRampToValueAtTime() {} },
+        connect() {},
+        start() {},
+        stop() {},
+      };
+    }
+  }
+  const audio = audioMod.createAudio({
+    storage: memoryStorage(),
+    AudioContext: FakeContext,
+    navigator: { audioSession: session },
+  });
+  assert.equal(made.length, 0);
+  assert.equal(audio.unlock(), true);
+  assert.equal(made.length, 1);
+  assert.equal(session.type, "playback");
+  assert.equal(resumes, 1);
+  assert.equal(buffers, 1);
+  assert.equal(started, 1);
+  audio.unlock();
+  assert.equal(made.length, 1);
+  assert.equal(buffers, 2, "a later tap primes silence again");
+  assert.equal(resumes, 1, "a running context is not resumed again");
+
+  const ctx = made[0];
+  ctx.state = "interrupted";
+  ctx.events.statechange.forEach((fn) => fn());
+  assert.equal(resumes, 2, "interrupted resumes on statechange");
+  ctx.state = "interrupted";
+  assert.equal(audio.play("beep"), true);
+  assert.ok(resumes >= 3, "play wakes an interrupted context");
+
+  const before = resumes;
+  audio.setEnabled(false);
+  ctx.state = "interrupted";
+  assert.equal(audio.play("beep"), false);
+  assert.equal(resumes, before, "mute still blocks sound");
+  audio.setEnabled(true);
+  assert.equal(audio.play("catch"), true);
+
+  const stubborn = { type: "ambient" };
+  Object.defineProperty(stubborn, "type", {
+    set() { throw new Error("nope"); },
+    get() { return "ambient"; },
+  });
+  let rejected = 0;
+  function onReject() { rejected += 1; }
+  class StuckContext extends FakeContext {
+    resume() {
+      return Promise.reject(new Error("needs a gesture"));
+    }
+  }
+  const stuck = audioMod.createAudio({
+    storage: memoryStorage(),
+    AudioContext: StuckContext,
+    navigator: { audioSession: stubborn },
+  });
+  process.on("unhandledRejection", onReject);
+  try {
+    assert.equal(stuck.unlock(), true);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(rejected, 0);
+  } finally {
+    process.off("unhandledRejection", onReject);
+  }
+  assert.equal(audioMod.createAudio({ AudioContext: null, storage: memoryStorage(), navigator: {} }).unlock(), false);
 });
 
 test("hits flash and shake, catches burst and pop, then it all settles", async function () {

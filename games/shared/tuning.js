@@ -21,9 +21,11 @@ export const DEFAULT_TUNING = {
 
 export const OVERRIDES = {
   trace: {
-    // Position, not speed. The shared range is 30° with a 1.5° dead zone.
-    // 30 / (8 - 1.5) is 4.615; 4.62 rounds it up so ±8° saturates and ±10° stays there.
-    sensitivityX: 4.62
+    // Position, not speed. Shared left/right is full at 14° (1.5° dead zone
+    // plus a 12.5° range). Trace still saturates at ±8° so the cursor can hold
+    // the edge of a shape, and ±10° stays there.
+    // 12.5 / (8 - 1.5) is 1.923; 1.93 rounds it up.
+    sensitivityX: 1.93
   }
 };
 
