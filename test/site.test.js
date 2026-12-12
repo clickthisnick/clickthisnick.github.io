@@ -736,6 +736,8 @@ test("every game uses the shared look, sound, and feedback", function () {
   assert.ok(shell.includes("confetti"));
   assert.ok(shell.includes("summary-card"));
   assert.ok(shell.includes('id="finalBestLine"'));
+  assert.ok(shell.includes('id="runStats" hidden'));
+  assert.ok(shell.includes("audio.pulse(0, 0)"));
   const css = read("games/shared/game.css");
   assert.ok(css.includes("@media (max-height: 480px), (orientation: landscape) and (max-height: 500px)"));
   assert.ok(css.includes("max-height: 100dvh"));
@@ -957,6 +959,7 @@ test("combo pitch rises, a hum can stop, and haptics no-op without vibrate", asy
   }
   const audio = audioMod.createAudio({ storage: memoryStorage(), AudioContext: FakeContext });
   assert.equal(audio.hum(440, 0.05), false);
+  assert.equal(audio.pulse(1, 0), false, "the pulse stays silent before unlock");
   audio.unlock();
   assert.equal(audio.hum(440, 0.05), true);
   assert.equal(audio.hum(520, 0.06), true);
@@ -988,6 +991,60 @@ test("combo pitch rises, a hum can stop, and haptics no-op without vibrate", asy
     navigator: { vibrate() { throw new Error("unsupported"); } },
   });
   assert.equal(throwing.bad(), false);
+});
+
+test("the arcade pulse stays under the effects, follows mute, and lifts in a rush", async function () {
+  const audioMod = await import(pathToFileURL(path.join(root, "games/shared/audio.js")).href);
+  const heard = [];
+  let stopped = 0;
+  class FakeContext {
+    constructor() {
+      this.currentTime = 0;
+      this.state = "running";
+      this.destination = {};
+      this.sampleRate = 44100;
+    }
+    createGain() {
+      return { gain: { value: 1, setValueAtTime() {}, setTargetAtTime() {}, exponentialRampToValueAtTime() {} }, connect() {} };
+    }
+    createBuffer() { return {}; }
+    createBufferSource() { return { connect() {}, start() {} }; }
+    createOscillator() {
+      const freq = { hz: 0, setValueAtTime(v) { freq.hz = v; }, setTargetAtTime() {}, exponentialRampToValueAtTime() {} };
+      const osc = {
+        type: "",
+        frequency: freq,
+        connect() {},
+        start() { heard.push(freq.hz); },
+        stop() { stopped += 1; },
+      };
+      return osc;
+    }
+  }
+  const storage = memoryStorage();
+  const audio = audioMod.createAudio({ storage, AudioContext: FakeContext });
+  assert.equal(audio.pulse(1, 0), false);
+  assert.equal(heard.length, 0);
+  audio.unlock();
+  assert.equal(audio.pulse(0.1, 0), true, "armed, waiting for the next beat");
+  assert.equal(heard.length, 0);
+  assert.equal(audio.pulse(0.4, 0), true);
+  assert.equal(heard.length, 2, "bass plus a quiet fifth");
+  assert.ok(heard[0] < 70);
+  assert.ok(heard[1] > heard[0]);
+  audio.pulse(0, 0);
+  assert.ok(stopped >= 2, "pause stops the voices");
+  const afterStop = heard.length;
+  assert.equal(audio.pulse(1, 1), true);
+  assert.ok(heard[afterStop] > heard[0], "rush lifts the bass");
+  audio.setEnabled(false);
+  assert.equal(storage.getItem("games.settings.sound"), "off");
+  const muted = heard.length;
+  assert.equal(audio.pulse(1, 1), false);
+  assert.equal(heard.length, muted);
+  audio.setEnabled(true);
+  assert.equal(audio.pulse(1, 0), true);
+  assert.ok(heard.length > muted);
 });
 
 test("tilt smoothing calms a shaky hold and still answers a real lean", async function () {
@@ -1139,14 +1196,152 @@ test("core pilot arcade upgrades stay tilt-only", function () {
     assert.fail("no end for " + name);
   }
 
-  const hit = fnBody(game, "resolveHit");
+  const hit = fnBody(game, "absorbOrPenalize");
   assert.ok(hit.includes('view.fx.pop(ship.x, ship.y - ship.size * 1.6, "SHIELD!", PALETTE.cyan, 1.15)'));
   assert.ok(hit.includes("shield > 0"));
-  assert.ok(hit.includes("SHIELD_INVULN"));
+  assert.equal(hit.includes("SHIELD_INVULN"), false);
+  assert.equal(hit.includes("invuln ="), false);
   assert.ok(hit.indexOf('"SHIELD!"') < hit.indexOf("penalize"));
   assert.equal(hit.includes("view.add"), false);
+  const resolve = fnBody(game, "resolveHit");
+  assert.ok(resolve.includes("absorbOrPenalize"));
+  assert.equal(resolve.includes("invuln ="), false);
+  assert.ok(fnBody(game, "grantMilestones").includes("view.set(view.score + mark.pts)"));
+  assert.equal(fnBody(game, "grantMilestones").includes("view.add"), false);
+  assert.ok(game.includes("30s! +50"));
+  assert.ok(game.includes("1 MINUTE! +100"));
+  assert.ok(game.includes("90s! +100"));
+  assert.ok(game.includes("2 MINUTES! +150"));
+  assert.ok(game.includes('return "Orbs " + orbsGot + " · Best ×" + bestCombo + " · Near " + nearCount'));
+  assert.ok(game.includes("const SWEEP_WARN = 1.1"));
+  assert.ok(game.includes("const STREAK_AURA = 4"));
+  assert.ok(game.includes("view.audio.pulse(dt, rush > 0 ? 1 : 0)"));
   const resize = fnBody(game, "onResize");
   assert.ok(resize.includes("stars"));
+  assert.ok(resize.includes("scaleSweeps"));
   assert.equal(resize.includes("score"), false);
   assert.equal(resize.includes("elapsedMs"), false);
+});
+
+test("a shield absorbs one hazard and the next still costs 100", function () {
+  const game = read("games/core-pilot/index.html");
+  assert.equal(game.includes("SHIELD_INVULN"), false);
+
+  function fnBody(source, name) {
+    const marker = "function " + name + "(";
+    const start = source.indexOf(marker);
+    assert.ok(start !== -1, marker);
+    const brace = source.indexOf("{", start);
+    let depth = 0;
+    for (let i = brace; i < source.length; i++) {
+      if (source[i] === "{") depth += 1;
+      else if (source[i] === "}") {
+        depth -= 1;
+        if (depth === 0) return source.slice(start, i + 1);
+      }
+    }
+    assert.fail("no end for " + name);
+  }
+
+  function constDecl(source, name) {
+    const marker = "const " + name + " = ";
+    const start = source.indexOf(marker);
+    assert.ok(start !== -1, marker);
+    return source.slice(start, source.indexOf(";", start) + 1);
+  }
+
+  const run = new Function(
+    "const PALETTE = { cyan: '#00f0ff', ink: '#ffffff', amber: '#ffb020', red: '#ff3b4e', violet: '#7b68ee' };\n" +
+    "let invuln = 0;\nlet shield = 0;\nlet debris = [];\nlet live = null;\n" +
+    "let age = 0;\nlet milestoneAt = 0;\n" +
+    "const ship = { x: 80, y: 120, size: 28 };\n" +
+    "const HIT_PENALTY = 100;\nconst INVULN_S = 1.6;\n" +
+    constDecl(game, "MILESTONES") + "\n" +
+    fnBody(game, "penalize") + "\n" +
+    fnBody(game, "shatter") + "\n" +
+    fnBody(game, "absorbOrPenalize") + "\n" +
+    fnBody(game, "resolveHit") + "\n" +
+    fnBody(game, "inSweep") + "\n" +
+    fnBody(game, "grantMilestones") + "\n" +
+    "return function () {\n" +
+    "  const pops = [];\n" +
+    "  const view = {\n" +
+    "    score: 250,\n" +
+    "    streak: 6,\n" +
+    "    breakCombo: function () { this.streak = 0; },\n" +
+    "    add: function (n) { this.score += n; },\n" +
+    "    set: function (n) { this.score = n; },\n" +
+    "    play: function () {},\n" +
+    "    fx: { burst: function () {}, pop: function (x, y, text) { pops.push(text); } }\n" +
+    "  };\n" +
+    "  live = view;\n" +
+    "  shield = 1;\n" +
+    "  invuln = 0;\n" +
+    "  const rock = function () { return { x: 80, y: 120, vx: 0, vy: 0, size: 20, rot: 0, nearEligible: true }; };\n" +
+    "  resolveHit(view, rock());\n" +
+    "  const first = { shield: shield, invuln: invuln, score: view.score, streak: view.streak, pops: pops.slice() };\n" +
+    "  resolveHit(view, rock());\n" +
+    "  const second = { shield: shield, invuln: invuln, score: view.score };\n" +
+    "  resolveHit(view, rock());\n" +
+    "  const duringGrace = view.score;\n" +
+    "  const sweep = { phase: 'fire', spent: false, axis: 'h', gap0: 240, gap1: 420 };\n" +
+    "  const blocked = inSweep(sweep, 80, 120, 12);\n" +
+    "  const safe = inSweep(sweep, 300, 300, 12);\n" +
+    "  const clear = inSweep(sweep, 80, 20, 12);\n" +
+    "  const warned = inSweep({ phase: 'warn', spent: false, axis: 'h', gap0: 240, gap1: 420 }, 80, 120, 12);\n" +
+    "  shield = 1;\n" +
+    "  invuln = 0;\n" +
+    "  const beforeSweep = view.score;\n" +
+    "  const absorbed = absorbOrPenalize(view, ship.x, ship.y);\n" +
+    "  const sweepShield = { absorbed: absorbed, shield: shield, invuln: invuln, score: view.score };\n" +
+    "  if (absorbed) sweep.spent = true;\n" +
+    "  const afterShield = inSweep(sweep, 80, 120, 12);\n" +
+    "  absorbOrPenalize(view, ship.x, ship.y);\n" +
+    "  const penalized = view.score;\n" +
+    "  age = 30;\n" +
+    "  const beforeMark = view.score;\n" +
+    "  grantMilestones(view);\n" +
+    "  const at30 = { score: view.score - beforeMark, pops: pops.slice() };\n" +
+    "  age = 120;\n" +
+    "  grantMilestones(view);\n" +
+    "  return {\n" +
+    "    first: first,\n" +
+    "    second: second,\n" +
+    "    duringGrace: duringGrace,\n" +
+    "    blocked: blocked,\n" +
+    "    safe: safe,\n" +
+    "    clear: clear,\n" +
+    "    warned: warned,\n" +
+    "    sweepShield: sweepShield,\n" +
+    "    beforeSweep: beforeSweep,\n" +
+    "    afterShield: afterShield,\n" +
+    "    penalized: penalized,\n" +
+    "    at30: at30,\n" +
+    "    marks: pops.filter(function (text) { return text.indexOf('!') !== -1; })\n" +
+    "  };\n" +
+    "};"
+  )();
+
+  const got = run();
+  assert.equal(got.first.shield, 0);
+  assert.equal(got.first.invuln, 0);
+  assert.equal(got.first.score, 250);
+  assert.equal(got.first.streak, 0);
+  assert.ok(got.first.pops.includes("SHIELD!"));
+  assert.equal(got.second.score, 150);
+  assert.equal(got.second.invuln, 1.6);
+  assert.equal(got.duringGrace, 150, "invulnerability still blocks the next hit");
+  assert.equal(got.blocked, true);
+  assert.equal(got.safe, false);
+  assert.equal(got.clear, true, "outside the safe lane is plasma");
+  assert.equal(got.warned, false);
+  assert.equal(got.sweepShield.absorbed, true);
+  assert.equal(got.sweepShield.invuln, 0);
+  assert.equal(got.sweepShield.shield, 0);
+  assert.equal(got.sweepShield.score, got.beforeSweep);
+  assert.equal(got.afterShield, false, "a spent sweep does not hit again");
+  assert.equal(got.penalized, got.beforeSweep - 100);
+  assert.equal(got.at30.score, 50);
+  assert.ok(got.at30.pops.includes("30s! +50"));
+  assert.deepEqual(got.marks, ["SHIELD!", "SHIELD!", "30s! +50", "1 MINUTE! +100", "90s! +100", "2 MINUTES! +150"]);
 });

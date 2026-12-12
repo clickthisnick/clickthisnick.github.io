@@ -61,7 +61,8 @@ export function mountGame(opts) {
     '<p id="summaryMode">Free Play</p><p id="newBest" hidden>You beat your best for this mode.</p>' +
     '<p id="finalClock" class="clock-up">Elapsed ▲ 00:00</p>' +
     '<p class="scoreBig">Score <span id="finalScore">0</span></p>' +
-    '<p id="finalTime">Time 00:00</p><p id="finalBestLine">Best <span id="finalBest">None yet</span></p></div>' +
+    '<p id="finalTime">Time 00:00</p><p id="finalBestLine">Best <span id="finalBest">None yet</span></p>' +
+    '<p id="runStats" hidden></p></div>' +
     '<div class="summary-actions">' +
     '<button type="button" id="againBtn" class="primary">Play again</button>' +
     '<a class="back-link" href="/games/">Back</a></div></div></div>'
@@ -294,7 +295,11 @@ export function mountGame(opts) {
     hitstop = 0;
     scoreToken += 1;
     audio.hum(0, 0);
+    audio.pulse(0, 0);
     clearConfetti();
+    const statsEl = document.getElementById("runStats");
+    statsEl.textContent = "";
+    statsEl.hidden = true;
     pauseSheet.hidden = true;
     summaryScreen.hidden = true;
     setPlay(false);
@@ -319,10 +324,15 @@ export function mountGame(opts) {
     animateScore(document.getElementById("finalScore"), view.score);
     document.getElementById("finalTime").textContent = "Time " + formatClock(elapsedMs / 1000);
     document.getElementById("finalBest").textContent = result.best == null ? "None yet" : String(result.best);
+    const statsEl = document.getElementById("runStats");
+    const line = typeof opts.summary === "function" ? String(opts.summary() || "") : "";
+    statsEl.textContent = line;
+    statsEl.hidden = !line;
     const parts = clockParts(mode, elapsedMs / 1000, duration);
     paintClock(parts, document.getElementById("finalClock"));
     summaryScreen.hidden = false;
     audio.hum(0, 0);
+    audio.pulse(0, 0);
     hitstop = 0;
     if (result.isNew) {
       audio.play("level");
@@ -356,6 +366,7 @@ export function mountGame(opts) {
     paused = true;
     hitstop = 0;
     audio.hum(0, 0);
+    audio.pulse(0, 0);
     pauseBtn.hidden = true;
     paintSummary();
     pauseSheet.hidden = false;
@@ -398,6 +409,7 @@ export function mountGame(opts) {
       }
     } else {
       audio.hum(0, 0);
+      audio.pulse(0, 0);
     }
     requestAnimationFrame(frame);
   }
