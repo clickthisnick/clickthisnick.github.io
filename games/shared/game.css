@@ -254,7 +254,23 @@ button:focus-visible, a:focus-visible { outline: 3px solid #fff; outline-offset:
   white-space: nowrap;
   border: 0;
 }
-#summaryScreen { overflow: hidden; }
+#summaryScreen {
+  max-height: 100vh;
+  max-height: 100dvh;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+.summary-card,
+.summary-copy,
+.summary-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  max-width: 100%;
+}
+.summary-card { width: min(100%, 40rem); }
 .confetti { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
 .confetti-bit {
   position: absolute;
@@ -278,4 +294,78 @@ button:focus-visible, a:focus-visible { outline: 3px solid #fff; outline-offset:
   .screen { justify-content: flex-start; }
   .screen h1 { font-size: 30px; }
   .screen p { font-size: 16px; }
+}
+
+/* Short landscape (iPhone 16 is 852×393, and about 852×320 once Safari chrome
+   is in). The new-best summary is a stat column plus the two actions so Play
+   again and Back both sit inside the viewport. The rotated stage is only as
+   tall as the portrait width, so it uses the same compact card. */
+@media (max-height: 480px), (orientation: landscape) and (max-height: 500px) {
+  #summaryScreen {
+    justify-content: center;
+    justify-content: safe center;
+    gap: 0;
+    padding: max(6px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(6px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  }
+  #summaryScreen .summary-card {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    justify-items: center;
+    gap: 6px 20px;
+    width: min(100%, 760px);
+  }
+  #summaryScreen .summary-copy { gap: 3px; }
+  #summaryScreen .summary-actions { gap: 8px; }
+  #summaryScreen h1 { font-size: 22px; }
+  #summaryScreen h1.celebrate { padding: 2px 10px; border-radius: 10px; }
+  #summaryScreen .summary-copy p { font-size: 14px; line-height: 1.15; }
+  #summaryScreen .scoreBig { font-size: 26px; }
+  #summaryScreen .clock-up { font-size: 14px; padding: 2px 8px; }
+  #summaryScreen .primary,
+  #summaryScreen .back-link {
+    min-height: 48px;
+    min-width: 148px;
+    padding: 8px 16px;
+    font-size: 17px;
+  }
+}
+#stage[data-layout="90"] #summaryScreen,
+#stage[data-layout="270"] #summaryScreen {
+  justify-content: center;
+  justify-content: safe center;
+  gap: 0;
+  padding: max(6px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(6px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+}
+#stage[data-layout="90"] #summaryScreen .summary-card,
+#stage[data-layout="270"] #summaryScreen .summary-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  justify-items: center;
+  gap: 6px 20px;
+  width: min(100%, 760px);
+}
+#stage[data-layout="90"] #summaryScreen .summary-copy,
+#stage[data-layout="270"] #summaryScreen .summary-copy { gap: 3px; }
+#stage[data-layout="90"] #summaryScreen .summary-actions,
+#stage[data-layout="270"] #summaryScreen .summary-actions { gap: 8px; }
+#stage[data-layout="90"] #summaryScreen h1,
+#stage[data-layout="270"] #summaryScreen h1 { font-size: 22px; }
+#stage[data-layout="90"] #summaryScreen h1.celebrate,
+#stage[data-layout="270"] #summaryScreen h1.celebrate { padding: 2px 10px; border-radius: 10px; }
+#stage[data-layout="90"] #summaryScreen .summary-copy p,
+#stage[data-layout="270"] #summaryScreen .summary-copy p { font-size: 14px; line-height: 1.15; }
+#stage[data-layout="90"] #summaryScreen .scoreBig,
+#stage[data-layout="270"] #summaryScreen .scoreBig { font-size: 26px; }
+#stage[data-layout="90"] #summaryScreen .clock-up,
+#stage[data-layout="270"] #summaryScreen .clock-up { font-size: 14px; padding: 2px 8px; }
+#stage[data-layout="90"] #summaryScreen .primary,
+#stage[data-layout="270"] #summaryScreen .primary,
+#stage[data-layout="90"] #summaryScreen .back-link,
+#stage[data-layout="270"] #summaryScreen .back-link {
+  min-height: 48px;
+  min-width: 148px;
+  padding: 8px 16px;
+  font-size: 17px;
 }

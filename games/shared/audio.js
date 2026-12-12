@@ -1,10 +1,15 @@
 /**
  * Short Web Audio tones for catches, hits, and countdown beeps.
  *
- * Nothing touches the audio API until unlock() runs from a tap or click,
- * because browsers block audio before a user gesture. The mute choice lives
- * in localStorage under games.settings.sound ("off" or "on"), the same key
- * menu.js already reads, so every game shares it.
+ * Nothing touches the audio API until unlock() runs from a pointerdown,
+ * touchstart, or click, because browsers block audio before a user gesture.
+ * unlock() also resumes a suspended or interrupted context (iOS Safari uses
+ * "interrupted"), plays a one-sample silent buffer, and sets
+ * navigator.audioSession.type to "playback" when that API exists. iOS 17+
+ * otherwise keeps Web Audio on the ambient session, which the silent switch
+ * mutes completely. The mute choice lives in localStorage under
+ * games.settings.sound ("off" or "on"), the same key menu.js already reads,
+ * so every game shares it.
  */
 export const SOUND_KEY = "games.settings.sound";
 
@@ -94,8 +99,68 @@ export function createAudio(options) {
     return window.AudioContext || window.webkitAudioContext || null;
   }
 
-  /** Call from a click or tap handler. Safe to call again. */
+  function usePlaybackSession() {
+    try {
+      const nav = opts.navigator || (typeof navigator !== "undefined" ? navigator : null);
+      if (nav && nav.audioSession) nav.audioSession.type = "playback";
+    } catch (err) { /* iOS can reject the assignment */ }
+  }
+
+  let waking = false;
+  function resume() {
+    if (waking || !ctx || typeof ctx.resume !== "function") return;
+    if (ctx.state !== "suspended" && ctx.state !== "interrupted") return;
+    waking = true;
+    try {
+      const pending = ctx.resume();
+      if (pending && typeof pending.catch === "function") pending.catch(function () {});
+    } catch (err) { /* a gesture may be required */ }
+    waking = false;
+  }
+
+  /** One silent sample, started in the gesture, so iOS marks the context running. */
+  function prime() {
+    if (!ctx || typeof ctx.createBuffer !== "function" || typeof ctx.createBufferSource !== "function") return;
+    try {
+      const rate = ctx.sampleRate > 0 ? ctx.sampleRate : 22050;
+      const buffer = ctx.createBuffer(1, 1, rate);
+      const src = ctx.createBufferSource();
+      src.buffer = buffer;
+      src.connect(ctx.destination);
+      src.start(0);
+    } catch (err) { /* the context is still created */ }
+  }
+
+  let watching = false;
+  function watch() {
+    if (watching || !ctx) return;
+    watching = true;
+    if (typeof ctx.addEventListener === "function") {
+      ctx.addEventListener("statechange", function () { resume(); });
+    }
+    const doc = typeof document !== "undefined" ? document : null;
+    if (doc && typeof doc.addEventListener === "function") {
+      doc.addEventListener("visibilitychange", function () {
+        if (!doc.hidden) resume();
+      });
+    }
+    const host = opts.win || (typeof window !== "undefined" ? window : null);
+    if (host && typeof host.addEventListener === "function") {
+      host.addEventListener("pageshow", function () { resume(); });
+    }
+  }
+
+  function wake() {
+    usePlaybackSession();
+    resume();
+  }
+
+  /**
+   * Call synchronously from pointerdown, touchstart, or click.
+   * Safe to call again.
+   */
   function unlock() {
+    usePlaybackSession();
     try {
       if (!ctx) {
         const C = Ctor();
@@ -104,13 +169,18 @@ export function createAudio(options) {
         master = ctx.createGain();
         master.gain.value = 0.8;
         master.connect(ctx.destination);
+        watch();
       }
-      if (ctx.state === "suspended" && ctx.resume) ctx.resume();
-      return true;
+      waking = false;
+      resume();
     } catch (err) {
       ctx = null;
+      master = null;
+      watching = false;
       return false;
     }
+    prime();
+    return true;
   }
 
   function note(n, t0) {
@@ -133,6 +203,7 @@ export function createAudio(options) {
     if (!on || !ctx || !master) return false;
     const list = SOUNDS[name];
     if (!list) return false;
+    wake();
     try {
       const t0 = ctx.currentTime;
       const scale = pitch > 0 ? pitch : 1;
@@ -166,6 +237,7 @@ export function createAudio(options) {
    */
   function hum(hz, vol) {
     if (!on || !ctx || !master) return false;
+    wake();
     const freq = Number(hz);
     const volume = Math.max(0, Math.min(0.12, Number(vol) || 0));
     try {
@@ -196,6 +268,7 @@ export function createAudio(options) {
   /** One short square-wave tick at any pitch, for rhythm games. */
   function tick(hz) {
     if (!on || !ctx || !master) return false;
+    wake();
     try {
       note({ hz: hz, len: 0.05, type: "square", vol: 0.05 }, ctx.currentTime);
       return true;

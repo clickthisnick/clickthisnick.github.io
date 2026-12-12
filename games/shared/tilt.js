@@ -15,7 +15,11 @@ export const DEFAULT_TILT = {
   sensitivityX: 1,
   sensitivityY: 1.8,
   deadZone: 1.5,
-  rangeX: 30,
+  // Left/right is full at deadZone + rangeX/sensitivityX = 14°. A plank board
+  // meets the floor around 16–20°, so max speed arrives before the board bottoms
+  // out. The old 30° range needed 31.5° and players hit the floor first.
+  // Up/down stays full at deadZone + rangeY/sensitivityY ≈ 9.3°.
+  rangeX: 12.5,
   rangeY: 14
 };
 

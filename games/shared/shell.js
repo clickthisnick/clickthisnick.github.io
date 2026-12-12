@@ -55,13 +55,16 @@ export function mountGame(opts) {
     '<button type="button" id="recenterBtn">Recenter</button>' +
     '<button type="button" id="restartBtn">Restart</button>' +
     '<a class="sheet-link" href="/games/">Back to games</a></div>' +
-    '<div id="summaryScreen" class="screen" hidden><div id="confetti" class="confetti" hidden aria-hidden="true"></div><h1 id="summaryTitle" tabindex="-1">Plank complete</h1>' +
+    '<div id="summaryScreen" class="screen" hidden><div id="confetti" class="confetti" hidden aria-hidden="true"></div>' +
+    '<div class="summary-card"><div class="summary-copy">' +
+    '<h1 id="summaryTitle" tabindex="-1">Plank complete</h1>' +
     '<p id="summaryMode">Free Play</p><p id="newBest" hidden>You beat your best for this mode.</p>' +
     '<p id="finalClock" class="clock-up">Elapsed ▲ 00:00</p>' +
     '<p class="scoreBig">Score <span id="finalScore">0</span></p>' +
-    '<p id="finalTime">Time 00:00</p><p>Best <span id="finalBest">None yet</span></p>' +
+    '<p id="finalTime">Time 00:00</p><p id="finalBestLine">Best <span id="finalBest">None yet</span></p></div>' +
+    '<div class="summary-actions">' +
     '<button type="button" id="againBtn" class="primary">Play again</button>' +
-    '<a class="back-link" href="/games/">Back</a></div>'
+    '<a class="back-link" href="/games/">Back</a></div></div></div>'
   );
   document.getElementById("pauseRotate").insertAdjacentHTML("afterbegin", ROTATE_ICON);
 
@@ -408,7 +411,16 @@ export function mountGame(opts) {
 
   document.getElementById("rotateBtn").addEventListener("click", rotate);
   document.getElementById("pauseRotate").addEventListener("click", rotate);
+  function armAudio() { audio.unlock(); }
+  function bindAudioGesture(el) {
+    el.addEventListener("pointerdown", armAudio);
+    el.addEventListener("touchstart", armAudio, { passive: true });
+  }
+  bindAudioGesture(stage);
+  bindAudioGesture(document.getElementById("startBtn"));
+  stage.addEventListener("click", armAudio);
   const soundBtn = document.getElementById("soundBtn");
+  bindAudioGesture(soundBtn);
   function paintSound() {
     const on = audio.enabled();
     soundBtn.innerHTML = on ? SOUND_ICONS.on : SOUND_ICONS.off;
@@ -444,6 +456,7 @@ export function mountGame(opts) {
     duration = locked.duration;
     startScreen.hidden = true;
     engage(true).then(function () {
+      audio.unlock();
       resize();
       runCountdown(document.getElementById("countOverlay"), document.getElementById("countNum"), function () {
         audio.play("go");
