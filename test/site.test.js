@@ -179,7 +179,8 @@ test("core pilot stays a plank at games/core-pilot", function () {
   assert.ok(shell.includes('from "./modes.js"'));
   assert.ok(shell.includes('from "./best.js"'));
   assert.ok(shell.includes('id="recenterBtn"'));
-  assert.ok(shell.includes('id="pauseBtn"'));
+  assert.ok(shell.includes('id="endGameBtn"'));
+  assert.equal(shell.includes('id="pauseBtn"'), false);
   assert.ok(shell.includes("tilt.recenter"));
   assert.ok(shell.includes("renderOptions"));
   assert.ok(shell.includes('id="startBtn"'));
@@ -249,7 +250,9 @@ test("plank games share the shell", function () {
   assert.ok(shell.includes('from "./modes.js"'));
   assert.ok(shell.includes('from "./best.js"'));
   assert.ok(shell.includes('type="button"'));
-  assert.ok(shell.includes('id="pauseBtn"'));
+  assert.ok(shell.includes('id="endGameBtn">End game'));
+  assert.equal(shell.includes('id="pauseBtn"'), false);
+  assert.ok(shell.includes('id="hudSoundBtn"'));
   assert.ok(read("games/shared/menu.js").includes("60, 120, 180, 300"));
   assert.ok(shell.includes("Recenter"));
   assert.ok(shell.includes("recordScore"));
@@ -267,6 +270,54 @@ test("plank games share the shell", function () {
     assert.ok(index.includes(name), name);
     assert.ok(html.includes(blurb), file + " blurb");
   }
+});
+
+test("playfield tap pauses and end game uses the summary", async function () {
+  const shell = read("games/shared/shell.js");
+  const css = read("games/shared/game.css");
+  assert.equal(shell.includes('id="pauseBtn"'), false);
+  assert.equal(shell.includes("pause-btn"), false);
+  assert.equal(css.includes(".pause-btn"), false);
+  assert.ok(shell.includes('id="endGameBtn">End game'));
+  assert.ok(shell.includes('bindSheet(document.getElementById("endGameBtn"), finish)'));
+  assert.ok(shell.includes("audio.pulse(0, 0)"));
+  assert.ok(shell.includes("audio.hum(0, 0)"));
+  assert.ok(shell.includes("setPointerCapture"));
+  assert.ok(shell.includes('e.key === "Escape"'));
+  assert.ok(shell.includes('e.key === "p"'));
+  assert.ok(shell.includes('e.key === "P"'));
+  assert.ok(shell.includes("suppressTapPause"));
+  assert.ok(shell.includes("blockSheetClick"));
+  assert.ok(shell.includes('closest("#pauseSheet button, #pauseSheet a")'));
+  assert.ok(css.includes("#hudSoundBtn"));
+  assert.ok(css.includes("#endGameBtn"));
+  assert.ok(css.includes(".pause-card"));
+  assert.ok(css.includes("overflow: hidden"));
+  assert.ok(css.includes("@media (max-height: 360px)"));
+  assert.ok(css.includes("env(safe-area-inset-top)"));
+  assert.ok(css.includes("env(safe-area-inset-bottom)"));
+  const slugs = ["marble-maze", "tilt-snake", "stacker", "trace", "lean-simon", "basket-catch", "spirit-level", "sky-glide", "beat-lean", "lock-on", "spotlight-hunt", "core-pilot"];
+  assert.equal(slugs.length, 12);
+  for (const slug of slugs) {
+    const html = read("games/" + slug + "/index.html");
+    assert.equal(/addEventListener\(\s*["'](?:pointerdown|pointerup|click|touchstart)["']/.test(html), false, slug + " binds its own tap");
+    assert.equal(html.includes("onclick="), false, slug);
+  }
+  const mod = await import(pathToFileURL(path.join(root, "games/shared/shell.js")).href);
+  const live = { running: true, paused: false, counting: false, onControl: false, suppressed: false };
+  assert.equal(mod.shouldPauseOnTap(live), true);
+  assert.equal(mod.shouldPauseOnTap(Object.assign({}, live, { running: false })), false);
+  assert.equal(mod.shouldPauseOnTap(Object.assign({}, live, { paused: true })), false);
+  assert.equal(mod.shouldPauseOnTap(Object.assign({}, live, { counting: true })), false);
+  assert.equal(mod.shouldPauseOnTap(Object.assign({}, live, { onControl: true })), false);
+  assert.equal(mod.shouldPauseOnTap(Object.assign({}, live, { suppressed: true })), false);
+  assert.equal(mod.shouldPauseOnTap(null), false);
+  assert.equal(mod.shouldPauseOnTap(), false);
+  assert.ok(mod.TAP_PAUSE_IGNORE.includes("button"));
+  assert.ok(mod.TAP_PAUSE_IGNORE.includes("#countOverlay"));
+  assert.ok(mod.TAP_PAUSE_IGNORE.includes("#startScreen"));
+  assert.ok(mod.TAP_PAUSE_IGNORE.includes("#pauseSheet"));
+  assert.ok(mod.TAP_PAUSE_IGNORE.includes("#summaryScreen"));
 });
 
 test("trace defaults to a slower path", function () {
@@ -505,6 +556,10 @@ test("shared tilt steers from the plank baseline", async function () {
   assert.equal(modesMod.clockParts("free", 192, 60).text, "Elapsed ▲ 03:12");
   assert.equal(modesMod.clockParts("timed", 15, 60).text, "Remaining ▼ 00:45");
   assert.equal(modesMod.clockParts("timed", 60, 60).done, true);
+  assert.equal(modesMod.modeName("free", 60), "Free Play");
+  assert.equal(modesMod.modeName("timed", 60), "Timed 1 min");
+  assert.equal(modesMod.modeName("timed", 300), "Timed 5 min");
+  assert.equal(modesMod.modeName("timed", 5), "Timed 5s");
   assert.equal(bestMod.bestKey("core-pilot", "free", 60), "games.core-pilot.best.free");
   assert.equal(bestMod.bestKey("core-pilot", "timed", 60), "games.core-pilot.best.timed.60");
   const firstZero = bestMod.recordScore("core-pilot", "free", 60, 0, storage);

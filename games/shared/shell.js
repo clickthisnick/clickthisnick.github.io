@@ -8,14 +8,28 @@ import { createHaptics, HAPTIC_ICONS } from "./haptics.js";
 import { PALETTE, paintBackdrop } from "./theme.js";
 import { readGameSettings, writeGameSettings, writeConsoleRotation, settingsSummary, renderOptions, nextRotation, gameProfile, runCountdown, ROTATE_ICON } from "./menu.js";
 
+/**
+ * True when a tap on the playfield should pause.
+ * The start screen, the countdown, the summary, an open pause sheet,
+ * a HUD control, and the gesture that pressed Play do not.
+ */
+export function shouldPauseOnTap(state) {
+  const s = state || {};
+  return !!(s.running && !s.paused && !s.counting && !s.onControl && !s.suppressed);
+}
+
+/** Taps that start on these controls or screens never pause the round. */
+export const TAP_PAUSE_IGNORE = "button, a, input, select, textarea, label, [role='button'], #startScreen, #countOverlay, #pauseSheet, #summaryScreen";
+
 function showBest(el, slug, mode, duration, extra) {
   const best = readBest(bestKey(slug, mode, duration, extra));
   el.textContent = best == null ? "None yet" : String(best);
 }
 
 /**
- * Shared plank frame. The start screen has Play, Rotate, and this game's options.
- * The only in-round control is Pause.
+ * Shared plank frame. The start screen has Play, Rotate, sound, and haptics.
+ * During a round, tap the playfield to pause. Escape and P do the same.
+ * HUD controls such as sound do not pause. End game opens the timer's summary.
  */
 export function mountGame(opts) {
   const canvas = document.getElementById("gameCanvas");
@@ -45,16 +59,21 @@ export function mountGame(opts) {
     '<div id="hud" hidden aria-hidden="true">' +
     '<p class="hud-stat">Score <span id="score">0</span></p>' +
     '<p class="hud-stat">Best <span id="best">None yet</span></p>' +
-    '<p id="clock" class="clock-up"><span id="clockLabel">Elapsed</span> <span id="clockArrow">▲</span> <span id="clockTime">00:00</span></p></div>' +
-    '<button type="button" id="pauseBtn" class="pause-btn" hidden>Pause</button>' +
+    '<p id="clock" class="clock-up"><span id="clockLabel">Elapsed</span> <span id="clockArrow">▲</span> <span id="clockTime">00:00</span></p>' +
+    '<button type="button" id="hudSoundBtn" class="sound-btn" aria-pressed="true" aria-label="Sound on"></button></div>' +
     '<p id="feelAnnounce" class="sr-only" aria-live="assertive"></p>' +
-    '<div id="pauseSheet" class="sheet" hidden>' +
+    '<div id="pauseSheet" class="sheet" role="dialog" aria-modal="true" aria-labelledby="pauseTitle" hidden>' +
+    '<div class="pause-card">' +
+    '<h2 id="pauseTitle">Paused</h2>' +
     '<p id="pauseSummary" class="settings-summary"></p>' +
+    '<div class="pause-actions">' +
     '<button type="button" id="resumeBtn">Resume</button>' +
+    '<button type="button" id="endGameBtn">End game</button></div>' +
+    '<div class="pause-tools">' +
     '<button type="button" id="pauseRotate" class="rotate-row">Rotate</button>' +
     '<button type="button" id="recenterBtn">Recenter</button>' +
     '<button type="button" id="restartBtn">Restart</button>' +
-    '<a class="sheet-link" href="/games/">Back to games</a></div>' +
+    '<a class="sheet-link" href="/games/">Back to games</a></div></div></div>' +
     '<div id="summaryScreen" class="screen" hidden><div id="confetti" class="confetti" hidden aria-hidden="true"></div>' +
     '<div class="summary-card"><div class="summary-copy">' +
     '<h1 id="summaryTitle" tabindex="-1">Plank complete</h1>' +
@@ -82,11 +101,12 @@ export function mountGame(opts) {
   const clockTime = document.getElementById("clockTime");
   const hud = document.getElementById("hud");
   const startScreen = document.getElementById("startScreen");
-  const pauseBtn = document.getElementById("pauseBtn");
   const pauseSheet = document.getElementById("pauseSheet");
   const summaryScreen = document.getElementById("summaryScreen");
   let running = false;
   let paused = false;
+  let suppressTapPause = false;
+  let blockSheetClick = false;
   let elapsedMs = 0;
   let last = 0;
   let w = 1;
@@ -285,8 +305,24 @@ export function mountGame(opts) {
   function setPlay(on) {
     running = on;
     hud.hidden = !on;
-    pauseBtn.hidden = !on;
     hud.setAttribute("aria-hidden", on ? "false" : "true");
+  }
+
+  function countingDown() {
+    const overlay = document.getElementById("countOverlay");
+    return !!(overlay && !overlay.hidden);
+  }
+
+  function tapState(e) {
+    const target = e && e.target;
+    const onControl = !!(target && target.closest && target.closest(TAP_PAUSE_IGNORE));
+    return {
+      running: running,
+      paused: paused,
+      counting: countingDown(),
+      onControl: onControl,
+      suppressed: suppressTapPause
+    };
   }
 
   function showStart() {
@@ -340,7 +376,7 @@ export function mountGame(opts) {
     } else {
       clearConfetti();
     }
-    title.focus();
+    try { title.focus({ preventScroll: true }); } catch (err) { title.focus(); }
   }
 
   function begin() {
@@ -367,16 +403,17 @@ export function mountGame(opts) {
     hitstop = 0;
     audio.hum(0, 0);
     audio.pulse(0, 0);
-    pauseBtn.hidden = true;
+    blockSheetClick = true;
     paintSummary();
     pauseSheet.hidden = false;
-    document.getElementById("resumeBtn").focus();
+    try { document.getElementById("resumeBtn").focus({ preventScroll: true }); }
+    catch (err) { document.getElementById("resumeBtn").focus(); }
   }
 
   function resume() {
     paused = false;
+    blockSheetClick = false;
     pauseSheet.hidden = true;
-    pauseBtn.hidden = !running;
     last = 0;
   }
 
@@ -422,7 +459,17 @@ export function mountGame(opts) {
   }
 
   document.getElementById("rotateBtn").addEventListener("click", rotate);
-  document.getElementById("pauseRotate").addEventListener("click", rotate);
+  function bindSheet(el, fn) {
+    el.addEventListener("click", function () {
+      if (blockSheetClick) return;
+      if (typeof fn === "function") fn();
+    });
+  }
+  bindSheet(document.getElementById("resumeBtn"), resume);
+  bindSheet(document.getElementById("endGameBtn"), finish);
+  bindSheet(document.getElementById("pauseRotate"), rotate);
+  bindSheet(document.getElementById("recenterBtn"), function () { tilt.recenter(); });
+  bindSheet(document.getElementById("restartBtn"), showStart);
   function armAudio() { audio.unlock(); }
   function bindAudioGesture(el) {
     el.addEventListener("pointerdown", armAudio);
@@ -433,19 +480,27 @@ export function mountGame(opts) {
   stage.addEventListener("click", armAudio);
   const soundBtn = document.getElementById("soundBtn");
   bindAudioGesture(soundBtn);
+  const hudSoundBtn = document.getElementById("hudSoundBtn");
+  bindAudioGesture(hudSoundBtn);
+  function paintSoundButton(btn, on) {
+    btn.innerHTML = on ? SOUND_ICONS.on : SOUND_ICONS.off;
+    btn.setAttribute("aria-label", on ? "Sound on" : "Sound off");
+    btn.setAttribute("title", on ? "Sound on" : "Sound off");
+    btn.setAttribute("aria-pressed", on ? "true" : "false");
+  }
   function paintSound() {
     const on = audio.enabled();
-    soundBtn.innerHTML = on ? SOUND_ICONS.on : SOUND_ICONS.off;
-    soundBtn.setAttribute("aria-label", on ? "Sound on" : "Sound off");
-    soundBtn.setAttribute("title", on ? "Sound on" : "Sound off");
-    soundBtn.setAttribute("aria-pressed", on ? "true" : "false");
+    paintSoundButton(soundBtn, on);
+    paintSoundButton(hudSoundBtn, on);
   }
-  soundBtn.addEventListener("click", function () {
+  function toggleSound() {
     audio.setEnabled(!audio.enabled());
     audio.unlock();
     paintSound();
     audio.play("catch");
-  });
+  }
+  soundBtn.addEventListener("click", toggleSound);
+  hudSoundBtn.addEventListener("click", toggleSound);
   paintSound();
   const hapticBtn = document.getElementById("hapticBtn");
   function paintHaptic() {
@@ -463,6 +518,7 @@ export function mountGame(opts) {
   paintHaptic();
   document.getElementById("startBtn").addEventListener("click", function () {
     audio.unlock();
+    suppressTapPause = true;
     const locked = writeGameSettings(slug, {});
     mode = locked.mode;
     duration = locked.duration;
@@ -473,20 +529,50 @@ export function mountGame(opts) {
       runCountdown(document.getElementById("countOverlay"), document.getElementById("countNum"), function () {
         audio.play("go");
         begin();
+        requestAnimationFrame(function () {
+          requestAnimationFrame(function () { suppressTapPause = false; });
+        });
       }, function () { audio.play("beep"); });
+    }, function () {
+      suppressTapPause = false;
     });
   });
-  pauseBtn.addEventListener("click", pause);
-  document.getElementById("resumeBtn").addEventListener("click", resume);
-  document.getElementById("recenterBtn").addEventListener("click", function () { tilt.recenter(); });
-  document.getElementById("restartBtn").addEventListener("click", showStart);
+  stage.addEventListener("pointerdown", function (e) {
+    if (e.button != null && e.button !== 0) return;
+    const target = e.target;
+    const sheetControl = target && target.closest && target.closest("#pauseSheet button, #pauseSheet a");
+    if (sheetControl) blockSheetClick = false;
+    if (!shouldPauseOnTap(tapState(e))) return;
+    if (e.pointerId != null && canvas.setPointerCapture) {
+      try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* pointer already gone */ }
+    }
+    pause();
+  });
+  stage.addEventListener("click", function (e) {
+    if (!blockSheetClick) return;
+    blockSheetClick = false;
+    const target = e.target;
+    const control = target && target.closest && target.closest("#pauseSheet button, #pauseSheet a");
+    if (control) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  }, true);
+  function releaseSheetBlock() {
+    setTimeout(function () { blockSheetClick = false; }, 350);
+  }
+  stage.addEventListener("pointerup", releaseSheetBlock, true);
+  stage.addEventListener("pointercancel", releaseSheetBlock, true);
   document.getElementById("againBtn").addEventListener("click", showStart);
   window.addEventListener("pagehide", function () {
     if (running) recordScore(slug, mode, duration, view.score, undefined, extra());
   });
   window.addEventListener("keydown", function (e) {
     if (running && e.key.indexOf("Arrow") === 0) e.preventDefault();
-    if (e.key === "Escape" && running) {
+    const pauseKey = e.key === "Escape" || e.key === "p" || e.key === "P";
+    if (pauseKey && running) {
+      const tag = e.target && e.target.tagName;
+      if ((e.key === "p" || e.key === "P") && (tag === "INPUT" || tag === "TEXTAREA")) return;
       e.preventDefault();
       if (paused) resume();
       else pause();
