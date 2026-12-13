@@ -4,6 +4,7 @@
   "private": true,
   "description": "Static checks for clickthisnick.com",
   "scripts": {
+    "test": "node --test test/site.test.js",
     "check": "bash script/check"
   },
   "license": "ISC",
