@@ -4,6 +4,8 @@
  * only start-to-goal path. A bad carve is thrown away and tried again.
  * Each maze takes its own seed. Gems sit on cells the ball can reach,
  * and the exit opens when the last gem is picked up.
+ * Later levels add ice, sand, conveyors, timed gates, a switch shortcut,
+ * portals, bumpers, and an optional risk gem. Daily Maze repeats one date seed.
  */
 
 export const BALL_RADIUS = 0.28;
@@ -84,14 +86,42 @@ const MARBLE_RESTITUTION = 0.34;
 const MARBLE_STICK = 0.45;
 const MARBLE_SKIN = 1e-5;
 
+function sameCell(item, c, r) {
+  if (!item) return false;
+  const ic = item.length != null ? item[0] : item.c;
+  const ir = item.length != null ? item[1] : item.r;
+  return ic === c && ir === r;
+}
+
+function listed(list, c, r) {
+  if (!list) return false;
+  for (let i = 0; i < list.length; i++) {
+    if (sameCell(list[i], c, r)) return true;
+  }
+  return false;
+}
+
+/**
+ * Walls, plus closed timed gates (`space.blocks`).
+ * An open shortcut (`space.openings`) is floor even when the grid still says "#".
+ */
+function isWall(grid, c, r, space) {
+  if (space && listed(space.openings, c, r)) {
+    if (r < 0 || c < 0 || r >= grid.length || c >= grid[0].length) return true;
+    return false;
+  }
+  if (cell(grid, c, r) === "#") return true;
+  return !!(space && listed(space.blocks, c, r));
+}
+
 /** Distance from a point to the nearest solid cell, or 0 when the point is inside one. */
-export function marbleClearance(grid, x, y) {
+export function marbleClearance(grid, x, y, space) {
   const c0 = Math.floor(x);
   const r0 = Math.floor(y);
   let best = Infinity;
   for (let r = r0 - 2; r <= r0 + 2; r++) {
     for (let c = c0 - 2; c <= c0 + 2; c++) {
-      if (cell(grid, c, r) !== "#") continue;
+      if (!isWall(grid, c, r, space)) continue;
       const qx = Math.max(c, Math.min(x, c + 1));
       const qy = Math.max(r, Math.min(y, r + 1));
       const dist = Math.hypot(x - qx, y - qy);
@@ -102,7 +132,7 @@ export function marbleClearance(grid, x, y) {
 }
 
 /** Push a center that sits inside a wall toward the nearest open neighbor. */
-function escapeWall(grid, x, y, c, r) {
+function escapeWall(grid, x, y, c, r, space) {
   const options = [
     { gap: x - c, nx: -1, ny: 0, nc: c - 1, nr: r },
     { gap: (c + 1) - x, nx: 1, ny: 0, nc: c + 1, nr: r },
@@ -112,7 +142,7 @@ function escapeWall(grid, x, y, c, r) {
   let best = null;
   for (let i = 0; i < options.length; i++) {
     const opt = options[i];
-    const open = cell(grid, opt.nc, opt.nr) !== "#";
+    const open = !isWall(grid, opt.nc, opt.nr, space);
     if (!best || (open && !best.open) || (open === best.open && opt.gap < best.gap)) {
       best = { nx: opt.nx, ny: opt.ny, gap: opt.gap, open: open };
     }
@@ -121,7 +151,7 @@ function escapeWall(grid, x, y, c, r) {
 }
 
 /** One circle-vs-AABB contact against a solid cell, or null when the circle is clear. */
-function wallContact(grid, x, y, c, r, radius) {
+function wallContact(grid, x, y, c, r, radius, space) {
   const qx = Math.max(c, Math.min(x, c + 1));
   const qy = Math.max(r, Math.min(y, r + 1));
   const dx = x - qx;
@@ -130,7 +160,7 @@ function wallContact(grid, x, y, c, r, radius) {
   if (distSq >= radius * radius) return null;
   const dist = Math.sqrt(distSq);
   if (dist === 0) {
-    const out = escapeWall(grid, x, y, c, r);
+    const out = escapeWall(grid, x, y, c, r, space);
     return { nx: out.nx, ny: out.ny, pen: out.gap + radius + MARBLE_SKIN };
   }
   return { nx: dx / dist, ny: dy / dist, pen: radius - dist + MARBLE_SKIN };
@@ -140,7 +170,7 @@ function wallContact(grid, x, y, c, r, radius) {
  * Push the circle out of every nearby wall and drop only the inward speed.
  * Three passes clear a corner where one push lands against a second tile.
  */
-export function resolveMarble(grid, x, y, vx, vy, radius) {
+export function resolveMarble(grid, x, y, vx, vy, radius, space) {
   const rad = radius > 0 ? radius : BALL_RADIUS;
   let impact = 0;
   for (let pass = 0; pass < 3; pass++) {
@@ -149,8 +179,8 @@ export function resolveMarble(grid, x, y, vx, vy, radius) {
     let best = null;
     for (let r = r0 - 1; r <= r0 + 1; r++) {
       for (let c = c0 - 1; c <= c0 + 1; c++) {
-        if (cell(grid, c, r) !== "#") continue;
-        const hit = wallContact(grid, x, y, c, r, rad);
+        if (!isWall(grid, c, r, space)) continue;
+        const hit = wallContact(grid, x, y, c, r, rad, space);
         if (!hit) continue;
         if (!best || hit.pen > best.pen) best = hit;
       }
@@ -176,7 +206,7 @@ export function resolveMarble(grid, x, y, vx, vy, radius) {
  * `dt` is clamped, then split so each slice moves at most 0.35 radii.
  * `impact` is the hardest inward hit, used for the throttled wall thud.
  */
-export function stepMarble(grid, x, y, vx, vy, dt, radius) {
+export function stepMarble(grid, x, y, vx, vy, dt, radius, space) {
   const rad = radius > 0 ? radius : BALL_RADIUS;
   let safeDt = Math.min(MARBLE_MAX_DT, Math.max(0, Number(dt) || 0));
   const speed = Math.hypot(vx, vy);
@@ -193,17 +223,31 @@ export function stepMarble(grid, x, y, vx, vy, dt, radius) {
   if (steps < 1) steps = 1;
   const subDt = safeDt / steps;
   let impact = 0;
+  let bumped = false;
+  const pegs = space && space.bumpers;
   for (let i = 0; i < steps; i++) {
     x += vx * subDt;
     y += vy * subDt;
-    const solved = resolveMarble(grid, x, y, vx, vy, rad);
+    if (pegs) {
+      for (let p = 0; p < pegs.length; p++) {
+        const hit = bumperHit(x, y, vx, vy, pegs[p], rad);
+        if (!hit) continue;
+        x = hit.x;
+        y = hit.y;
+        vx = hit.vx;
+        vy = hit.vy;
+        bumped = true;
+        if (hit.impact > impact) impact = hit.impact;
+      }
+    }
+    const solved = resolveMarble(grid, x, y, vx, vy, rad, space);
     x = solved.x;
     y = solved.y;
     vx = solved.vx;
     vy = solved.vy;
     if (solved.impact > impact) impact = solved.impact;
   }
-  return { x: x, y: y, vx: vx, vy: vy, impact: impact };
+  return { x: x, y: y, vx: vx, vy: vy, impact: impact, bumped: bumped };
 }
 
 /** Velocity after bumping a locked exit. The position is unchanged. */
@@ -338,13 +382,29 @@ function spreadPicks(pool, count) {
   return picked;
 }
 
+function avoidSet(avoid) {
+  const skip = new Set();
+  if (!avoid) return skip;
+  const list = Array.isArray(avoid) ? avoid : [];
+  for (let i = 0; i < list.length; i++) {
+    const item = list[i];
+    if (!item) continue;
+    const c = item.length != null ? item[0] : item.c;
+    const r = item.length != null ? item[1] : item.r;
+    skip.add(c + "," + r);
+  }
+  return skip;
+}
+
 /**
  * Up to `count` gems on reachable open cells. Never on the start, the exit,
  * a hole, a wall, or each other. Side passages are used first.
+ * `avoid` is extra cells (features, the risk gem) that must stay empty.
  */
-export function placeCollectibles(grid, count) {
+export function placeCollectibles(grid, count, avoid) {
   const want = count > 0 ? count : 0;
   if (!want) return [];
+  const skip = avoidSet(avoid);
   const path = solutionPath(grid) || [];
   const onPath = new Set(path.map(function (p) { return p[0] + "," + p[1]; }));
   const reach = reachableCells(grid);
@@ -354,6 +414,7 @@ export function placeCollectibles(grid, count) {
     const c = reach[i][0];
     const r = reach[i][1];
     if (grid[r][c] !== ".") continue;
+    if (skip.has(c + "," + r)) continue;
     if (onPath.has(c + "," + r)) along.push([c, r]);
     else side.push([c, r]);
   }
@@ -579,4 +640,991 @@ export function generateMaze(seed, level) {
     if (grid && pathIsPlayable(grid, BALL_RADIUS)) return grid;
   }
   throw new Error("could not generate a playable maze");
+}
+
+/** Timed gates cycle in this window: open, a short warning, then closed. */
+export const GATE_PERIOD = 2.8;
+export const GATE_WARN = 0.45;
+export const GATE_OPEN = 0.62;
+
+export const PORTAL_COOLDOWN = 0.55;
+export const PORTAL_REACH = 0.24;
+export const PORTAL_EXIT = 0.36;
+
+export const BUMPER_RADIUS = 0.15;
+export const BUMPER_RESTITUTION = 0.85;
+export const BUMPER_KICK = 3.4;
+
+export const RISK_SCORE = 40;
+export const SWITCH_REACH = 0.36;
+
+const SAND_DRAG = 1.65;
+const CONVEYOR_BELT = 1.15;
+const CONVEYOR_RATE = 1.8;
+
+/** How many of each toy a level should try to place. Daily is one of each. */
+export function mechanicPlan(level, mode) {
+  if (mode === "daily") {
+    return {
+      ice: 1, sand: 1, conveyor: 1,
+      slide: 1, blink: 1,
+      switch: 1, portal: 1, bumper: 1, risk: 1,
+      rank: 3
+    };
+  }
+  const n = level > 0 ? level : 0;
+  if (n >= 6) {
+    const slot = n % 3;
+    return {
+      ice: 1,
+      sand: slot === 0 ? 1 : 0,
+      conveyor: slot === 2 ? 1 : 0,
+      slide: slot === 0 ? 1 : 0,
+      blink: slot === 0 ? 1 : 0,
+      switch: slot === 1 ? 1 : 0,
+      portal: slot === 1 ? 1 : 0,
+      bumper: slot === 2 ? 1 : 0,
+      risk: 1,
+      rank: n
+    };
+  }
+  return {
+    ice: n === 0 ? 2 : 1,
+    sand: n >= 1 ? 1 : 0,
+    conveyor: n >= 1 ? 1 : 0,
+    slide: n >= 2 ? 1 : 0,
+    blink: n >= 2 ? 1 : 0,
+    switch: n >= 3 ? 1 : 0,
+    portal: n >= 4 ? 1 : 0,
+    bumper: n >= 5 ? 1 : 0,
+    risk: n >= 5 ? 1 : 0,
+    rank: n
+  };
+}
+
+/** Phase of a timed gate or blinking cover. Warning is still safe, then it toggles. */
+export function gateState(time, offset, period) {
+  const p = period > 0 ? period : GATE_PERIOD;
+  const raw = Number(time) || 0;
+  const shift = Number(offset) || 0;
+  const t = ((raw + shift) % p + p) % p;
+  const openFor = p * GATE_OPEN;
+  const warnAt = Math.max(0, openFor - GATE_WARN);
+  let phase = "open";
+  if (t >= openFor) phase = "closed";
+  else if (t >= warnAt) phase = "warn";
+  return {
+    t: t,
+    phase: phase,
+    passable: phase !== "closed",
+    warn: phase === "warn",
+    period: p
+  };
+}
+
+/** 1 when the passage is clear, 0 when the bar is shut. Warning eases it shut. */
+export function gateAperture(state) {
+  if (!state || state.phase === "closed") return 0;
+  if (state.phase !== "warn") return 1;
+  const openFor = state.period * GATE_OPEN;
+  const start = openFor - GATE_WARN;
+  const span = GATE_WARN > 0 ? GATE_WARN : 1;
+  const u = Math.max(0, Math.min(1, (state.t - start) / span));
+  return 1 - u * 0.35;
+}
+
+function dirVector(dir) {
+  if (dir === "w") return { x: -1, y: 0 };
+  if (dir === "n") return { x: 0, y: -1 };
+  if (dir === "s") return { x: 0, y: 1 };
+  return { x: 1, y: 0 };
+}
+
+/**
+ * Ice keeps the tuning brake light so a committed lean coasts.
+ * Sand bleeds speed. A conveyor eases the along-track speed toward a slow belt.
+ */
+export function floorFeel(kind) {
+  if (kind === "ice") return { brake: 0.1, accel: 0.55 };
+  if (kind === "sand") return { brake: 1.15, accel: 0.85 };
+  return { brake: 1, accel: 1 };
+}
+
+export function floorTune(tune, kind) {
+  const feel = floorFeel(kind);
+  const base = tune || {};
+  const brake = base.brake == null ? 5.5 : base.brake;
+  const accel = base.accel == null ? 1.15 : base.accel;
+  return Object.assign({}, base, { brake: brake * feel.brake, accel: accel * feel.accel });
+}
+
+export function applyFloor(vx, vy, kind, dir, dt) {
+  const t = Math.max(0, Number(dt) || 0);
+  let x = Number(vx) || 0;
+  let y = Number(vy) || 0;
+  if (kind === "sand" && t > 0) {
+    const k = Math.exp(-SAND_DRAG * t);
+    x *= k;
+    y *= k;
+  } else if (kind === "conveyor" && t > 0) {
+    const d = dirVector(dir);
+    const along = x * d.x + y * d.y;
+    if (along < CONVEYOR_BELT) {
+      const next = along + (CONVEYOR_BELT - along) * (1 - Math.exp(-CONVEYOR_RATE * t));
+      const delta = next - along;
+      x += d.x * delta;
+      y += d.y * delta;
+    }
+  }
+  return { vx: x, vy: y };
+}
+
+export function floorUnder(features, x, y) {
+  const floors = features && features.floors;
+  if (!floors) return { kind: "", dir: "" };
+  const c = Math.floor(x);
+  const r = Math.floor(y);
+  for (let i = 0; i < floors.length; i++) {
+    if (floors[i].c === c && floors[i].r === r) return floors[i];
+  }
+  return { kind: "", dir: "" };
+}
+
+/** Closed slide bars and still-shut shortcut gates. Open shortcuts are punched through "#". */
+export function gateSpace(features, time, openIds) {
+  const blocks = [];
+  const openings = [];
+  const f = features || {};
+  const slides = f.slides || [];
+  for (let i = 0; i < slides.length; i++) {
+    const gate = slides[i];
+    if (!gateState(time, gate.offset, gate.period).passable) blocks.push([gate.c, gate.r]);
+  }
+  const gates = f.gates || [];
+  const open = openIds || {};
+  for (let i = 0; i < gates.length; i++) {
+    if (open[gates[i].id]) openings.push([gates[i].c, gates[i].r]);
+  }
+  return { blocks: blocks, openings: openings, bumpers: f.bumpers || [] };
+}
+
+/** True when a blinking cover is open and the cell is a hole. */
+export function blinkHazard(features, time, c, r) {
+  const blinks = features && features.blinks;
+  if (!blinks) return false;
+  for (let i = 0; i < blinks.length; i++) {
+    const trap = blinks[i];
+    if (trap.c !== c || trap.r !== r) continue;
+    if (!gateState(time, trap.offset, trap.period).passable) return true;
+  }
+  return false;
+}
+
+export function switchTouched(switches, x, y) {
+  const list = switches || [];
+  for (let i = 0; i < list.length; i++) {
+    const plate = list[i];
+    const px = plate.x != null ? plate.x : plate.c + 0.5;
+    const py = plate.y != null ? plate.y : plate.r + 0.5;
+    if (Math.hypot(x - px, y - py) <= SWITCH_REACH) return plate;
+  }
+  return null;
+}
+
+/**
+ * Rubber peg. The ball is pushed out along the contact normal and leaves
+ * with at least BUMPER_KICK speed. Wall resolution still runs after this.
+ */
+export function bumperHit(x, y, vx, vy, bumper, radius) {
+  if (!bumper) return null;
+  const rad = radius > 0 ? radius : BALL_RADIUS;
+  const pr = bumper.radius > 0 ? bumper.radius : BUMPER_RADIUS;
+  let dx = x - bumper.x;
+  let dy = y - bumper.y;
+  let dist = Math.hypot(dx, dy);
+  let nx = 1;
+  let ny = 0;
+  if (dist >= 1e-8) {
+    nx = dx / dist;
+    ny = dy / dist;
+  } else dist = 0;
+  const reach = rad + pr;
+  if (dist >= reach) return null;
+  const pen = reach - dist + MARBLE_SKIN;
+  let nvx = vx;
+  let nvy = vy;
+  const vn = vx * nx + vy * ny;
+  if (vn < 0) {
+    nvx -= (1 + BUMPER_RESTITUTION) * vn * nx;
+    nvy -= (1 + BUMPER_RESTITUTION) * vn * ny;
+  }
+  const outward = nvx * nx + nvy * ny;
+  if (outward < BUMPER_KICK) {
+    nvx += nx * (BUMPER_KICK - outward);
+    nvy += ny * (BUMPER_KICK - outward);
+  }
+  const sp = Math.hypot(nvx, nvy);
+  if (sp > 13) {
+    nvx *= 13 / sp;
+    nvy *= 13 / sp;
+  }
+  return {
+    x: x + nx * pen,
+    y: y + ny * pen,
+    vx: nvx,
+    vy: nvy,
+    impact: Math.max(1.2, -vn)
+  };
+}
+
+function portalExit(grid, from, to) {
+  const tx = to.x != null ? to.x : to.c + 0.5;
+  const ty = to.y != null ? to.y : to.r + 0.5;
+  const fx = from.x != null ? from.x : from.c + 0.5;
+  const fy = from.y != null ? from.y : from.r + 0.5;
+  const tc = Math.floor(tx);
+  const tr = Math.floor(ty);
+  const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+  let best = null;
+  for (let i = 0; i < dirs.length; i++) {
+    const d = dirs[i];
+    const tile = cell(grid, tc + d[0], tr + d[1]);
+    const open = tile !== "#" && tile !== "h";
+    const away = (tx - fx) * d[0] + (ty - fy) * d[1];
+    const score = (open ? 10 : 0) + away;
+    if (!best || score > best.score) best = { d: d, open: open, score: score };
+  }
+  const use = best && best.open ? best.d : [0, 0];
+  const solved = resolveMarble(grid, tx + use[0] * PORTAL_EXIT, ty + use[1] * PORTAL_EXIT, 0, 0, BALL_RADIUS);
+  return { x: solved.x, y: solved.y, vx: use[0] * 0.35, vy: use[1] * 0.35 };
+}
+
+/**
+ * Step into one portal and leave the linked one outside its trigger.
+ * A cooldown blocks the return trip, so the pair cannot ping-pong.
+ */
+export function tryPortal(grid, portals, x, y, cooldown) {
+  if (cooldown > 0) return null;
+  const list = portals || [];
+  let hit = null;
+  for (let i = 0; i < list.length; i++) {
+    const p = list[i];
+    const px = p.x != null ? p.x : p.c + 0.5;
+    const py = p.y != null ? p.y : p.r + 0.5;
+    if (Math.hypot(x - px, y - py) <= PORTAL_REACH) {
+      hit = p;
+      break;
+    }
+  }
+  if (!hit) return null;
+  let other = null;
+  for (let i = 0; i < list.length; i++) {
+    if (list[i] !== hit && list[i].id === hit.id) {
+      other = list[i];
+      break;
+    }
+  }
+  if (!other) return null;
+  const exit = portalExit(grid, hit, other);
+  const ox = other.x != null ? other.x : other.c + 0.5;
+  const oy = other.y != null ? other.y : other.r + 0.5;
+  return {
+    x: exit.x,
+    y: exit.y,
+    vx: exit.vx,
+    vy: exit.vy,
+    cooldown: PORTAL_COOLDOWN,
+    id: hit.id,
+    color: hit.color || other.color || "cyan",
+    clear: Math.hypot(exit.x - ox, exit.y - oy) > PORTAL_REACH
+  };
+}
+
+function cellKey(c, r) {
+  return c + "," + r;
+}
+
+function stepDir(a, b) {
+  const dc = b[0] - a[0];
+  const dr = b[1] - a[1];
+  if (dc > 0) return "e";
+  if (dc < 0) return "w";
+  if (dr > 0) return "s";
+  if (dr < 0) return "n";
+  return "e";
+}
+
+function barAxis(dir) {
+  return dir === "n" || dir === "s" ? "h" : "v";
+}
+
+function passages(grid, c, r) {
+  const steps = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+  const out = [];
+  for (let i = 0; i < steps.length; i++) {
+    const nc = c + steps[i][0];
+    const nr = r + steps[i][1];
+    const tile = cell(grid, nc, nr);
+    if (tile === "." || tile === "S" || tile === "G") out.push([nc, nr]);
+  }
+  return out;
+}
+
+function tooClose(c, r, claimed, gap) {
+  for (let i = 0; i < claimed.length; i++) {
+    const dx = Math.abs(claimed[i][0] - c);
+    const dy = Math.abs(claimed[i][1] - r);
+    if (Math.max(dx, dy) <= gap) return true;
+  }
+  return false;
+}
+
+function straightCells(path, grid, banned) {
+  const out = [];
+  for (let i = 2; i < path.length - 2; i++) {
+    const prev = path[i - 1];
+    const cur = path[i];
+    const next = path[i + 1];
+    if (!grid[cur[1]] || grid[cur[1]][cur[0]] !== ".") continue;
+    if (banned.has(cellKey(cur[0], cur[1]))) continue;
+    const vertical = prev[0] === cur[0] && next[0] === cur[0];
+    const horizontal = prev[1] === cur[1] && next[1] === cur[1];
+    if (!vertical && !horizontal) continue;
+    out.push({ c: cur[0], r: cur[1], i: i, dir: stepDir(cur, next) });
+  }
+  return out;
+}
+
+function sideDots(grid, reach, onPath, banned, busy) {
+  const out = [];
+  for (let i = 0; i < reach.length; i++) {
+    const c = reach[i][0];
+    const r = reach[i][1];
+    const id = cellKey(c, r);
+    if (onPath.has(id) || banned.has(id) || busy.has(id)) continue;
+    if (grid[r][c] !== ".") continue;
+    out.push([c, r]);
+  }
+  return out;
+}
+
+function placeBumper(grid, c, r) {
+  if (!grid[r] || grid[r][c] !== ".") return null;
+  const ways = passages(grid, c, r);
+  if (ways.length !== 1) return null;
+  const open = ways[0];
+  const dc = c - open[0];
+  const dr = r - open[1];
+  const x = c + 0.5 + dc * 0.1;
+  const y = r + 0.5 + dr * 0.1;
+  if (marbleClearance(grid, x, y) < BUMPER_RADIUS + 0.04) return null;
+  const bumper = { c: c, r: r, x: x, y: y, radius: BUMPER_RADIUS };
+  const sx = c + 0.5 - dc * 0.2;
+  const sy = r + 0.5 - dr * 0.2;
+  const hit = stepMarble(grid, sx, sy, dc * 7, dr * 7, 0.08, BALL_RADIUS, { bumpers: [bumper] });
+  if (!hit.bumped) return null;
+  if (marbleClearance(grid, hit.x, hit.y) + 1e-6 < BALL_RADIUS) return null;
+  return bumper;
+}
+
+function shortcutWalls(grid, reachSet) {
+  const out = [];
+  const height = grid.length;
+  const width = grid[0].length;
+  for (let r = 1; r < height - 1; r++) {
+    for (let c = 1; c < width - 1; c++) {
+      if (grid[r][c] !== "#") continue;
+      const pairs = [
+        [[c - 1, r], [c + 1, r]],
+        [[c, r - 1], [c, r + 1]]
+      ];
+      for (let i = 0; i < pairs.length; i++) {
+        const a = pairs[i][0];
+        const b = pairs[i][1];
+        const ta = cell(grid, a[0], a[1]);
+        const tb = cell(grid, b[0], b[1]);
+        if (ta !== "." && ta !== "S" && ta !== "G") continue;
+        if (tb !== "." && tb !== "S" && tb !== "G") continue;
+        if (!reachSet.has(cellKey(a[0], a[1])) || !reachSet.has(cellKey(b[0], b[1]))) continue;
+        out.push([c, r]);
+        break;
+      }
+    }
+  }
+  return out;
+}
+
+function hazardNeighbors(grid, features) {
+  const seeds = [];
+  for (let r = 0; r < grid.length; r++) {
+    for (let c = 0; c < grid[r].length; c++) {
+      if (grid[r][c] === "h") seeds.push([c, r]);
+    }
+  }
+  const blinks = features.blinks || [];
+  for (let i = 0; i < blinks.length; i++) seeds.push([blinks[i].c, blinks[i].r]);
+  const bumpers = features.bumpers || [];
+  for (let i = 0; i < bumpers.length; i++) seeds.push([bumpers[i].c, bumpers[i].r]);
+  return seeds;
+}
+
+/**
+ * Overlay toys for one board. Counts come from mechanicPlan.
+ * The carved path stays intact: slide gates open on a cycle, blink traps
+ * sit off that path, and the switch only opens a shortcut.
+ */
+export function placeFeatures(grid, seed, level, mode) {
+  const kind = mode === "daily" ? "daily" : "random";
+  const plan = mechanicPlan(level, kind);
+  const rank = level > 0 ? level : 0;
+  const salt = kind === "daily" ? 0x5a17 : 0;
+  const rand = rng(((Number(seed) || 0) + rank * 7919 + salt) >>> 0);
+  const path = solutionPath(grid) || [];
+  const onPath = new Set(path.map(function (p) { return cellKey(p[0], p[1]); }));
+  const reach = reachableCells(grid);
+  const reachSet = new Set(reach.map(function (p) { return cellKey(p[0], p[1]); }));
+  const banned = new Set();
+  for (let r = 0; r < grid.length; r++) {
+    for (let c = 0; c < grid[0].length; c++) {
+      const tile = grid[r][c];
+      if (tile === "S" || tile === "G" || tile === "h" || tile === "#") banned.add(cellKey(c, r));
+    }
+  }
+  const busy = new Set();
+  const claimed = [];
+  function claim(c, r) {
+    busy.add(cellKey(c, r));
+    claimed.push([c, r]);
+  }
+  const floors = [];
+  const slides = [];
+  const blinks = [];
+  const switches = [];
+  const gates = [];
+  const portals = [];
+  const bumpers = [];
+  let risk = null;
+  const sideClaimed = [];
+
+  function claimSide(c, r) {
+    claim(c, r);
+    sideClaimed.push([c, r]);
+  }
+
+  function pickSide(list, gap) {
+    for (let i = 0; i < list.length; i++) {
+      const c = list[i][0];
+      const r = list[i][1];
+      if (busy.has(cellKey(c, r))) continue;
+      if (gap > 0 && tooClose(c, r, sideClaimed, gap)) continue;
+      return list[i];
+    }
+    return null;
+  }
+
+  /** A hole off the path becomes floor again so a toy has a cell. The exit route stays put. */
+  function claimHole(awayFrom, deadOnly) {
+    const holes = [];
+    const reachNow = new Set(reachableCells(grid).map(function (p) { return cellKey(p[0], p[1]); }));
+    for (let r = 1; r < grid.length - 1; r++) {
+      for (let c = 1; c < grid[0].length - 1; c++) {
+        if (grid[r][c] !== "h") continue;
+        const ways = passages(grid, c, r);
+        if (!ways.length) continue;
+        if (deadOnly && ways.length !== 1) continue;
+        let linked = false;
+        for (let w = 0; w < ways.length; w++) {
+          if (reachNow.has(cellKey(ways[w][0], ways[w][1]))) linked = true;
+        }
+        if (!linked) continue;
+        holes.push([c, r]);
+      }
+    }
+    if (!holes.length) return null;
+    if (awayFrom) {
+      holes.sort(function (a, b) {
+        const da = Math.abs(a[0] - awayFrom[0]) + Math.abs(a[1] - awayFrom[1]);
+        const db = Math.abs(b[0] - awayFrom[0]) + Math.abs(b[1] - awayFrom[1]);
+        return db - da;
+      });
+    } else shuffle(holes, rand);
+    for (let i = 0; i < holes.length; i++) {
+      const spot = holes[i];
+      grid[spot[1]][spot[0]] = ".";
+      const pathNow = solutionPath(grid) || [];
+      let onRoute = false;
+      for (let p = 0; p < pathNow.length; p++) {
+        if (pathNow[p][0] === spot[0] && pathNow[p][1] === spot[1]) onRoute = true;
+      }
+      if (onRoute) {
+        grid[spot[1]][spot[0]] = "h";
+        continue;
+      }
+      banned.delete(cellKey(spot[0], spot[1]));
+      return spot;
+    }
+    return null;
+  }
+
+  const straights = straightCells(path, grid, banned);
+  if (plan.slide && straights.length) {
+    const pool = straights.slice();
+    shuffle(pool, rand);
+    const spot = pool[Math.floor((pool.length - 1) * 0.45)] || pool[0];
+    claim(spot.c, spot.r);
+    slides.push({
+      c: spot.c,
+      r: spot.r,
+      offset: rand() * GATE_PERIOD,
+      period: GATE_PERIOD,
+      dir: spot.dir,
+      bar: barAxis(spot.dir),
+      kind: "slide"
+    });
+  }
+
+  const floorPool = [];
+  for (let i = 0; i < straights.length; i++) {
+    const spot = straights[i];
+    if (busy.has(cellKey(spot.c, spot.r))) continue;
+    floorPool.push(spot);
+  }
+  const floorKinds = [];
+  for (let n = 0; n < plan.ice; n++) floorKinds.push("ice");
+  for (let n = 0; n < plan.sand; n++) floorKinds.push("sand");
+  for (let n = 0; n < plan.conveyor; n++) floorKinds.push("conveyor");
+  shuffle(floorPool, rand);
+  const pathClaimed = claimed.slice();
+  for (let i = 0; i < floorKinds.length; i++) {
+    let spot = null;
+    for (let k = 0; k < floorPool.length; k++) {
+      const next = floorPool[k];
+      if (busy.has(cellKey(next.c, next.r))) continue;
+      if (tooClose(next.c, next.r, pathClaimed, 1)) continue;
+      spot = next;
+      break;
+    }
+    if (!spot) {
+      for (let k = 0; k < floorPool.length; k++) {
+        const next = floorPool[k];
+        if (!busy.has(cellKey(next.c, next.r))) { spot = next; break; }
+      }
+    }
+    if (!spot) break;
+    claim(spot.c, spot.r);
+    pathClaimed.push([spot.c, spot.r]);
+    floors.push({ c: spot.c, r: spot.r, kind: floorKinds[i], dir: spot.dir });
+  }
+
+  if (plan.bumper) {
+    const ends = [];
+    for (let i = 0; i < reach.length; i++) {
+      const c = reach[i][0];
+      const r = reach[i][1];
+      const id = cellKey(c, r);
+      if (banned.has(id) || busy.has(id) || onPath.has(id)) continue;
+      if (grid[r][c] !== ".") continue;
+      if (passages(grid, c, r).length !== 1) continue;
+      ends.push([c, r]);
+    }
+    shuffle(ends, rand);
+    let peg = null;
+    for (let i = 0; i < ends.length; i++) {
+      peg = placeBumper(grid, ends[i][0], ends[i][1]);
+      if (peg) break;
+    }
+    if (!peg) {
+      for (let attempt = 0; attempt < 4 && !peg; attempt++) {
+        const carved = claimHole(null, true);
+        if (!carved) break;
+        peg = placeBumper(grid, carved[0], carved[1]);
+      }
+    }
+    if (peg) {
+      claimSide(peg.c, peg.r);
+      bumpers.push(peg);
+    }
+  }
+
+  if (plan.blink) {
+    const sides = sideDots(grid, reach, onPath, banned, busy);
+    shuffle(sides, rand);
+    const away = sides.filter(function (cell) { return Math.abs(cell[0] - 1) + Math.abs(cell[1] - 1) > 2; });
+    const spot = pickSide(away, 1) || pickSide(away, 0) || pickSide(sides, 0) || claimHole(null);
+    if (spot) {
+      claimSide(spot[0], spot[1]);
+      blinks.push({
+        c: spot[0],
+        r: spot[1],
+        offset: rand() * GATE_PERIOD,
+        period: GATE_PERIOD,
+        kind: "blink"
+      });
+    }
+  }
+
+  if (plan.switch) {
+    const walls = shortcutWalls(grid, reachSet);
+    shuffle(walls, rand);
+    const sides = sideDots(grid, reach, onPath, banned, busy);
+    shuffle(sides, rand);
+    if (walls.length) {
+      const wall = walls[0];
+      let plate = pickSide(sides, 1) || pickSide(sides, 0);
+      if (!plate) {
+        for (let i = 2; i < path.length - 2; i++) {
+          const c = path[i][0];
+          const r = path[i][1];
+          if (grid[r][c] !== "." || busy.has(cellKey(c, r))) continue;
+          plate = [c, r];
+          break;
+        }
+      }
+      if (!plate) plate = claimHole(null);
+      if (plate) {
+        claimSide(plate[0], plate[1]);
+        claim(wall[0], wall[1]);
+        switches.push({ c: plate[0], r: plate[1], x: plate[0] + 0.5, y: plate[1] + 0.5, id: "violet", color: "violet" });
+        gates.push({ c: wall[0], r: wall[1], id: "violet", color: "violet" });
+      }
+    }
+  }
+
+  if (plan.portal) {
+    const dots = [];
+    for (let i = 0; i < reach.length; i++) {
+      const c = reach[i][0];
+      const r = reach[i][1];
+      const id = cellKey(c, r);
+      if (banned.has(id) || busy.has(id) || onPath.has(id)) continue;
+      if (grid[r][c] !== ".") continue;
+      dots.push([c, r]);
+    }
+    shuffle(dots, rand);
+    let pair = null;
+    const gaps = [5, 4, 3];
+    for (let g = 0; g < gaps.length && !pair; g++) {
+      for (let i = 0; i < dots.length && !pair; i++) {
+        for (let j = i + 1; j < dots.length; j++) {
+          const man = Math.abs(dots[i][0] - dots[j][0]) + Math.abs(dots[i][1] - dots[j][1]);
+          if (man < gaps[g]) continue;
+          if (tooClose(dots[i][0], dots[i][1], sideClaimed, 1)) continue;
+          if (tooClose(dots[j][0], dots[j][1], sideClaimed, 1)) continue;
+          pair = [dots[i], dots[j]];
+          break;
+        }
+      }
+    }
+    if (!pair) {
+      for (let i = 0; i < dots.length && !pair; i++) {
+        for (let j = i + 1; j < dots.length; j++) {
+          const man = Math.abs(dots[i][0] - dots[j][0]) + Math.abs(dots[i][1] - dots[j][1]);
+          if (man < 2) continue;
+          pair = [dots[i], dots[j]];
+          break;
+        }
+      }
+    }
+    if (!pair) {
+      const first = claimHole(null);
+      const second = first ? claimHole(first) : null;
+      if (first && second) pair = [first, second];
+    }
+    if (pair) {
+      claimSide(pair[0][0], pair[0][1]);
+      claimSide(pair[1][0], pair[1][1]);
+      portals.push({ c: pair[0][0], r: pair[0][1], x: pair[0][0] + 0.5, y: pair[0][1] + 0.5, id: "cyan", color: "cyan" });
+      portals.push({ c: pair[1][0], r: pair[1][1], x: pair[1][0] + 0.5, y: pair[1][1] + 0.5, id: "cyan", color: "cyan" });
+    }
+  }
+
+  if (plan.risk) {
+    const hazards = hazardNeighbors(grid, { blinks: blinks, bumpers: bumpers });
+    const picks = [];
+    for (let i = 0; i < hazards.length; i++) {
+      const hc = hazards[i][0];
+      const hr = hazards[i][1];
+      for (let dr = -1; dr <= 1; dr++) {
+        for (let dc = -1; dc <= 1; dc++) {
+          if (dc === 0 && dr === 0) continue;
+          const c = hc + dc;
+          const r = hr + dr;
+          const id = cellKey(c, r);
+          if (banned.has(id) || busy.has(id)) continue;
+          if (!grid[r] || grid[r][c] !== ".") continue;
+          if (!reachSet.has(id)) continue;
+          picks.push({ c: c, r: r, side: !onPath.has(id) });
+        }
+      }
+    }
+    shuffle(picks, rand);
+    picks.sort(function (a, b) { return (a.side === b.side) ? 0 : a.side ? -1 : 1; });
+    if (picks.length) {
+      const spot = picks[0];
+      claim(spot.c, spot.r);
+      risk = { c: spot.c, r: spot.r, x: spot.c + 0.5, y: spot.r + 0.5 };
+    }
+  }
+
+  return {
+    floors: floors,
+    slides: slides,
+    blinks: blinks,
+    switches: switches,
+    gates: gates,
+    portals: portals,
+    bumpers: bumpers,
+    risk: risk
+  };
+}
+
+/** Cells a standard gem must not occupy. */
+export function featureCells(features) {
+  const f = features || {};
+  const out = [];
+  const groups = [f.floors, f.slides, f.blinks, f.switches, f.portals, f.bumpers];
+  for (let g = 0; g < groups.length; g++) {
+    const list = groups[g] || [];
+    for (let i = 0; i < list.length; i++) out.push([list[i].c, list[i].r]);
+  }
+  if (f.risk) out.push([f.risk.c, f.risk.r]);
+  return out;
+}
+
+/** Maze, toys, and the three standard gems. The risk gem stays in features.risk. */
+export function buildMaze(seed, level, mode) {
+  const kind = mode === "daily" ? "daily" : "random";
+  const plan = mechanicPlan(level, kind);
+  const grid = generateMaze(seed >>> 0, plan.rank);
+  const features = placeFeatures(grid, seed, level, kind);
+  const gems = placeCollectibles(grid, 3, featureCells(features));
+  return { grid: grid, features: features, gems: gems, plan: plan };
+}
+
+function featureListOk(grid, features) {
+  const path = solutionPath(grid) || [];
+  const onPath = new Set(path.map(function (p) { return cellKey(p[0], p[1]); }));
+  const reach = new Set(reachableCells(grid).map(function (p) { return cellKey(p[0], p[1]); }));
+  const slides = features.slides || [];
+  for (let i = 0; i < slides.length; i++) {
+    const gate = slides[i];
+    const id = cellKey(gate.c, gate.r);
+    if (!onPath.has(id) || grid[gate.r][gate.c] !== ".") return false;
+    let sawOpen = false;
+    let sawShut = false;
+    let sawWarn = false;
+    const step = 0.1;
+    for (let t = 0; t < GATE_PERIOD; t += step) {
+      const state = gateState(t, gate.offset, gate.period);
+      if (state.passable) sawOpen = true;
+      else sawShut = true;
+      if (state.warn) sawWarn = true;
+    }
+    if (!sawOpen || !sawShut || !sawWarn) return false;
+  }
+  const blinks = features.blinks || [];
+  for (let i = 0; i < blinks.length; i++) {
+    const trap = blinks[i];
+    const id = cellKey(trap.c, trap.r);
+    if (onPath.has(id) || !reach.has(id) || grid[trap.r][trap.c] !== ".") return false;
+  }
+  const gates = features.gates || [];
+  for (let i = 0; i < gates.length; i++) {
+    if (grid[gates[i].r][gates[i].c] !== "#") return false;
+    if (onPath.has(cellKey(gates[i].c, gates[i].r))) return false;
+  }
+  const portals = features.portals || [];
+  if (portals.length % 2 !== 0) return false;
+  for (let i = 0; i < portals.length; i++) {
+    const id = cellKey(portals[i].c, portals[i].r);
+    if (!reach.has(id) || onPath.has(id)) return false;
+  }
+  const bumpers = features.bumpers || [];
+  for (let i = 0; i < bumpers.length; i++) {
+    const peg = bumpers[i];
+    if (onPath.has(cellKey(peg.c, peg.r))) return false;
+    if (marbleClearance(grid, peg.x, peg.y) < peg.radius - 1e-6) return false;
+  }
+  if (features.risk) {
+    const id = cellKey(features.risk.c, features.risk.r);
+    if (!reach.has(id) || grid[features.risk.r][features.risk.c] !== ".") return false;
+  }
+  const seen = new Set();
+  const cells = featureCells(features);
+  for (let i = 0; i < cells.length; i++) {
+    const id = cellKey(cells[i][0], cells[i][1]);
+    if (seen.has(id)) return false;
+    seen.add(id);
+  }
+  return true;
+}
+
+/**
+ * Follow the only corridor, waiting out each closed slide.
+ * A board is solvable when that trip reaches the exit without touching a wall.
+ */
+export function courseIsClearable(grid, features) {
+  if (!pathIsPlayable(grid, BALL_RADIUS)) return false;
+  const f = features || {};
+  if (!featureListOk(grid, f)) return false;
+  const path = solutionPath(grid);
+  if (!path || path.length < 2) return false;
+  let x = path[0][0] + 0.5;
+  let y = path[0][1] + 0.5;
+  let vx = 0;
+  let vy = 0;
+  let time = 0;
+  let index = 1;
+  let stall = 0;
+  let best = Infinity;
+  const dt = 1 / 60;
+  for (let guard = 0; guard < 4200 && index < path.length; guard++) {
+    const target = path[index];
+    const tx = target[0] + 0.5;
+    const ty = target[1] + 0.5;
+    const dx = tx - x;
+    const dy = ty - y;
+    const dist = Math.hypot(dx, dy);
+    if (dist < 0.22) {
+      index += 1;
+      best = Infinity;
+      stall = 0;
+      continue;
+    }
+    const space = gateSpace(f, time, {});
+    const waiting = listed(space.blocks, target[0], target[1]);
+    if (waiting) {
+      vx *= 0.72;
+      vy *= 0.72;
+    } else {
+      const mag = dist || 1;
+      const want = 3.4;
+      vx += ((dx / mag) * want - vx) * Math.min(1, dt * 10);
+      vy += ((dy / mag) * want - vy) * Math.min(1, dt * 10);
+      if (stall > 40 && stall % 20 === 0) {
+        vx += (dx / mag) * 1.4;
+        vy += (dy / mag) * 1.4;
+      }
+    }
+    const step = stepMarble(grid, x, y, vx, vy, dt, BALL_RADIUS, space);
+    if (marbleClearance(grid, step.x, step.y, space) + 1e-6 < BALL_RADIUS) return false;
+    const c = Math.floor(step.x);
+    const r = Math.floor(step.y);
+    if (c >= 0 && r >= 0 && grid[r] && grid[r][c] === "#") return false;
+    if (blinkHazard(f, time, c, r) && solutionPath(grid)) {
+      const on = new Set(path.map(function (p) { return cellKey(p[0], p[1]); }));
+      if (!on.has(cellKey(c, r))) return false;
+    }
+    x = step.x;
+    y = step.y;
+    vx = step.vx;
+    vy = step.vy;
+    time += dt;
+    if (dist + 0.015 < best) {
+      best = dist;
+      stall = 0;
+    } else if (!waiting) {
+      stall += 1;
+      if (stall > 300) return false;
+    }
+  }
+  return index >= path.length;
+}
+
+/** Local calendar day, YYYY-MM-DD, from the date the player actually has. */
+export function localDateKey(date) {
+  const d = date instanceof Date && !isNaN(date.getTime()) ? date : new Date();
+  const y = d.getFullYear();
+  const m = d.getMonth() + 1;
+  const day = d.getDate();
+  const pad = function (n) { return (n < 10 ? "0" : "") + n; };
+  return y + "-" + pad(m) + "-" + pad(day);
+}
+
+/** Stable 32-bit seed for a YYYY-MM-DD key. The same day always rebuilds the same maze. */
+export function dailySeed(dateKey) {
+  const s = String(dateKey == null ? "" : dateKey);
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+export function dailyStorageKey(dateKey) {
+  const key = /^\d{4}-\d{2}-\d{2}$/.test(String(dateKey || "")) ? String(dateKey) : localDateKey(dateKey);
+  return "games.marble-maze.daily." + key;
+}
+
+const dailyMemory = new Map();
+
+function dailyStore(storage) {
+  if (storage) return storage;
+  try {
+    if (typeof localStorage !== "undefined") return localStorage;
+  } catch (err) { /* private mode */ }
+  return null;
+}
+
+function parseDaily(raw) {
+  if (raw == null || raw === "") return null;
+  try {
+    const data = JSON.parse(raw);
+    if (!data || typeof data !== "object") return null;
+    const time = Number(data.time);
+    const score = Number(data.score);
+    return {
+      time: Number.isFinite(time) ? time : null,
+      score: Number.isFinite(score) ? score : null
+    };
+  } catch (err) {
+    return null;
+  }
+}
+
+/** Today's best clear: lowest time and highest score, kept separately. */
+export function readDailyBest(dateKey, storage) {
+  const key = dailyStorageKey(dateKey);
+  const store = dailyStore(storage);
+  let parsed = null;
+  if (store) {
+    try { parsed = parseDaily(store.getItem(key)); } catch (err) { parsed = null; }
+  }
+  if (!parsed && dailyMemory.has(key)) parsed = dailyMemory.get(key);
+  const found = parsed || { time: null, score: null };
+  return { key: key, time: found.time, score: found.score };
+}
+
+export function recordDailyBest(dateKey, time, score, storage) {
+  const prev = readDailyBest(dateKey, storage);
+  let bestTime = prev.time;
+  let bestScore = prev.score;
+  let improvedTime = false;
+  let improvedScore = false;
+  const t = Number(time);
+  const s = Number(score);
+  if (Number.isFinite(t) && t >= 0 && (bestTime == null || t < bestTime)) {
+    bestTime = Math.round(t * 100) / 100;
+    improvedTime = true;
+  }
+  if (Number.isFinite(s) && (bestScore == null || s > bestScore)) {
+    bestScore = s;
+    improvedScore = true;
+  }
+  const next = { time: bestTime, score: bestScore };
+  if (improvedTime || improvedScore) {
+    dailyMemory.set(prev.key, next);
+    const store = dailyStore(storage);
+    if (store) {
+      try { store.setItem(prev.key, JSON.stringify(next)); } catch (err) { /* private mode */ }
+    }
+  }
+  return {
+    key: prev.key,
+    time: bestTime,
+    score: bestScore,
+    improvedTime: improvedTime,
+    improvedScore: improvedScore
+  };
 }
