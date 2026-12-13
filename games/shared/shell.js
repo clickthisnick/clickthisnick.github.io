@@ -524,11 +524,12 @@ export function mountGame(opts) {
     mode = locked.mode;
     duration = locked.duration;
     startScreen.hidden = true;
-    engage(true).then(function () {
+    engage(false).then(function () {
       audio.unlock();
       resize();
       runCountdown(document.getElementById("countOverlay"), document.getElementById("countNum"), function () {
         audio.play("go");
+        tilt.recenter();
         begin();
         requestAnimationFrame(function () {
           requestAnimationFrame(function () { suppressTapPause = false; });
