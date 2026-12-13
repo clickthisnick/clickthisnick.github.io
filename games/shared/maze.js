@@ -68,13 +68,163 @@ function cell(grid, c, r) {
   return grid[r][c];
 }
 
-/** The five probes Marble Maze uses, at the ball center. */
+/** Centerline samples used while carving a maze. Runtime collision is circle-vs-tile. */
 export function ballFits(grid, x, y, radius) {
   const spots = [[x, y], [x + radius, y], [x - radius, y], [x, y + radius], [x, y - radius]];
   for (let i = 0; i < spots.length; i++) {
     if (cell(grid, Math.floor(spots[i][0]), Math.floor(spots[i][1])) === "#") return false;
   }
   return true;
+}
+
+const MARBLE_MAX_DT = 0.25;
+const MARBLE_MAX_STEPS = 48;
+const MARBLE_STEP_FRACTION = 0.35;
+const MARBLE_RESTITUTION = 0.34;
+const MARBLE_STICK = 0.45;
+const MARBLE_SKIN = 1e-5;
+
+/** Distance from a point to the nearest solid cell, or 0 when the point is inside one. */
+export function marbleClearance(grid, x, y) {
+  const c0 = Math.floor(x);
+  const r0 = Math.floor(y);
+  let best = Infinity;
+  for (let r = r0 - 2; r <= r0 + 2; r++) {
+    for (let c = c0 - 2; c <= c0 + 2; c++) {
+      if (cell(grid, c, r) !== "#") continue;
+      const qx = Math.max(c, Math.min(x, c + 1));
+      const qy = Math.max(r, Math.min(y, r + 1));
+      const dist = Math.hypot(x - qx, y - qy);
+      if (dist < best) best = dist;
+    }
+  }
+  return best;
+}
+
+/** Push a center that sits inside a wall toward the nearest open neighbor. */
+function escapeWall(grid, x, y, c, r) {
+  const options = [
+    { gap: x - c, nx: -1, ny: 0, nc: c - 1, nr: r },
+    { gap: (c + 1) - x, nx: 1, ny: 0, nc: c + 1, nr: r },
+    { gap: y - r, nx: 0, ny: -1, nc: c, nr: r - 1 },
+    { gap: (r + 1) - y, nx: 0, ny: 1, nc: c, nr: r + 1 }
+  ];
+  let best = null;
+  for (let i = 0; i < options.length; i++) {
+    const opt = options[i];
+    const open = cell(grid, opt.nc, opt.nr) !== "#";
+    if (!best || (open && !best.open) || (open === best.open && opt.gap < best.gap)) {
+      best = { nx: opt.nx, ny: opt.ny, gap: opt.gap, open: open };
+    }
+  }
+  return best;
+}
+
+/** One circle-vs-AABB contact against a solid cell, or null when the circle is clear. */
+function wallContact(grid, x, y, c, r, radius) {
+  const qx = Math.max(c, Math.min(x, c + 1));
+  const qy = Math.max(r, Math.min(y, r + 1));
+  const dx = x - qx;
+  const dy = y - qy;
+  const distSq = dx * dx + dy * dy;
+  if (distSq >= radius * radius) return null;
+  const dist = Math.sqrt(distSq);
+  if (dist === 0) {
+    const out = escapeWall(grid, x, y, c, r);
+    return { nx: out.nx, ny: out.ny, pen: out.gap + radius + MARBLE_SKIN };
+  }
+  return { nx: dx / dist, ny: dy / dist, pen: radius - dist + MARBLE_SKIN };
+}
+
+/**
+ * Push the circle out of every nearby wall and drop only the inward speed.
+ * Three passes clear a corner where one push lands against a second tile.
+ */
+export function resolveMarble(grid, x, y, vx, vy, radius) {
+  const rad = radius > 0 ? radius : BALL_RADIUS;
+  let impact = 0;
+  for (let pass = 0; pass < 3; pass++) {
+    const c0 = Math.floor(x);
+    const r0 = Math.floor(y);
+    let best = null;
+    for (let r = r0 - 1; r <= r0 + 1; r++) {
+      for (let c = c0 - 1; c <= c0 + 1; c++) {
+        if (cell(grid, c, r) !== "#") continue;
+        const hit = wallContact(grid, x, y, c, r, rad);
+        if (!hit) continue;
+        if (!best || hit.pen > best.pen) best = hit;
+      }
+    }
+    if (!best) break;
+    x += best.nx * best.pen;
+    y += best.ny * best.pen;
+    const vn = vx * best.nx + vy * best.ny;
+    if (vn < 0) {
+      const inward = -vn;
+      if (inward > impact) impact = inward;
+      const bounce = inward < MARBLE_STICK ? 0 : MARBLE_RESTITUTION;
+      const scale = (1 + bounce) * vn;
+      vx -= scale * best.nx;
+      vy -= scale * best.ny;
+    }
+  }
+  return { x: x, y: y, vx: vx, vy: vy, impact: impact };
+}
+
+/**
+ * Advance the marble by `dt` without entering a wall.
+ * `dt` is clamped, then split so each slice moves at most 0.35 radii.
+ * `impact` is the hardest inward hit, used for the throttled wall thud.
+ */
+export function stepMarble(grid, x, y, vx, vy, dt, radius) {
+  const rad = radius > 0 ? radius : BALL_RADIUS;
+  let safeDt = Math.min(MARBLE_MAX_DT, Math.max(0, Number(dt) || 0));
+  const speed = Math.hypot(vx, vy);
+  const maxDisp = rad * MARBLE_STEP_FRACTION;
+  if (speed > 0 && maxDisp > 0) {
+    const capDt = (MARBLE_MAX_STEPS * maxDisp) / speed;
+    if (safeDt > capDt) safeDt = capDt;
+  }
+  let steps = 1;
+  if (speed > 0 && safeDt > 0 && maxDisp > 0) {
+    steps = Math.ceil((speed * safeDt) / maxDisp);
+  }
+  if (steps > MARBLE_MAX_STEPS) steps = MARBLE_MAX_STEPS;
+  if (steps < 1) steps = 1;
+  const subDt = safeDt / steps;
+  let impact = 0;
+  for (let i = 0; i < steps; i++) {
+    x += vx * subDt;
+    y += vy * subDt;
+    const solved = resolveMarble(grid, x, y, vx, vy, rad);
+    x = solved.x;
+    y = solved.y;
+    vx = solved.vx;
+    vy = solved.vy;
+    if (solved.impact > impact) impact = solved.impact;
+  }
+  return { x: x, y: y, vx: vx, vy: vy, impact: impact };
+}
+
+/** Velocity after bumping a locked exit. The position is unchanged. */
+export function lockedExitBounce(x, y, vx, vy) {
+  const c = Math.floor(x);
+  const r = Math.floor(y);
+  let ox = x - (c + 0.5);
+  let oy = y - (r + 0.5);
+  if (ox * ox + oy * oy < 0.002) { ox = -0.2; oy = -0.2; }
+  return {
+    x: x,
+    y: y,
+    vx: ox * 4 - vx * 0.25,
+    vy: oy * 4 - vy * 0.25
+  };
+}
+
+/** Locked-exit bounce, then the same wall resolve so the shove cannot stay inside a wall. */
+export function applyLockedExitBounce(grid, x, y, vx, vy, radius) {
+  const bump = lockedExitBounce(x, y, vx, vy);
+  return resolveMarble(grid, bump.x, bump.y, bump.vx, bump.vy, radius > 0 ? radius : BALL_RADIUS);
 }
 
 function find(grid, mark) {
