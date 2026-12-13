@@ -276,6 +276,151 @@ function carve(seed, level) {
   return grid;
 }
 
+/** A hole costs points and counts, but the gems already picked up stay put. */
+export function holeFall(falls, gemsLeft) {
+  const n = falls > 0 ? falls : 0;
+  const gems = gemsLeft > 0 ? gemsLeft : 0;
+  return { falls: n + 1, gems: gems, unlocked: gems === 0, penalty: -25, respawn: "S" };
+}
+
+/** Clean clears and under-par finishes. `under` includes landing exactly on par. */
+export function rewardCallouts(falls, levelTime, par) {
+  const clean = !(falls > 0);
+  const under = typeof levelTime === "number" && levelTime <= par;
+  return {
+    clean: clean,
+    under: under,
+    bonus: clean ? 30 : 0,
+    cleanText: clean ? "CLEAN! +30" : "",
+    underText: under ? "UNDER PAR!" : ""
+  };
+}
+
+function rewardBox(cx, cy, w, h, id, text) {
+  return { id: id, text: text || "", cx: cx, cy: cy, x: cx - w / 2, y: cy - h / 2, w: w, h: h };
+}
+
+/** Screen spots for the speed bonus and the callouts above it. Boxes do not overlap. */
+export function rewardLayout(x, y, rewards) {
+  const spots = [rewardBox(x, y, 88, 26, "speed", "")];
+  let cy = y - 40;
+  if (rewards && rewards.bonus) {
+    spots.push(rewardBox(x, cy, 72, 26, "cleanScore", ""));
+    cy -= 36;
+    spots.push(rewardBox(x, cy, 148, 26, "clean", "CLEAN! +30"));
+    cy -= 36;
+  }
+  if (rewards && rewards.under) spots.push(rewardBox(x, cy, 150, 26, "under", "UNDER PAR!"));
+  return spots;
+}
+
+export const BOARD_THEMES = [
+  { name: "Cyan Slate", floor: "#12182a", floorAlt: "#151c30", wall: "#243044", wallLit: "#3a4d6e", wallFront: "#18213a", wallDeep: "#0d1224", edge: "#9ad8ff" },
+  { name: "Deep Emerald", floor: "#071610", floorAlt: "#0c2218", wall: "#14382c", wallLit: "#1f6a4e", wallFront: "#0c241c", wallDeep: "#06140e", edge: "#8dffc0" },
+  { name: "Warm Brass", floor: "#140e08", floorAlt: "#1c140c", wall: "#4a3414", wallLit: "#8a6230", wallFront: "#2a1c0c", wallDeep: "#100a04", edge: "#ffd27a" },
+  { name: "Obsidian Violet", floor: "#0c0614", floorAlt: "#140a1e", wall: "#2a1848", wallLit: "#5a3a88", wallFront: "#160c28", wallDeep: "#080410", edge: "#ddd0ff" }
+];
+
+/** Levels 1–2, 3–4, 5–6, 7–8, then the same four again. `level` is zero-based. */
+export function boardTheme(level) {
+  const n = level > 0 ? level : 0;
+  return BOARD_THEMES[Math.floor(n / 2) % BOARD_THEMES.length];
+}
+
+/** How long the mint beam points from the last gem to the exit. */
+export const BEAM_SECONDS = 0.55;
+
+/** Reduced motion keeps a still line. Otherwise a pulse travels the beam. */
+export function beamDraw(reduced) {
+  return reduced ? "line" : "pulse";
+}
+
+export function pacerVisible(best) {
+  return typeof best === "number" && best > 0;
+}
+
+export function takePersonalBest(best) {
+  return { target: pacerVisible(best) ? best : null, beaten: false };
+}
+
+export function formatPbLabel(best) {
+  if (!pacerVisible(best)) return "";
+  const raw = String(Math.round(best));
+  let grouped = "";
+  for (let i = 0; i < raw.length; i++) {
+    if (i > 0 && (raw.length - i) % 3 === 0) grouped += ",";
+    grouped += raw.charAt(i);
+  }
+  return "PB " + grouped;
+}
+
+export function pacerProgress(score, best) {
+  if (!pacerVisible(best)) return 0;
+  const value = typeof score === "number" && score > 0 ? score : 0;
+  return Math.max(0, Math.min(1, value / best));
+}
+
+export function notePersonalBest(score, target, beaten) {
+  if (beaten || !pacerVisible(target)) return { beaten: !!beaten, fresh: false };
+  if (typeof score === "number" && score > target) return { beaten: true, fresh: true };
+  return { beaten: false, fresh: false };
+}
+
+export function marbleHudBoxes(view) {
+  const y = view.safe - 30;
+  const h = 26;
+  const parW = Math.min(270, Math.max(168, Math.round(view.w * 0.5)));
+  return {
+    level: { x: 8, y: y, w: 124, h: h },
+    par: { x: view.w - 8 - parW, y: y, w: parW, h: h }
+  };
+}
+
+/** Compact plate under the Level / Par line, kept off those two readouts. */
+export function marblePacerLayout(view) {
+  const landscape = view.w > view.h;
+  const label = 16;
+  const bar = 4;
+  const gap = 4;
+  const padX = 8;
+  const padY = 5;
+  const textW = landscape
+    ? Math.max(112, Math.min(168, Math.round(view.w * 0.2)))
+    : Math.max(132, Math.min(176, Math.round(view.w * 0.44)));
+  const plateW = textW + padX * 2;
+  const plateH = padY * 2 + label + gap + bar;
+  let x = 12;
+  let y = view.safe + 6;
+  if (x + plateW > view.w - 8) x = Math.max(8, view.w - plateW - 8);
+  const maxY = Math.max(view.safe + 4, view.h - plateH - 8);
+  if (y > maxY) y = maxY;
+  return {
+    x: x + padX,
+    y: y + padY,
+    w: textW,
+    label: label,
+    bar: bar,
+    gap: gap,
+    plateX: x,
+    plateY: y,
+    plateW: plateW,
+    plateH: plateH
+  };
+}
+
+export function bestCalloutBox(view, plate) {
+  const w = 132;
+  const h = 20;
+  let x = plate.plateX + plate.plateW + 8;
+  let y = plate.plateY;
+  if (x + w > view.w - 8) {
+    x = plate.plateX;
+    y = plate.plateY + plate.plateH + 6;
+  }
+  if (y + h > view.h - 8) y = Math.max(view.safe + 4, view.h - h - 8);
+  return { x: x, y: y, w: w, h: h };
+}
+
 /** Grid of character rows. Seed and level pick the shape. Always playable. */
 export function generateMaze(seed, level) {
   const rank = level < 0 ? 0 : level;

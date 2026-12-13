@@ -12,11 +12,13 @@
 <canvas id="gameCanvas">Marble Maze draws the ball and the maze here.</canvas>
 <script type="module">
 import { mountGame } from "/games/shared/shell.js";
-import { generateMaze, BALL_RADIUS, mazeSeed, placeCollectibles, exitUnlocked, arriveAtExit, collectGems } from "/games/shared/maze.js";
+import { generateMaze, BALL_RADIUS, mazeSeed, placeCollectibles, exitUnlocked, arriveAtExit, collectGems, holeFall, rewardCallouts, rewardLayout, boardTheme, BEAM_SECONDS, beamDraw, pacerVisible, formatPbLabel, pacerProgress, notePersonalBest, takePersonalBest, marblePacerLayout, bestCalloutBox } from "/games/shared/maze.js";
 import { PALETTE, rgba, halo } from "/games/shared/theme.js";
 import { rampSpeed } from "/games/shared/tilt.js";
 import { tuningFor } from "/games/shared/tuning.js";
 import { prefersReducedMotion } from "/games/shared/fx.js";
+import { bestKey, readBest } from "/games/shared/best.js";
+import { readGameSettings } from "/games/shared/menu.js";
 
 const tune = tuningFor("marble-maze");
 
@@ -41,6 +43,7 @@ const game = {
   level: 0,
   gemsGot: 0,
   holes: 0,
+  levelFalls: 0,
   levelTime: 0,
   mute: 0,
   gridId: 0,
@@ -55,6 +58,11 @@ const game = {
   lockT: 0,
   unlockT: 0,
   hint: "",
+  beam: null,
+  theme: null,
+  pbTarget: null,
+  pbBeaten: false,
+  bestCallout: 0,
   reduced: false,
   live: null,
   load: function (n, seed) {
@@ -74,11 +82,29 @@ const game = {
     this.fall = null;
     this.roll = [];
     this.thud = 0;
+    this.levelFalls = 0;
     this.lockT = 0;
     this.unlockT = 0;
     this.hint = "";
+    this.beam = null;
+    this.theme = boardTheme(n);
     this.reduced = prefersReducedMotion();
     this.placeGems();
+  },
+  respawn: function (view) {
+    const fell = holeFall(this.levelFalls, this.gems.length);
+    const at = this.cellAt(view, this.ball.x, this.ball.y);
+    view.add(fell.penalty, at.x, at.y);
+    this.levelFalls = fell.falls;
+    for (let y = 0; y < this.grid.length; y++) {
+      for (let x = 0; x < this.grid[y].length; x++) {
+        if (this.grid[y][x] === "S") this.ball = { x: x + 0.5, y: y + 0.5, vx: 0, vy: 0 };
+      }
+    }
+    this.mute = 0.4;
+    this.fall = null;
+    this.roll = [];
+    this.thud = 0;
   },
   placeGems: function () {
     const spots = placeCollectibles(this.grid, 3);
@@ -94,6 +120,11 @@ const game = {
     this.level = 0;
     this.gemsGot = 0;
     this.holes = 0;
+    const settings = readGameSettings("marble-maze");
+    const snap = takePersonalBest(readBest(bestKey("marble-maze", settings.mode, settings.duration)));
+    this.pbTarget = snap.target;
+    this.pbBeaten = snap.beaten;
+    this.bestCallout = 0;
     this.load(0);
   },
   step: function (view) {
@@ -105,6 +136,11 @@ const game = {
     this.thud = Math.max(0, this.thud - dt);
     this.lockT = Math.max(0, this.lockT - dt);
     this.unlockT = Math.max(0, this.unlockT - dt);
+    this.bestCallout = Math.max(0, this.bestCallout - dt);
+    if (this.beam) {
+      this.beam.life -= dt;
+      if (this.beam.life <= 0) this.beam = null;
+    }
     if (this.fall) {
       this.fall.t += dt;
       const k = 1 - Math.exp(-dt / 0.05);
@@ -113,10 +149,9 @@ const game = {
       b.vx = 0;
       b.vy = 0;
       if (this.fall.t >= 0.38) {
-        const at = this.cellAt(view, b.x, b.y);
-        view.add(-25, at.x, at.y);
-        this.load(this.level, this.seed);
+        this.respawn(view);
       }
+      this.noteBest(view);
       this.draw(view);
       return;
     }
@@ -133,9 +168,11 @@ const game = {
     }
     if (this.mute === 0 && this.gems.length) {
       const left = [];
+      let last = null;
       for (let g = 0; g < this.gems.length; g++) {
         const gem = this.gems[g];
         if (Math.hypot(b.x - gem.x, b.y - gem.y) < 0.42) {
+          last = gem;
           const at = this.cellAt(view, gem.x, gem.y);
           view.add(8, at.x, at.y, PALETTE.violet);
           this.gemsGot += 1;
@@ -144,7 +181,7 @@ const game = {
       if (left.length !== this.gems.length) {
         const got = collectGems(this.gems.length, this.gems.length - left.length);
         this.gems = left;
-        if (got.unlocked) this.celebrate(view);
+        if (got.unlocked) this.celebrate(view, last);
       }
     }
     const c = Math.floor(b.x);
@@ -159,12 +196,20 @@ const game = {
       else {
         const at = this.cellAt(view, b.x, b.y);
         const par = parFor(this.level);
-        view.add(speedBonus(this.levelTime, par), at.x, at.y, PALETTE.mint);
+        const rewards = rewardCallouts(this.levelFalls, this.levelTime, par);
+        const spots = rewardLayout(at.x, at.y, rewards);
+        view.add(speedBonus(this.levelTime, par), spots[0].cx, spots[0].cy, PALETTE.mint);
+        for (let i = 1; i < spots.length; i++) {
+          const spot = spots[i];
+          if (spot.id === "cleanScore") view.add(rewards.bonus, spot.cx, spot.cy, PALETTE.mint);
+          else if (spot.text && view.fx && view.fx.pop) view.fx.pop(spot.cx, spot.cy, spot.text, spot.id === "under" ? PALETTE.amber : PALETTE.mint);
+        }
         view.play("level");
         this.level += 1;
         this.load(this.level);
       }
     }
+    this.noteBest(view);
     this.draw(view);
   },
   slide: function (dt, axis) {
@@ -200,11 +245,12 @@ const game = {
     return { cols: cols, rows: rows, size: size, ox: ox, oy: oy, lift: size * 0.14 };
   },
   /** The last gem opens the door: a chime, and a burst unless motion is reduced. */
-  celebrate: function (view) {
+  celebrate: function (view, gem) {
     this.unlockT = 0.9;
     this.lockT = 0;
     this.hint = "";
     this.reduced = prefersReducedMotion();
+    if (gem && this.goal) this.beam = { x: gem.x, y: gem.y, life: BEAM_SECONDS };
     if (!prefersReducedMotion() && this.goal && view.fx && view.fx.burst) {
       const at = this.cellAt(view, this.goal[0], this.goal[1]);
       view.fx.burst(at.x, at.y, PALETTE.mint, 22);
@@ -227,6 +273,20 @@ const game = {
     b.vy = oy * 4 - b.vy * 0.25;
     if (view.play) view.play("miss");
   },
+  noteBest: function (view) {
+    const next = notePersonalBest(view.score, this.pbTarget, this.pbBeaten);
+    if (!next.fresh) return;
+    this.celebrateBest(view);
+  },
+  celebrateBest: function (view) {
+    this.pbBeaten = true;
+    this.bestCallout = 1.3;
+    if (!prefersReducedMotion() && view.fx && view.fx.burst) {
+      const box = marblePacerLayout(view);
+      view.fx.burst(box.x + box.w * 0.5, box.plateY + box.plateH * 0.5, PALETTE.amber, 18);
+    }
+    if (view.play) view.play("level", 1.15);
+  },
   /** Screen position of the center of a cell. */
   cellAt: function (view, cx, cy) {
     const m = this.metrics(view);
@@ -235,7 +295,8 @@ const game = {
   /** The floor, shadows, walls, and holes never move, so they are painted once per level and size. */
   board: function (view, m) {
     const dpr = view.ctx.getTransform().a || 1;
-    const key = [this.gridId, Math.round(view.w), Math.round(view.h), Math.round(view.safe), dpr].join("|");
+    const theme = this.theme || boardTheme(this.level);
+    const key = [this.gridId, theme.name, Math.round(view.w), Math.round(view.h), Math.round(view.safe), dpr].join("|");
     if (this.cache && this.cache.key === key) return this.cache.canvas;
     const canvas = document.createElement("canvas");
     canvas.width = Math.round(view.w * dpr);
@@ -249,7 +310,7 @@ const game = {
     c.shadowColor = "rgba(0, 0, 0, 0.65)";
     c.shadowBlur = size * 0.9;
     c.shadowOffsetY = size * 0.35;
-    c.fillStyle = PALETTE.floor;
+    c.fillStyle = theme.floor;
     c.fillRect(m.ox, m.oy, m.cols * size, m.rows * size);
     c.restore();
     for (let y = 0; y < m.rows; y++) {
@@ -257,7 +318,7 @@ const game = {
         if (g[y][x] === "#") continue;
         const px = m.ox + x * size;
         const py = m.oy + y * size;
-        c.fillStyle = (x + y) % 2 ? PALETTE.floor : "#151c30";
+        c.fillStyle = (x + y) % 2 ? theme.floor : theme.floorAlt;
         c.fillRect(px, py, size, size);
         if (wall(y - 1, x)) {
           const sh = c.createLinearGradient(0, py, 0, py + size * 0.55);
@@ -308,20 +369,21 @@ const game = {
     const px = m.ox + x * size;
     const py = m.oy + y * size;
     const open = y + 1 < g.length && g[y + 1][x] !== "#";
+    const theme = this.theme || boardTheme(this.level);
     if (open) {
       const front = c.createLinearGradient(0, py + size - lift, 0, py + size);
-      front.addColorStop(0, "#18213a");
-      front.addColorStop(1, "#0d1224");
+      front.addColorStop(0, theme.wallFront);
+      front.addColorStop(1, theme.wallDeep);
       c.fillStyle = front;
       c.fillRect(px, py + size - lift, size, lift);
     }
     const top = c.createLinearGradient(px, py - lift, px + size, py + size - lift);
-    top.addColorStop(0, "#3a4d6e");
-    top.addColorStop(1, PALETTE.wall);
+    top.addColorStop(0, theme.wallLit);
+    top.addColorStop(1, theme.wall);
     c.fillStyle = top;
     c.fillRect(px, py - lift, size, open ? size - lift : size);
-    c.fillStyle = "rgba(255, 255, 255, 0.10)";
-    c.fillRect(px, py - lift, size, Math.max(1, size * 0.05));
+    c.fillStyle = rgba(theme.edge, 0.85);
+    c.fillRect(px, py - lift, size, Math.max(2, size * 0.07));
   },
   /** Amber barred ring and the gems still left. The open door is a bright mint portal. */
   drawExit: function (ctx, view, m) {
@@ -396,6 +458,63 @@ const game = {
     ctx.fill();
     ctx.restore();
   },
+  drawBeam: function (ctx, view) {
+    if (!this.beam || !this.goal) return;
+    const from = this.cellAt(view, this.beam.x, this.beam.y);
+    const to = this.cellAt(view, this.goal[0], this.goal[1]);
+    const style = beamDraw(this.reduced || prefersReducedMotion());
+    const u = 1 - Math.max(0, this.beam.life) / BEAM_SECONDS;
+    ctx.save();
+    ctx.strokeStyle = PALETTE.mint;
+    ctx.lineCap = "round";
+    ctx.lineWidth = style === "pulse" ? 5 : 3;
+    ctx.globalAlpha = style === "pulse" ? 0.9 : 0.55;
+    ctx.beginPath();
+    ctx.moveTo(from.x, from.y);
+    ctx.lineTo(to.x, to.y);
+    ctx.stroke();
+    if (style === "pulse") {
+      halo(ctx, from.x + (to.x - from.x) * u, from.y + (to.y - from.y) * u, 16, PALETTE.mint, 0.85);
+    }
+    ctx.restore();
+  },
+  drawPacer: function (ctx, view) {
+    if (!pacerVisible(this.pbTarget)) return;
+    const box = marblePacerLayout(view);
+    const label = this.pbBeaten ? "NEW BEST!" : formatPbLabel(this.pbTarget);
+    const prog = this.pbBeaten ? 1 : pacerProgress(view.score, this.pbTarget);
+    const fill = this.pbBeaten ? PALETTE.amber : PALETTE.mint;
+    ctx.save();
+    ctx.fillStyle = "rgba(7, 7, 19, 0.82)";
+    ctx.fillRect(box.plateX, box.plateY, box.plateW, box.plateH);
+    ctx.textAlign = "left";
+    ctx.textBaseline = "top";
+    ctx.font = "800 " + box.label + "px sans-serif";
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = "rgba(7, 7, 19, 0.95)";
+    ctx.strokeText(label, box.x, box.y);
+    ctx.fillStyle = this.pbBeaten ? PALETTE.amber : "#f7fbff";
+    ctx.fillText(label, box.x, box.y);
+    const barY = box.y + box.label + box.gap;
+    ctx.fillStyle = "rgba(255, 255, 255, 0.32)";
+    ctx.fillRect(box.x, barY, box.w, box.bar);
+    ctx.fillStyle = fill;
+    ctx.fillRect(box.x, barY, Math.max(0, box.w * prog), box.bar);
+    ctx.restore();
+    if (this.bestCallout <= 0) return;
+    const call = bestCalloutBox(view, box);
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, this.bestCallout / 0.25);
+    ctx.textAlign = "left";
+    ctx.textBaseline = "top";
+    ctx.font = "800 " + call.h + "px sans-serif";
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = "rgba(7, 7, 19, 0.92)";
+    ctx.strokeText("NEW BEST!", call.x, call.y);
+    ctx.fillStyle = PALETTE.amber;
+    ctx.fillText("NEW BEST!", call.x, call.y);
+    ctx.restore();
+  },
   draw: function (view) {
     const ctx = view.ctx;
     const m = this.metrics(view);
@@ -430,6 +549,7 @@ const game = {
       ctx.restore();
     }
     this.drawExit(ctx, view, m);
+    this.drawBeam(ctx, view);
     const bx = m.ox + this.ball.x * size;
     const by = m.oy + this.ball.y * size;
     const fallScale = this.fall ? Math.max(0.05, 1 - this.fall.t / 0.38) : 1;
@@ -459,6 +579,7 @@ const game = {
     ctx.fillStyle = this.levelTime <= par ? PALETTE.mint : PALETTE.amber;
     ctx.fillText("+" + bonus + "  " + clockShort(this.levelTime) + " / Par " + clockShort(par), view.w - 16, view.safe - 8);
     ctx.textAlign = "left";
+    this.drawPacer(ctx, view);
   }
 };
 
