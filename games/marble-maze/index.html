@@ -12,7 +12,7 @@
 <canvas id="gameCanvas">Marble Maze draws the ball and the maze here.</canvas>
 <script type="module">
 import { mountGame } from "/games/shared/shell.js";
-import { generateMaze, BALL_RADIUS, mazeSeed, placeCollectibles, exitUnlocked, arriveAtExit, collectGems, holeFall, rewardCallouts, rewardLayout, boardTheme, BEAM_SECONDS, beamDraw, pacerVisible, formatPbLabel, pacerProgress, notePersonalBest, takePersonalBest, marblePacerLayout, bestCalloutBox } from "/games/shared/maze.js";
+import { generateMaze, BALL_RADIUS, mazeSeed, placeCollectibles, exitUnlocked, arriveAtExit, collectGems, holeFall, rewardCallouts, rewardLayout, boardTheme, BEAM_SECONDS, beamDraw, pacerVisible, formatPbLabel, pacerProgress, notePersonalBest, takePersonalBest, marblePacerLayout, bestCalloutBox, stepMarble, applyLockedExitBounce } from "/games/shared/maze.js";
 import { PALETTE, rgba, halo } from "/games/shared/theme.js";
 import { rampSpeed } from "/games/shared/tilt.js";
 import { tuningFor } from "/games/shared/tuning.js";
@@ -111,11 +111,6 @@ const game = {
     this.gems = [];
     for (let i = 0; i < spots.length; i++) this.gems.push({ x: spots[i][0] + 0.5, y: spots[i][1] + 0.5 });
   },
-  blocked: function (c, r) {
-    const g = this.grid;
-    if (r < 0 || c < 0 || r >= g.length || c >= g[0].length) return true;
-    return g[r][c] === "#";
-  },
   begin: function () {
     this.level = 0;
     this.gemsGot = 0;
@@ -158,8 +153,7 @@ const game = {
     const cap = 5 * tune.boost;
     b.vx = rampSpeed(b.vx, view.stick.x, dt, cap, tune);
     b.vy = rampSpeed(b.vy, view.stick.y, dt, cap, tune);
-    this.slide(dt, "x");
-    this.slide(dt, "y");
+    this.move(dt);
     this.roll.push({ x: b.x, y: b.y, life: 0.32 });
     if (this.roll.length > 12) this.roll.shift();
     for (let t = this.roll.length - 1; t >= 0; t--) {
@@ -212,27 +206,18 @@ const game = {
     this.noteBest(view);
     this.draw(view);
   },
-  slide: function (dt, axis) {
+  /** Sub-stepped circle-vs-tile move. A hard hit still plays one throttled thud. */
+  move: function (dt) {
     const b = this.ball;
-    const nx = b.x + (axis === "x" ? b.vx * dt : 0);
-    const ny = b.y + (axis === "y" ? b.vy * dt : 0);
-    const rad = BALL_RADIUS;
-    const spots = [[nx, ny], [nx + rad, ny], [nx - rad, ny], [nx, ny + rad], [nx, ny - rad]];
-    for (let i = 0; i < spots.length; i++) {
-      if (this.blocked(Math.floor(spots[i][0]), Math.floor(spots[i][1]))) {
-        const speed = Math.abs(axis === "x" ? b.vx : b.vy);
-        const back = speed < 0.45 ? 0 : (axis === "x" ? -b.vx : -b.vy) * 0.34;
-        if (axis === "x") b.vx = back;
-        else b.vy = back;
-        if (speed > 0.9 && this.thud <= 0 && this.live) {
-          this.thud = 0.09;
-          this.live.audio.tick(70 + Math.min(24, speed) * 18);
-        }
-        return;
-      }
+    const moved = stepMarble(this.grid, b.x, b.y, b.vx, b.vy, dt, BALL_RADIUS);
+    b.x = moved.x;
+    b.y = moved.y;
+    b.vx = moved.vx;
+    b.vy = moved.vy;
+    if (moved.impact > 0.9 && this.thud <= 0 && this.live) {
+      this.thud = 0.09;
+      this.live.audio.tick(70 + Math.min(24, moved.impact) * 18);
     }
-    b.x = nx;
-    b.y = ny;
   },
   /** Where the maze sits on screen. The walls stand a little proud, so the top edge keeps room for that. */
   metrics: function (view) {
@@ -264,13 +249,11 @@ const game = {
     this.lockT = 1.15;
     this.hint = gate.hint;
     const b = this.ball;
-    const c = Math.floor(b.x);
-    const r = Math.floor(b.y);
-    let ox = b.x - (c + 0.5);
-    let oy = b.y - (r + 0.5);
-    if (ox * ox + oy * oy < 0.002) { ox = -0.2; oy = -0.2; }
-    b.vx = ox * 4 - b.vx * 0.25;
-    b.vy = oy * 4 - b.vy * 0.25;
+    const bumped = applyLockedExitBounce(this.grid, b.x, b.y, b.vx, b.vy, BALL_RADIUS);
+    b.x = bumped.x;
+    b.y = bumped.y;
+    b.vx = bumped.vx;
+    b.vy = bumped.vy;
     if (view.play) view.play("miss");
   },
   noteBest: function (view) {
@@ -381,9 +364,20 @@ const game = {
     top.addColorStop(0, theme.wallLit);
     top.addColorStop(1, theme.wall);
     c.fillStyle = top;
-    c.fillRect(px, py - lift, size, open ? size - lift : size);
-    c.fillStyle = rgba(theme.edge, 0.85);
-    c.fillRect(px, py - lift, size, Math.max(2, size * 0.07));
+    // The raised top used to paint into the open cell above and cover half the marble.
+    const aboveOpen = y > 0 && g[y - 1][x] !== "#";
+    let topY = py - lift;
+    let topH = open ? size - lift : size;
+    if (aboveOpen) {
+      const cut = Math.min(topH, py - topY);
+      topY = py;
+      topH -= cut;
+    }
+    if (topH > 0) {
+      c.fillRect(px, topY, size, topH);
+      c.fillStyle = rgba(theme.edge, 0.85);
+      c.fillRect(px, topY, size, Math.min(topH, Math.max(2, size * 0.07)));
+    }
   },
   /** Amber barred ring and the gems still left. The open door is a bright mint portal. */
   drawExit: function (ctx, view, m) {
@@ -553,7 +547,7 @@ const game = {
     const bx = m.ox + this.ball.x * size;
     const by = m.oy + this.ball.y * size;
     const fallScale = this.fall ? Math.max(0.05, 1 - this.fall.t / 0.38) : 1;
-    const rad = size * 0.26 * fallScale;
+    const rad = size * BALL_RADIUS * fallScale;
     halo(ctx, bx + rad * 0.45, by + rad * 0.7, rad * 1.6, "#000000", 0.75);
     halo(ctx, bx, by, rad * 3.2, PALETTE.cyan, 0.38);
     const sphere = ctx.createRadialGradient(bx - rad * 0.4, by - rad * 0.45, rad * 0.1, bx, by, rad);

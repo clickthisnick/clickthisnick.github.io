@@ -457,6 +457,227 @@ test("marble mazes stay solvable", async function () {
   }
 });
 
+test("marble maze walls stop the ball", async function () {
+  const maze = await import(pathToFileURL(path.join(root, "games/shared/maze.js")).href);
+  const tilt = await import(pathToFileURL(path.join(root, "games/shared/tilt.js")).href);
+  const tuning = await import(pathToFileURL(path.join(root, "games/shared/tuning.js")).href);
+  const html = read("games/marble-maze/index.html");
+  const tune = tuning.tuningFor("marble-maze");
+  const cap = 5 * tune.boost;
+  const rad = maze.BALL_RADIUS;
+  const dt = 1 / 60;
+
+  assert.ok(html.includes("stepMarble"));
+  assert.ok(html.includes("applyLockedExitBounce"));
+  assert.ok(html.includes("size * BALL_RADIUS"));
+  assert.ok(html.includes("moved.impact > 0.9"));
+  assert.ok(html.includes("this.thud = 0.09"));
+  assert.ok(html.includes("audio.tick"));
+  assert.equal(html.includes("this.slide("), false);
+  assert.equal(html.includes("size * 0.26"), false);
+
+  function rows(text) {
+    return text.trim().split("\n").map(function (line) { return line.trim().split(""); });
+  }
+
+  function assertFree(grid, x, y, label) {
+    const clearance = maze.marbleClearance(grid, x, y);
+    assert.ok(clearance + 1e-6 >= rad, label + " clearance " + clearance + " at " + x + "," + y);
+    const c = Math.floor(x);
+    const r = Math.floor(y);
+    if (r >= 0 && c >= 0 && r < grid.length && c < grid[0].length) {
+      assert.notEqual(grid[r][c], "#", label + " center inside a wall at " + x + "," + y);
+    }
+  }
+
+  function drive(grid, x, y, frames, steer, stepDt) {
+    let vx = 0;
+    let vy = 0;
+    const usedDt = stepDt || dt;
+    let peak = 0;
+    const samples = [];
+    for (let i = 0; i < frames; i++) {
+      const stick = steer(x, y, i);
+      vx = tilt.rampSpeed(vx, stick.x, usedDt, cap, tune);
+      vy = tilt.rampSpeed(vy, stick.y, usedDt, cap, tune);
+      const step = maze.stepMarble(grid, x, y, vx, vy, usedDt, rad);
+      x = step.x;
+      y = step.y;
+      vx = step.vx;
+      vy = step.vy;
+      if (step.impact > peak) peak = step.impact;
+      assertFree(grid, x, y, "frame " + i);
+      samples.push({ x: x, y: y, vx: vx, vy: vy, impact: step.impact });
+    }
+    return { x: x, y: y, vx: vx, vy: vy, peak: peak, samples: samples };
+  }
+
+  const barrier = rows(`
+    ##...
+    ##...
+    ##...
+    ##...
+    ##...
+  `);
+  const buried = maze.stepMarble(rows("#.\n#."), 0.4, 0.6, cap, 0, 0, rad);
+  assert.equal(maze.marbleClearance(rows("#.\n#."), 0.4, 0.6), 0);
+  assertFree(rows("#.\n#."), buried.x, buried.y, "center buried in a wall");
+  assert.ok(buried.x >= 1 + rad - 1e-4, "buried center did not reach open floor, x=" + buried.x);
+
+  const offBoard = maze.stepMarble(rows("...\n...\n..."), 0.45, 1.5, -cap, 0, 0.2, rad);
+  assertFree(rows("...\n...\n..."), offBoard.x, offBoard.y, "off the board");
+  assert.ok(offBoard.x >= rad - 1e-4, "left the board at " + offBoard.x);
+
+  const into = maze.stepMarble(barrier, 3.2, 2.5, -cap, 0, 0.2, rad);
+  assertFree(barrier, into.x, into.y, "lag spike");
+  assert.ok(into.impact > 0.9, "hard hit should thud, impact " + into.impact);
+  assert.ok(into.x >= 2 + rad - 1e-4, "tunneled through the wall to " + into.x);
+  assert.ok(into.x < 3.2, "did not move toward the wall");
+
+  const presses = [
+    { x: 3.2, y: 2.5, stick: { x: -1, y: 0 }, face: function (p) { return p.x >= 2 + rad - 1e-4 && p.x < 2.6; } },
+    { x: 3.2, y: 2.5, stick: { x: -1, y: 0.2 }, face: function (p) { return p.x >= 2 + rad - 1e-4; } }
+  ];
+  for (let i = 0; i < presses.length; i++) {
+    const press = presses[i];
+    const held = drive(barrier, press.x, press.y, 70, function () { return press.stick; });
+    assert.ok(press.face(held), "held press " + i + " ended at " + held.x + "," + held.y);
+  }
+
+  const pillar = [];
+  for (let r = 0; r < 11; r++) {
+    const row = [];
+    for (let c = 0; c < 11; c++) row.push(c >= 3 && c <= 7 && r >= 3 && r <= 7 ? "#" : ".");
+    pillar.push(row);
+  }
+  const corners = [
+    { x: 2.35, y: 2.35, sx: 1, sy: 1 },
+    { x: 8.65, y: 2.35, sx: -1, sy: 1 },
+    { x: 2.35, y: 8.65, sx: 1, sy: -1 },
+    { x: 8.65, y: 8.65, sx: -1, sy: -1 }
+  ];
+  for (let i = 0; i < corners.length; i++) {
+    const from = corners[i];
+    const slammed = maze.stepMarble(pillar, from.x, from.y, from.sx * 9, from.sy * 9, 0.16, rad);
+    assertFree(pillar, slammed.x, slammed.y, "corner lag " + i);
+    assert.ok(slammed.impact > 0.9, "corner " + i + " impact " + slammed.impact);
+    const ridden = drive(pillar, from.x, from.y, 50, function () { return { x: from.sx, y: from.sy }; });
+    assert.ok(ridden.peak > 0.9, "corner ride " + i);
+    const wedgedX = from.sx > 0 ? 3 - 0.18 : 8 + 0.18;
+    const wedgedY = from.sy > 0 ? 3 - 0.18 : 8 + 0.18;
+    assert.ok(maze.marbleClearance(pillar, wedgedX, wedgedY) < rad, "fixture should start inside the corner");
+    const freed = maze.stepMarble(pillar, wedgedX, wedgedY, from.sx * cap, from.sy * cap, 0, rad);
+    assertFree(pillar, freed.x, freed.y, "unwedge " + i);
+  }
+
+  const hall = rows(`
+    #########
+    #.......#
+    #########
+  `);
+  const slide = drive(hall, 1.5, 1.5, 160, function () { return { x: 1, y: 0.35 }; });
+  assert.ok(slide.x > 6.4, "stuck in the corridor at " + slide.x);
+  let coasting = false;
+  for (let i = 0; i < slide.samples.length; i++) {
+    const sample = slide.samples[i];
+    if (sample.x > 3 && sample.x < 6) {
+      coasting = true;
+      assert.ok(sample.vx > 4, "lost slide speed at " + sample.x + " vx " + sample.vx);
+    }
+  }
+  assert.equal(coasting, true);
+
+  const elbow = rows(`
+    ######
+    #....#
+    ####.#
+    ####.#
+    ######
+  `);
+  const turned = drive(elbow, 1.5, 1.5, 220, function (x, y) {
+    if (y < 2.15 && x < 4.42) return { x: 1, y: 0 };
+    return { x: 0.15, y: 1 };
+  });
+  let madeTurn = false;
+  for (let i = 0; i < turned.samples.length; i++) {
+    const sample = turned.samples[i];
+    if (sample.y > 2.9 && sample.x > 4.2 && sample.x < 4.8) madeTurn = true;
+  }
+  assert.equal(madeTurn, true, "stuck on the corner at " + turned.x + "," + turned.y);
+
+  for (let n = 0; n < 4; n++) {
+    const grid = maze.generateMaze(n * 19 + 5, n);
+    const path = maze.solutionPath(grid);
+    let x = path[0][0] + 0.5;
+    let y = path[0][1] + 0.5;
+    let vx = 0;
+    let vy = 0;
+    for (let i = 1; i < path.length; i++) {
+      const tx = path[i][0] + 0.5;
+      const ty = path[i][1] + 0.5;
+      let guard = 0;
+      while (Math.hypot(tx - x, ty - y) > 0.15) {
+        guard += 1;
+        assert.ok(guard < 200, "stuck on a real maze at " + x + "," + y + " toward " + tx + "," + ty);
+        const dx = tx - x;
+        const dy = ty - y;
+        const mag = Math.hypot(dx, dy) || 1;
+        vx = tilt.rampSpeed(vx, dx / mag, dt, cap, tune);
+        vy = tilt.rampSpeed(vy, dy / mag, dt, cap, tune);
+        const step = maze.stepMarble(grid, x, y, vx, vy, dt, rad);
+        x = step.x;
+        y = step.y;
+        vx = step.vx;
+        vy = step.vy;
+        assertFree(grid, x, y, "maze " + n);
+      }
+    }
+  }
+
+  const pocket = rows(`
+    #####
+    #G..#
+    #####
+  `);
+  const mid = maze.lockedExitBounce(1.5, 1.5, 2, 3);
+  assert.equal(mid.vx, -0.8 - 0.5);
+  assert.equal(mid.vy, -0.8 - 0.75);
+  const off = maze.lockedExitBounce(1.36, 1.7, 8, -4);
+  assert.equal(off.x, 1.36);
+  assert.equal(off.y, 1.7);
+  assert.equal(off.vx, (1.36 - 1.5) * 4 - 8 * 0.25);
+  assert.equal(off.vy, (1.7 - 1.5) * 4 - (-4) * 0.25);
+
+  const popped = maze.applyLockedExitBounce(pocket, 1.1, 1.86, -cap, cap, rad);
+  assertFree(pocket, popped.x, popped.y, "bounce out of the wall");
+  assert.ok(popped.x >= 1 + rad - 1e-4, "still in the left wall at " + popped.x);
+  assert.ok(popped.y <= 2 - rad + 1e-4, "still in the bottom wall at " + popped.y);
+
+  let bx = 1.4;
+  let by = 1.68;
+  let bvx = -cap;
+  let bvy = cap;
+  const bumped = maze.applyLockedExitBounce(pocket, bx, by, bvx, bvy, rad);
+  bx = bumped.x;
+  by = bumped.y;
+  bvx = bumped.vx;
+  bvy = bumped.vy;
+  assertFree(pocket, bx, by, "locked bounce");
+  for (let i = 0; i < 12; i++) {
+    const step = maze.stepMarble(pocket, bx, by, bvx, bvy, 0.2, rad);
+    bx = step.x;
+    by = step.y;
+    bvx = step.vx;
+    bvy = step.vy;
+    assertFree(pocket, bx, by, "locked bounce step " + i);
+  }
+  const shoved = drive(pocket, 1.42, 1.62, 40, function () { return { x: -1, y: 1 }; }, 0.05);
+  const again = maze.applyLockedExitBounce(pocket, shoved.x, shoved.y, shoved.vx, shoved.vy, rad);
+  assertFree(pocket, again.x, again.y, "bounce while pinned");
+  const after = maze.stepMarble(pocket, again.x, again.y, again.vx, again.vy, 0.2, rad);
+  assertFree(pocket, after.x, after.y, "lag after a pinned bounce");
+});
+
 test("marble maze seeds are random and the exit stays locked", async function () {
   const maze = await import(pathToFileURL(path.join(root, "games/shared/maze.js")).href);
   const html = read("games/marble-maze/index.html");
