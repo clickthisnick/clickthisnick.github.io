@@ -26,12 +26,18 @@ const game = {
   lastX: 0,
   leaned: false,
   perfects: 0,
+  bestLayers: 0,
+  perfectTotal: 0,
+  misses: 0,
   flash: 0,
   begin: function () {
     this.pieces = [];
     this.scraps = [];
     this.mover = { x: 0.28, w: 0.44, dir: 1 };
     this.perfects = 0;
+    this.bestLayers = 0;
+    this.perfectTotal = 0;
+    this.misses = 0;
     this.flash = 0;
     this.arm();
   },
@@ -86,6 +92,7 @@ const game = {
     if (w < 0.06) {
       this.scrap(rawX, rawW, y, (Math.random() - 0.5) * 80);
       view.add(-20, m.left + (rawX + rawW / 2) * m.width, y);
+      this.misses += 1;
       this.pieces = [];
       this.perfects = 0;
       this.mover = { x: 0.28, w: 0.44, dir: this.mover.dir };
@@ -97,8 +104,12 @@ const game = {
         this.perfects = 0;
       }
       this.pieces.push({ x: x, w: w });
+      if (this.pieces.length > this.bestLayers) this.bestLayers = this.pieces.length;
       const points = Math.max(5, Math.round(w * 30)) + (perfect ? this.perfects * 4 + 6 : 0);
-      if (perfect) this.perfects += 1;
+      if (perfect) {
+        this.perfects += 1;
+        this.perfectTotal += 1;
+      }
       view.add(points, fx, y, perfect ? PALETTE.amber : PALETTE.mint);
       if (perfect) {
         view.fx.pop(fx, y - 28, "PERFECT \u00d7" + this.perfects, PALETTE.amber, 1 + Math.min(this.perfects, 6) * 0.1);
@@ -207,6 +218,13 @@ mountGame({
   slug: "stacker",
   title: "Stacker",
   blurb: "A block slides on its own. Lean to place it. Hold a lean steady, or let the timer drop it. Overhang is trimmed.",
+  summary: function () {
+    return [
+      { label: "Layers", value: game.bestLayers },
+      { label: "Perfects", value: game.perfectTotal },
+      { label: "Misses", value: game.misses }
+    ];
+  },
   game: game
 });
 </script>

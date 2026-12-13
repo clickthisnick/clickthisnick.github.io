@@ -196,6 +196,9 @@ const game = {
   tumble: 0,
   travel: 0,
   paid: 0,
+  rings: 0,
+  bumps: 0,
+  nears: 0,
   tips: [],
   spark: 0,
   begin: function () {
@@ -214,6 +217,9 @@ const game = {
     this.tumble = 0;
     this.travel = 0;
     this.paid = 0;
+    this.rings = 0;
+    this.bumps = 0;
+    this.nears = 0;
     this.tips = [];
     this.spark = 0;
   },
@@ -254,10 +260,12 @@ const game = {
       const nearR = 16 + thing.r + NEAR_PAD;
       const hit = circlesHit(px, py, 16, thing.x, thing.y, thing.r);
       if (hit && thing.kind === "ring") {
+        this.rings += 1;
         view.add(8, thing.x, thing.y, PALETTE.amber);
         this.boost = 2;
       } else if (hit && thing.kind !== "ring" && this.hurt === 0) {
         thing.nearEligible = false;
+        this.bumps += 1;
         view.add(-25, px, py);
         this.hurt = 1.1;
         this.tumble = 1;
@@ -268,6 +276,7 @@ const game = {
         }
       } else {
         if (thing.kind !== "ring" && trackNearMiss(thing, dist, nearR, this.hurt === 0)) {
+          this.nears += 1;
           grantNearMiss(view, (thing.x + px) / 2, (thing.y + py) / 2);
         }
         if (thing.y < view.h + 40) keep.push(thing);
@@ -329,6 +338,13 @@ mountGame({
   slug: "sky-glide",
   title: "Sky Glide",
   blurb: "The glider moves forward. Lean left and right to bank around trees, birds, and balloons. Gold rings add a short boost.",
+  summary: function () {
+    return [
+      { label: "Rings", value: game.rings },
+      { label: "Bumps", value: game.bumps },
+      { label: "Near", value: game.nears }
+    ];
+  },
   game: game
 });
 </script>

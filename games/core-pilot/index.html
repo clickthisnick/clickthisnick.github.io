@@ -1536,7 +1536,11 @@ mountGame({
   title: "Core Pilot",
   blurb: "Tilt the phone to steer. Collect orbs. A hit costs points, then you keep the plank.",
   summary: function () {
-    return "Orbs " + orbsGot + " · Best ×" + bestCombo + " · Near " + nearCount;
+    return [
+      { label: "Orbs", value: orbsGot },
+      { label: "Best ×", value: bestCombo },
+      { label: "Near", value: nearCount }
+    ];
   },
   game: game
 });

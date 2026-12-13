@@ -55,6 +55,9 @@ function radiusFor(round, shown) {
 const game = {
   scene: null,
   round: 1,
+  found: 0,
+  fastFinds: 0,
+  missed: 0,
   shown: 0,
   hold: 0,
   seed: 1,
@@ -64,6 +67,9 @@ const game = {
   vy: 0,
   begin: function () {
     this.round = 1;
+    this.found = 0;
+    this.fastFinds = 0;
+    this.missed = 0;
     this.seed = 1;
     this.x = 0.5;
     this.y = 0.5;
@@ -137,12 +143,15 @@ const game = {
       if (this.hold >= 1.5) {
         const took = this.shown - study;
         const bonus = Math.max(0, Math.round((7 - took) * 2));
+        this.found += 1;
+        if (bonus > 0) this.fastFinds += 1;
         view.add(15 + bonus, tx, ty, PALETTE.amber);
         if (bonus > 0) view.fx.pop(tx, ty - 28, "FAST", PALETTE.amber, 1.2);
         this.round += 1;
         this.next();
         return;
       } else if (this.shown > study + huntLen) {
+        this.missed += 1;
         view.miss();
         this.round += 1;
         this.next();
@@ -177,6 +186,13 @@ mountGame({
   slug: "spotlight-hunt",
   title: "Spotlight Hunt",
   blurb: "Study the shapes, then the room goes dark. Lean the flashlight onto the named one and hold it there.",
+  summary: function () {
+    return [
+      { label: "Found", value: game.found },
+      { label: "Fast", value: game.fastFinds },
+      { label: "Missed", value: game.missed }
+    ];
+  },
   game: game
 });
 </script>

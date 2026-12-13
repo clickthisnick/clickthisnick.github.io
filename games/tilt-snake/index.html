@@ -35,6 +35,9 @@ const game = {
   age: 0,
   interval: 0.16,
   crash: 0,
+  apples: 0,
+  golds: 0,
+  crashes: 0,
   bits: [],
   layout: function (view) {
     const cell = Math.max(22, Math.min(36, Math.floor(Math.min(view.w, view.h) / 14)));
@@ -60,6 +63,9 @@ const game = {
     this.placeFood();
   },
   begin: function () {
+    this.apples = 0;
+    this.golds = 0;
+    this.crashes = 0;
     this.fresh();
     this.acc = 0;
     this.pace = 0;
@@ -128,6 +134,7 @@ const game = {
       });
     }
     view.add(-40, head.x, head.y);
+    this.crashes += 1;
     this.crash = 0.55;
   },
   step: function (view) {
@@ -181,11 +188,13 @@ const game = {
         this.snake.unshift([nx, ny]);
         if (this.gold && nx === this.gold.x && ny === this.gold.y) {
           view.add(30, this.ox + (nx + 0.5) * this.cell, this.oy + (ny + 0.5) * this.cell, PALETTE.amber);
+          this.golds += 1;
           this.gold = null;
           this.goldAt = this.age;
         }
         if (nx === this.food[0] && ny === this.food[1]) {
           view.add(10, this.ox + (nx + 0.5) * this.cell, this.oy + (ny + 0.5) * this.cell);
+          this.apples += 1;
           this.placeFood();
         } else {
           this.snake.pop();
@@ -281,6 +290,13 @@ mountGame({
   slug: "tilt-snake",
   title: "Tilt Snake",
   blurb: "Lean to turn the snake. Eat the amber bits. A crash costs points, then the snake starts again.",
+  summary: function () {
+    return [
+      { label: "Apples", value: game.apples },
+      { label: "Gold", value: game.golds },
+      { label: "Crashes", value: game.crashes }
+    ];
+  },
   game: game
 });
 </script>

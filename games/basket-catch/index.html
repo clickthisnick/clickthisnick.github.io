@@ -164,6 +164,9 @@ function basket(ctx, x, y, w) {
 
 const game = {
   items: [],
+  fruit: 0,
+  bombs: 0,
+  drops: 0,
   wait: 0.4,
   time: 0,
   x: 0.5,
@@ -173,6 +176,9 @@ const game = {
   wobble: 0,
   begin: function () {
     this.items = [];
+    this.fruit = 0;
+    this.bombs = 0;
+    this.drops = 0;
     this.wait = 0.4;
     this.time = 0;
     this.x = 0.5;
@@ -215,9 +221,15 @@ const game = {
       const caught = item.y > by - 10 && item.y < by + 28 && Math.abs(ix - bx) < 54;
       if (caught) {
         caughtNow = true;
-        if (item.kind === "bomb") view.add(-30, ix, item.y);
-        else view.add(12, ix, item.y, item.kind === "apple" ? "#ff6b57" : "#f18a12");
+        if (item.kind === "bomb") {
+          this.bombs += 1;
+          view.add(-30, ix, item.y);
+        } else {
+          this.fruit += 1;
+          view.add(12, ix, item.y, item.kind === "apple" ? "#ff6b57" : "#f18a12");
+        }
       } else if (item.y >= view.h - 8 && item.kind !== "bomb") {
+        this.drops += 1;
         view.miss();
         view.fx.pop(ix, view.h - 72, "MISS", PALETTE.red);
         view.fx.burst(ix, view.h - 20, PALETTE.red, 8);
@@ -256,6 +268,13 @@ mountGame({
   slug: "basket-catch",
   title: "Basket Catch",
   blurb: "Lean to slide the basket. Catch the amber fruit. Red bombs cost points, and the round keeps going.",
+  summary: function () {
+    return [
+      { label: "Fruit", value: game.fruit },
+      { label: "Bombs", value: game.bombs },
+      { label: "Drops", value: game.drops }
+    ];
+  },
   game: game
 });
 </script>
