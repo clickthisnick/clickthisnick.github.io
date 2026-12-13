@@ -1459,3 +1459,255 @@ test("a shield absorbs one hazard and the next still costs 100", function () {
   assert.ok(got.at30.pops.includes("30s! +50"));
   assert.deepEqual(got.marks, ["SHIELD!", "SHIELD!", "30s! +50", "1 MINUTE! +100", "90s! +100", "2 MINUTES! +150"]);
 });
+
+test("core pilot shifts biomes and paces the saved personal best", async function () {
+  const game = read("games/core-pilot/index.html");
+  const bestMod = await import(pathToFileURL(path.join(root, "games/shared/best.js")).href);
+  const shell = read("games/shared/shell.js");
+
+  assert.ok(game.includes('import { bestKey, readBest } from "/games/shared/best.js"'));
+  assert.ok(game.includes('import { readGameSettings } from "/games/shared/menu.js"'));
+  assert.ok(shell.includes('import { bestKey, readBest, recordScore } from "./best.js"'));
+  assert.ok(game.includes('snapshotPersonalBest(readBest(personalBestKey(readGameSettings("core-pilot"))))'));
+  assert.ok(game.includes("biomeMix(age, reducedMotion)"));
+  assert.ok(game.indexOf("drawBiome(ctx, view, mix)") < game.indexOf("drawStars(ctx, view, mix)"));
+  assert.ok(game.indexOf("drawBanner(ctx, view)") < game.indexOf("drawPacer(ctx, view)"));
+  assert.ok(game.indexOf("noteBest(view)") < game.indexOf("draw(view)"));
+  assert.ok(game.includes("30s! +50"));
+  assert.ok(game.includes("METEOR RUSH · 2× ORBS"));
+  assert.ok(game.includes("NEW BEST!"));
+
+  function fnBody(source, name) {
+    const marker = "function " + name + "(";
+    const start = source.indexOf(marker);
+    assert.ok(start !== -1, marker);
+    const brace = source.indexOf("{", start);
+    let depth = 0;
+    for (let i = brace; i < source.length; i++) {
+      if (source[i] === "{") depth += 1;
+      else if (source[i] === "}") {
+        depth -= 1;
+        if (depth === 0) return source.slice(start, i + 1);
+      }
+    }
+    assert.fail("no end for " + name);
+  }
+
+  function constDecl(source, name) {
+    const marker = "const " + name + " = ";
+    const start = source.indexOf(marker);
+    assert.ok(start !== -1, marker);
+    return source.slice(start, source.indexOf(";", start) + 1);
+  }
+
+  const cheer = fnBody(game, "celebratePersonalBest");
+  assert.ok(cheer.includes("!reducedMotion"));
+  assert.ok(cheer.includes("view.fx.burst"));
+  assert.ok(cheer.includes('view.play("level", 1.15)'));
+  assert.ok(fnBody(game, "noteBest").includes("if (!next.fresh) return"));
+  assert.ok(fnBody(game, "drawPacer").includes("NEW BEST!"));
+  assert.ok(fnBody(game, "drawBestCallout").includes("NEW BEST!"));
+  assert.ok(fnBody(game, "biomeMix").includes("!reduced"));
+
+  const api = new Function(
+    "bestKey",
+    constDecl(game, "BIOME_SPAN") + "\n" +
+    constDecl(game, "BIOME_BLEND") + "\n" +
+    constDecl(game, "BIOME_GLOW") + "\n" +
+    constDecl(game, "BEST_CALLOUT_S") + "\n" +
+    constDecl(game, "RUSH_LABEL") + "\n" +
+    constDecl(game, "BIOMES") + "\n" +
+    fnBody(game, "hexRgb") + "\n" +
+    fnBody(game, "mixHex") + "\n" +
+    fnBody(game, "biomeMix") + "\n" +
+    fnBody(game, "starTint") + "\n" +
+    fnBody(game, "pacerVisible") + "\n" +
+    fnBody(game, "formatPbLabel") + "\n" +
+    fnBody(game, "pacerProgress") + "\n" +
+    fnBody(game, "notePersonalBest") + "\n" +
+    fnBody(game, "snapshotPersonalBest") + "\n" +
+    fnBody(game, "personalBestKey") + "\n" +
+    fnBody(game, "rectsHit") + "\n" +
+    fnBody(game, "bannerBlock") + "\n" +
+    fnBody(game, "pacerLayout") + "\n" +
+    fnBody(game, "calloutLayout") + "\n" +
+    "let pbTarget = null;\nlet pbBeaten = false;\nlet bestCallout = 0;\n" +
+    "return {\n" +
+    "  BIOMES: BIOMES, BIOME_SPAN: BIOME_SPAN, BIOME_BLEND: BIOME_BLEND, BIOME_GLOW: BIOME_GLOW,\n" +
+    "  biomeMix: biomeMix, mixHex: mixHex, starTint: starTint,\n" +
+    "  pacerVisible: pacerVisible, formatPbLabel: formatPbLabel, pacerProgress: pacerProgress,\n" +
+    "  notePersonalBest: notePersonalBest, snapshotPersonalBest: snapshotPersonalBest,\n" +
+    "  personalBestKey: personalBestKey, bannerBlock: bannerBlock, pacerLayout: pacerLayout,\n" +
+    "  calloutLayout: calloutLayout,\n" +
+    "  state: function () { return { pbTarget: pbTarget, pbBeaten: pbBeaten, bestCallout: bestCallout }; }\n" +
+    "};"
+  )(bestMod.bestKey);
+
+  assert.deepEqual(api.BIOMES.map(function (biome) { return biome.name; }), [
+    "Deep Space", "Violet Nebula", "Solar Gold", "Crimson Warp"
+  ]);
+  assert.equal(api.BIOME_SPAN, 30);
+  assert.equal(api.BIOME_BLEND, 2.5);
+  assert.ok(api.BIOME_GLOW > 0 && api.BIOME_GLOW <= 0.16);
+
+  function rgb(hex) {
+    const n = parseInt(hex.slice(1), 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  }
+  function channel(c) {
+    const s = c / 255;
+    return s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  }
+  function relLuma(hex) {
+    const parts = rgb(hex);
+    return 0.2126 * channel(parts[0]) + 0.7152 * channel(parts[1]) + 0.0722 * channel(parts[2]);
+  }
+  function contrast(a, b) {
+    const hi = Math.max(relLuma(a), relLuma(b));
+    const lo = Math.min(relLuma(a), relLuma(b));
+    return (hi + 0.05) / (lo + 0.05);
+  }
+
+  const sprites = { ship: "#00f0ff", orb: "#7dffe8", gold: "#ffb020", magnet: "#ff4ec9", stroke: "#8899aa" };
+  for (let i = 0; i < api.BIOMES.length; i++) {
+    const biome = api.BIOMES[i];
+    assert.ok(contrast(sprites.ship, biome.top) >= 3, biome.name + " ship");
+    assert.ok(contrast(sprites.orb, biome.top) >= 3, biome.name + " orb");
+    assert.ok(contrast(sprites.gold, biome.top) >= 3, biome.name + " gold");
+    assert.ok(contrast(sprites.magnet, biome.top) >= 3, biome.name + " magnet");
+    assert.ok(contrast(sprites.stroke, biome.top) >= 4.5, biome.name + " asteroid stroke");
+    if (i > 0) {
+      assert.notEqual(biome.top, api.BIOMES[i - 1].top);
+      assert.notEqual(biome.glow, api.BIOMES[i - 1].glow);
+      assert.notEqual(biome.star, api.BIOMES[i - 1].star);
+    }
+  }
+
+  assert.equal(api.biomeMix(0, false).name, "Deep Space");
+  assert.equal(api.biomeMix(0, false).top, api.BIOMES[0].top);
+  assert.equal(api.biomeMix(29.9, false).index, 0);
+  assert.equal(api.biomeMix(29.9, true).top, api.BIOMES[0].top);
+
+  const boundaries = [
+    [30, 0, 1],
+    [60, 1, 2],
+    [90, 2, 3]
+  ];
+  for (const [at, from, to] of boundaries) {
+    const start = api.biomeMix(at, false);
+    const mid = api.biomeMix(at + api.BIOME_BLEND / 2, false);
+    const end = api.biomeMix(at + api.BIOME_BLEND, false);
+    assert.equal(start.u, 0, "blend opens at " + at);
+    assert.equal(start.index, to);
+    assert.equal(start.top, api.BIOMES[from].top);
+    assert.equal(start.glow, api.BIOMES[from].glow);
+    assert.equal(start.star, api.BIOMES[from].star);
+    assert.equal(mid.u, 0.5);
+    assert.equal(mid.top, api.mixHex(api.BIOMES[from].top, api.BIOMES[to].top, 0.5));
+    assert.equal(mid.glow, api.mixHex(api.BIOMES[from].glow, api.BIOMES[to].glow, 0.5));
+    assert.equal(mid.star, api.mixHex(api.BIOMES[from].star, api.BIOMES[to].star, 0.5));
+    assert.notEqual(mid.top, api.BIOMES[from].top);
+    assert.notEqual(mid.top, api.BIOMES[to].top);
+    assert.equal(end.u, 1);
+    assert.equal(end.top, api.BIOMES[to].top);
+    assert.equal(end.bottom, api.BIOMES[to].bottom);
+    assert.equal(end.name, api.BIOMES[to].name);
+    const snapped = api.biomeMix(at, true);
+    assert.equal(snapped.u, 1, "reduced motion snaps at " + at);
+    assert.equal(snapped.top, api.BIOMES[to].top);
+    assert.equal(snapped.glow, api.BIOMES[to].glow);
+    assert.equal(snapped.star, api.BIOMES[to].star);
+    let prev = rgb(api.BIOMES[from].top);
+    const target = rgb(api.BIOMES[to].top);
+    const origin = rgb(api.BIOMES[from].top);
+    for (let step = 0; step <= api.BIOME_BLEND; step += 0.25) {
+      const cur = rgb(api.biomeMix(at + step, false).top);
+      for (let c = 0; c < 3; c++) {
+        if (cur[c] === prev[c] || target[c] === origin[c]) continue;
+        assert.equal(Math.sign(cur[c] - prev[c]), Math.sign(target[c] - origin[c]));
+      }
+      prev = cur;
+    }
+  }
+
+  assert.equal(api.biomeMix(45, false).name, "Violet Nebula");
+  assert.equal(api.biomeMix(45, false).top, api.BIOMES[1].top);
+  assert.equal(api.biomeMix(75, false).top, api.BIOMES[2].top);
+  assert.equal(api.biomeMix(120, false).name, "Crimson Warp");
+  assert.equal(api.biomeMix(200, false).top, api.BIOMES[3].top);
+  assert.equal(api.biomeMix(120, true).top, api.BIOMES[3].top);
+  const deepStars = api.biomeMix(10, false);
+  const solarStars = api.biomeMix(75, false);
+  assert.equal(api.starTint(deepStars, false), api.BIOMES[0].star);
+  assert.equal(api.starTint(solarStars, false), api.BIOMES[2].star);
+  assert.equal(api.starTint(deepStars, true), api.mixHex(api.BIOMES[0].star, "#ffe7c4", 0.7));
+  assert.notEqual(api.starTint(deepStars, false), api.starTint(solarStars, false));
+
+  assert.equal(api.personalBestKey({ mode: "free", duration: 60 }), bestMod.bestKey("core-pilot", "free", 60));
+  assert.equal(api.personalBestKey({ mode: "timed", duration: 60 }), "games.core-pilot.best.timed.60");
+  assert.equal(api.personalBestKey({ mode: "timed", duration: 120 }), bestMod.bestKey("core-pilot", "timed", 120));
+
+  api.snapshotPersonalBest(null);
+  assert.equal(api.state().pbTarget, null);
+  api.snapshotPersonalBest(0);
+  assert.equal(api.state().pbTarget, null);
+  api.snapshotPersonalBest(-40);
+  assert.equal(api.state().pbTarget, null);
+  assert.equal(api.state().pbBeaten, false);
+  api.snapshotPersonalBest(1450);
+  assert.equal(api.state().pbTarget, 1450);
+  assert.equal(api.state().pbBeaten, false);
+  assert.equal(api.state().bestCallout, 0);
+
+  assert.equal(api.formatPbLabel(1450), "PB 1,450");
+  assert.equal(api.formatPbLabel(75), "PB 75");
+  assert.equal(api.formatPbLabel(1000), "PB 1,000");
+  assert.equal(api.formatPbLabel(1000000), "PB 1,000,000");
+  assert.equal(api.formatPbLabel(0), "");
+  assert.equal(api.formatPbLabel(null), "");
+  assert.equal(api.pacerProgress(0, 1450), 0);
+  assert.equal(api.pacerProgress(-80, 1450), 0);
+  assert.equal(api.pacerProgress(725, 1450), 0.5);
+  assert.equal(api.pacerProgress(1450, 1450), 1);
+  assert.equal(api.pacerProgress(1800, 1450), 1);
+  assert.equal(api.pacerProgress(50, null), 0);
+  assert.deepEqual(api.notePersonalBest(1450, 1450, false), { beaten: false, fresh: false });
+  assert.deepEqual(api.notePersonalBest(1451, 1450, false), { beaten: true, fresh: true });
+  assert.deepEqual(api.notePersonalBest(2000, 1450, true), { beaten: true, fresh: false });
+  assert.deepEqual(api.notePersonalBest(20, null, false), { beaten: false, fresh: false });
+  assert.deepEqual(api.notePersonalBest(20, 0, false), { beaten: false, fresh: false });
+  assert.deepEqual(api.notePersonalBest(20, -10, false), { beaten: false, fresh: false });
+
+  function overlap(a, b) {
+    return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+  }
+  const views = [
+    { w: 390, h: 844, safe: 88 },
+    { w: 402, h: 874, safe: 88 },
+    { w: 852, h: 393, safe: 88 },
+    { w: 852, h: 320, safe: 88 },
+    { w: 480, h: 300, safe: 88 }
+  ];
+  for (const view of views) {
+    for (const bannerOn of [false, true]) {
+      for (const rushOn of [false, true]) {
+        const box = api.pacerLayout(view, rushOn, bannerOn);
+        const plate = { x: box.plateX, y: box.plateY, w: box.plateW, h: box.plateH };
+        const banner = api.bannerBlock(view);
+        const text = { x: banner.left, y: banner.top, w: banner.right - banner.left, h: banner.bottom - banner.top };
+        const meter = { x: banner.meterX, y: banner.meterY, w: banner.meterW, h: banner.meterH };
+        const callout = api.calloutLayout(view, box);
+        assert.ok(box.label >= 16, "pacer label is readable");
+        assert.ok(callout.h >= 16, "new-best callout is readable");
+        assert.ok(plate.y >= view.safe, "pacer sits below the HUD safe area");
+        assert.ok(plate.y + plate.h < view.h * 0.62, "pacer stays in the top play area");
+        if (bannerOn) assert.equal(overlap(plate, text), false, "pacer overlaps the rush banner on " + view.w + "x" + view.h);
+        if (rushOn) assert.equal(overlap(plate, meter), false, "pacer overlaps the rush meter on " + view.w + "x" + view.h);
+        assert.equal(overlap(callout, plate), false, "callout overlaps the pacer");
+        if (bannerOn) assert.equal(overlap(callout, text), false, "callout overlaps the rush banner");
+        if (rushOn) assert.equal(overlap(callout, meter), false, "callout overlaps the rush meter");
+        assert.ok(callout.y >= view.safe);
+      }
+    }
+  }
+});

@@ -17,6 +17,8 @@ import { rampSpeed } from "/games/shared/tilt.js";
 import { tuningFor } from "/games/shared/tuning.js";
 import { trackNearMiss } from "/games/shared/near.js";
 import { prefersReducedMotion } from "/games/shared/fx.js";
+import { bestKey, readBest } from "/games/shared/best.js";
+import { readGameSettings } from "/games/shared/menu.js";
 
 const tune = tuningFor("core-pilot");
 const reducedMotion = prefersReducedMotion();
@@ -43,6 +45,17 @@ const MAGNET_COLOR = "#ff4ec9";
 const COMET_WARN = 0.65;
 const RUSH_S = 8;
 const RUSH_EVERY = 30;
+const RUSH_LABEL = "METEOR RUSH · 2× ORBS";
+const BIOME_SPAN = 30;
+const BIOME_BLEND = 2.5;
+const BIOME_GLOW = 0.1;
+const BEST_CALLOUT_S = 2.2;
+const BIOMES = [
+  { name: "Deep Space", top: "#0a1830", mid: "#08101f", bottom: "#070713", glow: "#4d6bff", star: "#c9d6ff" },
+  { name: "Violet Nebula", top: "#1c1038", mid: "#120a22", bottom: "#0c0814", glow: "#c084fc", star: "#edd6ff" },
+  { name: "Solar Gold", top: "#241408", mid: "#160e06", bottom: "#100c08", glow: "#ffb020", star: "#ffe6b0" },
+  { name: "Crimson Warp", top: "#2a1018", mid: "#18080e", bottom: "#12060a", glow: "#ff4b6a", star: "#ffd0d8" }
+];
 const LAYERS = [
   { count: 32, size: 1.6, speed: 22 },
   { count: 18, size: 2.15, speed: 50 },
@@ -82,6 +95,9 @@ let bestCombo = 0;
 let rush = 0;
 let rushBanner = 0;
 let rushChapter = 0;
+let pbTarget = null;
+let pbBeaten = false;
+let bestCallout = 0;
 let pickupFlip = 0;
 let trailSerial = 1;
 let live = null;
@@ -640,13 +656,218 @@ function drawShip(ctx) {
   ctx.restore();
 }
 
-function drawStars(ctx, view) {
+function hexRgb(hex) {
+  const n = parseInt(String(hex).replace("#", ""), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+function mixHex(a, b, t) {
+  const u = t <= 0 ? 0 : t >= 1 ? 1 : t;
+  const from = hexRgb(a);
+  const to = hexRgb(b);
+  let out = "#";
+  for (let i = 0; i < 3; i++) {
+    const v = Math.round(from[i] + (to[i] - from[i]) * u);
+    out += (v < 16 ? "0" : "") + v.toString(16);
+  }
+  return out;
+}
+
+function biomeMix(seconds, reduced) {
+  const t = Math.max(0, Number(seconds) || 0);
+  const last = BIOMES.length - 1;
+  const idx = Math.min(last, Math.floor(t / BIOME_SPAN));
+  let from = idx;
+  let to = idx;
+  let u = 1;
+  if (idx > 0 && !reduced) {
+    const since = t - idx * BIOME_SPAN;
+    if (since < BIOME_BLEND) {
+      from = idx - 1;
+      to = idx;
+      u = since / BIOME_BLEND;
+    }
+  }
+  return {
+    index: idx,
+    name: BIOMES[idx].name,
+    from: from,
+    to: to,
+    u: u,
+    top: mixHex(BIOMES[from].top, BIOMES[to].top, u),
+    mid: mixHex(BIOMES[from].mid, BIOMES[to].mid, u),
+    bottom: mixHex(BIOMES[from].bottom, BIOMES[to].bottom, u),
+    glow: mixHex(BIOMES[from].glow, BIOMES[to].glow, u),
+    star: mixHex(BIOMES[from].star, BIOMES[to].star, u)
+  };
+}
+
+function starTint(mix, hot) {
+  if (!mix || !mix.star) return hot ? "#ffe7c4" : "#ffffff";
+  if (!hot) return mix.star;
+  return mixHex(mix.star, "#ffe7c4", 0.7);
+}
+
+function drawBiome(ctx, view, mix) {
+  const g = ctx.createLinearGradient(0, 0, 0, Math.max(1, view.h));
+  g.addColorStop(0, mix.top);
+  g.addColorStop(0.42, mix.mid);
+  g.addColorStop(1, mix.bottom);
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, view.w, view.h);
+  const radius = Math.max(view.w, view.h) * 0.68;
+  const bloom = ctx.createRadialGradient(view.w * 0.5, view.h * 0.34, 0, view.w * 0.5, view.h * 0.34, radius);
+  bloom.addColorStop(0, rgba(mix.glow, BIOME_GLOW));
+  bloom.addColorStop(1, rgba(mix.glow, 0));
+  ctx.fillStyle = bloom;
+  ctx.fillRect(0, 0, view.w, view.h);
+}
+
+function personalBestKey(settings) {
+  return bestKey("core-pilot", settings.mode, settings.duration);
+}
+
+function pacerVisible(best) {
+  return typeof best === "number" && best > 0;
+}
+
+function snapshotPersonalBest(best) {
+  pbBeaten = false;
+  bestCallout = 0;
+  pbTarget = pacerVisible(best) ? best : null;
+}
+
+function formatPbLabel(best) {
+  if (!pacerVisible(best)) return "";
+  const raw = String(Math.round(best));
+  let grouped = "";
+  for (let i = 0; i < raw.length; i++) {
+    if (i > 0 && (raw.length - i) % 3 === 0) grouped += ",";
+    grouped += raw.charAt(i);
+  }
+  return "PB " + grouped;
+}
+
+function pacerProgress(score, best) {
+  if (!pacerVisible(best)) return 0;
+  const value = typeof score === "number" && score > 0 ? score : 0;
+  return Math.max(0, Math.min(1, value / best));
+}
+
+function notePersonalBest(score, target, beaten) {
+  if (beaten || !pacerVisible(target)) return { beaten: !!beaten, fresh: false };
+  if (typeof score === "number" && score > target) return { beaten: true, fresh: true };
+  return { beaten: false, fresh: false };
+}
+
+function rectsHit(ax, ay, aw, ah, bx, by, bw, bh) {
+  return ax < bx + bw && ax + aw > bx && ay < by + bh && ay + ah > by;
+}
+
+function bannerBlock(view) {
+  const px = Math.round(Math.max(14, Math.min(24, view.w * 0.03)));
+  const barY = Math.min(view.h - 40, view.safe + 4);
+  const textY = Math.min(view.h - 18, barY + px * 0.95);
+  const meterW = Math.min(280, Math.max(120, view.w * 0.36));
+  const meterX = (view.w - meterW) / 2;
+  const half = px * RUSH_LABEL.length * 0.36;
+  const textTop = textY - px * 0.55;
+  const textBottom = textY + px * 0.62;
+  return {
+    px: px,
+    barY: barY,
+    textY: textY,
+    top: Math.min(barY, textTop),
+    bottom: Math.max(barY + 3, textBottom),
+    left: view.w * 0.5 - half,
+    right: view.w * 0.5 + half,
+    meterX: meterX,
+    meterY: barY,
+    meterW: meterW,
+    meterH: 3,
+    meterBottom: barY + 3
+  };
+}
+
+function pacerLayout(view, rushOn, bannerOn) {
+  const landscape = view.w > view.h;
+  const x = 16;
+  const label = 16;
+  const bar = 4;
+  const gap = 4;
+  const padX = 8;
+  const padY = 6;
+  const banner = bannerBlock(view);
+  const w = landscape
+    ? Math.max(128, Math.min(200, Math.round(view.w * 0.22)))
+    : Math.max(148, Math.min(240, Math.round(view.w * 0.5)));
+  let y = view.safe + (landscape ? 8 : 10);
+  function plateAt(py) {
+    return { x: x - padX, y: py - padY, w: w + padX * 2, h: label + gap + bar + padY * 2 };
+  }
+  const textW = Math.max(0, banner.right - banner.left);
+  const textH = Math.max(0, banner.bottom - banner.top);
+  if (bannerOn && rectsHit(plateAt(y).x, plateAt(y).y, plateAt(y).w, plateAt(y).h, banner.left - 6, banner.top - 4, textW + 12, textH + 8)) {
+    y = banner.bottom + padY + 8;
+  } else if (rushOn && rectsHit(plateAt(y).x, plateAt(y).y, plateAt(y).w, plateAt(y).h, banner.meterX - 4, banner.meterY - 4, banner.meterW + 8, banner.meterH + 8)) {
+    y = banner.meterBottom + padY + 6;
+  }
+  const limit = Math.max(view.safe + 4, view.h - plateAt(y).h - 8);
+  if (y > limit) y = limit;
+  const plate = plateAt(y);
+  return {
+    x: x,
+    y: y,
+    w: w,
+    label: label,
+    bar: bar,
+    gap: gap,
+    plateX: plate.x,
+    plateY: plate.y,
+    plateW: plate.w,
+    plateH: plate.h
+  };
+}
+
+function calloutLayout(view, box) {
+  const banner = bannerBlock(view);
+  const w = 148;
+  const h = 18;
+  let y = box.plateY + box.plateH + 8;
+  const textW = Math.max(0, banner.right - banner.left);
+  const textH = Math.max(0, banner.bottom - banner.top);
+  if (rectsHit(box.x, y, w, h, banner.left, banner.top, textW, textH)) y = banner.bottom + 8;
+  if (rectsHit(box.x, y, w, h, banner.meterX, banner.meterY, banner.meterW, banner.meterH)) y = banner.meterBottom + 8;
+  if (y < view.safe) y = view.safe;
+  return { x: box.x, y: y, w: w, h: h };
+}
+
+function celebratePersonalBest(view) {
+  pbBeaten = true;
+  bestCallout = BEST_CALLOUT_S;
+  if (!reducedMotion && view.fx && view.fx.burst) {
+    const box = pacerLayout(view, rush > 0, bannerAlpha() > 0);
+    const x = box.x + box.w * 0.5;
+    const y = box.plateY + box.plateH + 30;
+    view.fx.burst(x, y, PALETTE.amber, 18);
+    view.fx.burst(x, y, PALETTE.mint, 10);
+  }
+  if (view.play) view.play("level", 1.15);
+}
+
+function noteBest(view) {
+  const next = notePersonalBest(view.score, pbTarget, pbBeaten);
+  if (!next.fresh) return;
+  celebratePersonalBest(view);
+}
+
+function drawStars(ctx, view, mix) {
   const warp = warpAmount();
-  const hot = rush > 0;
+  const tint = starTint(mix, rush > 0);
   for (let layer = 0; layer < stars.length; layer++) {
     const list = stars[layer];
     const boost = 0.42 + layer * 0.2;
-    ctx.fillStyle = hot ? "#ffe7c4" : "#ffffff";
+    ctx.fillStyle = tint;
     for (let i = 0; i < list.length; i++) {
       const star = list[i];
       const tw = reducedMotion ? 0.85 : 0.55 + 0.45 * Math.sin(age * (1.1 + layer * 0.35) + star.tw);
@@ -952,38 +1173,93 @@ function bannerAlpha() {
 }
 
 function drawBanner(ctx, view) {
-  const barY = Math.min(view.h - 40, view.safe + 4);
+  const banner = bannerBlock(view);
   if (rush > 0) {
     const frac = Math.max(0, Math.min(1, rush / RUSH_S));
-    const barW = Math.min(280, Math.max(120, view.w * 0.36));
-    const x0 = (view.w - barW) / 2;
     ctx.globalAlpha = 0.95;
     ctx.fillStyle = rgba(PALETTE.amber, 0.22);
-    ctx.fillRect(x0, barY, barW, 3);
+    ctx.fillRect(banner.meterX, banner.barY, banner.meterW, banner.meterH);
     ctx.fillStyle = PALETTE.amber;
-    ctx.fillRect(x0, barY, barW * frac, 3);
+    ctx.fillRect(banner.meterX, banner.barY, banner.meterW * frac, banner.meterH);
     ctx.globalAlpha = 1;
   }
   const alpha = bannerAlpha();
   if (alpha <= 0) return;
-  const px = Math.round(Math.max(14, Math.min(24, view.w * 0.03)));
-  const textY = Math.min(view.h - 18, barY + px * 0.95);
   ctx.save();
   ctx.globalAlpha = alpha;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.font = "800 " + px + "px -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
+  ctx.font = "800 " + banner.px + "px -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
   ctx.lineWidth = 4;
   ctx.strokeStyle = "rgba(7, 7, 19, 0.9)";
-  ctx.strokeText("METEOR RUSH · 2× ORBS", view.w * 0.5, textY);
+  ctx.strokeText(RUSH_LABEL, view.w * 0.5, banner.textY);
   ctx.fillStyle = PALETTE.amber;
-  ctx.fillText("METEOR RUSH · 2× ORBS", view.w * 0.5, textY);
+  ctx.fillText(RUSH_LABEL, view.w * 0.5, banner.textY);
   ctx.restore();
+}
+
+function drawBestCallout(ctx, view, box) {
+  const spot = calloutLayout(view, box);
+  const u = 1 - Math.max(0, bestCallout) / BEST_CALLOUT_S;
+  const alpha = u < 0.7 ? 1 : Math.max(0, 1 - (u - 0.7) / 0.3);
+  let y = spot.y;
+  if (!reducedMotion) y -= Math.min(6, Math.max(0, u) * 8);
+  const floor = box.plateY + box.plateH + 4;
+  if (y < floor) y = floor;
+  const banner = bannerBlock(view);
+  const textW = Math.max(0, banner.right - banner.left);
+  const textH = Math.max(0, banner.bottom - banner.top);
+  if (rectsHit(spot.x, y, spot.w, spot.h, banner.left, banner.top, textW, textH)) y = banner.bottom + 8;
+  ctx.save();
+  ctx.globalAlpha = Math.max(0, alpha);
+  ctx.textAlign = "left";
+  ctx.textBaseline = "top";
+  ctx.font = "800 " + spot.h + "px -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
+  ctx.lineWidth = 4;
+  ctx.strokeStyle = "rgba(7, 7, 19, 0.92)";
+  ctx.strokeText("NEW BEST!", spot.x, y);
+  ctx.fillStyle = PALETTE.amber;
+  ctx.fillText("NEW BEST!", spot.x, y);
+  ctx.restore();
+}
+
+function drawPacer(ctx, view) {
+  if (!pacerVisible(pbTarget)) return;
+  const box = pacerLayout(view, rush > 0, bannerAlpha() > 0);
+  const label = pbBeaten ? "NEW BEST!" : formatPbLabel(pbTarget);
+  const prog = pbBeaten ? 1 : pacerProgress(view.score, pbTarget);
+  const fill = pbBeaten ? PALETTE.amber : PALETTE.mint;
+  const pulse = pbBeaten && !reducedMotion ? 0.72 + Math.sin(age * 4) * 0.28 : 1;
+  ctx.save();
+  ctx.fillStyle = "rgba(7, 7, 19, 0.78)";
+  ctx.fillRect(box.plateX, box.plateY, box.plateW, box.plateH);
+  ctx.textAlign = "left";
+  ctx.textBaseline = "top";
+  ctx.font = "800 " + box.label + "px -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = "rgba(7, 7, 19, 0.95)";
+  ctx.strokeText(label, box.x, box.y);
+  ctx.fillStyle = pbBeaten ? PALETTE.amber : "#f7fbff";
+  ctx.fillText(label, box.x, box.y);
+  const barY = box.y + box.label + box.gap;
+  ctx.fillStyle = "rgba(255, 255, 255, 0.32)";
+  ctx.fillRect(box.x, barY, box.w, box.bar);
+  ctx.fillStyle = rgba(fill, pulse);
+  ctx.fillRect(box.x, barY, Math.max(0, box.w * prog), box.bar);
+  if (pbBeaten) {
+    ctx.strokeStyle = rgba(PALETTE.amber, reducedMotion ? 0.95 : pulse);
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(box.x - 1, barY - 2, box.w + 2, box.bar + 4);
+  }
+  ctx.restore();
+  if (bestCallout > 0) drawBestCallout(ctx, view, box);
 }
 
 function draw(view) {
   const ctx = view.ctx;
-  drawStars(ctx, view);
+  const mix = biomeMix(age, reducedMotion);
+  drawBiome(ctx, view, mix);
+  drawStars(ctx, view, mix);
   drawRushWash(ctx, view);
   drawSweeps(ctx, view);
   for (let e = 0; e < exhaust.length; e++) {
@@ -1039,6 +1315,7 @@ function draw(view) {
   drawShip(ctx);
   drawMagnetRing(ctx);
   drawBanner(ctx, view);
+  drawPacer(ctx, view);
 }
 
 function moveHazard(body, dt) {
@@ -1091,6 +1368,7 @@ const game = {
     pickupTimer = 7.5;
     cometTimer = 3.2;
     seedStars(view.w, view.h);
+    snapshotPersonalBest(readBest(personalBestKey(readGameSettings("core-pilot"))));
     clampShip(view);
   },
   layout: function (view) { onResize(view); },
@@ -1103,6 +1381,7 @@ const game = {
     if (magnet > 0) magnet = Math.max(0, magnet - dt);
     if (rush > 0) rush = Math.max(0, rush - dt);
     if (rushBanner > 0) rushBanner = Math.max(0, rushBanner - dt);
+    if (bestCallout > 0) bestCallout = Math.max(0, bestCallout - dt);
     const chapter = Math.floor(age / RUSH_EVERY);
     if (chapter > rushChapter) {
       rushChapter = chapter;
@@ -1247,6 +1526,7 @@ const game = {
     stepParticles(dt);
     updateSweeps(dt, view);
     stepWings(dt);
+    noteBest(view);
     draw(view);
   }
 };
