@@ -2,6 +2,8 @@
  * Perfect mazes for Marble Maze. Corridors are one cell wide, which is
  * enough for a ball whose radius is under half a cell. Holes sit off the
  * only start-to-goal path. A bad carve is thrown away and tried again.
+ * Each maze takes its own seed. Gems sit on cells the ball can reach,
+ * and the exit opens when the last gem is picked up.
  */
 
 export const BALL_RADIUS = 0.28;
@@ -14,6 +16,41 @@ function rng(seed) {
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
+}
+
+/** 32-bit mix of Math.random and the clock, used when Web Crypto is missing. */
+export function fallbackUint32(random, now) {
+  const roll = typeof random === "function" ? random() : Math.random();
+  const clock = typeof now === "function" ? now() : Date.now();
+  return ((roll * 4294967296) ^ clock) >>> 0;
+}
+
+function randomUint32() {
+  try {
+    const webcrypto = typeof globalThis !== "undefined" ? globalThis.crypto : null;
+    if (webcrypto && typeof webcrypto.getRandomValues === "function") {
+      const buf = new Uint32Array(1);
+      webcrypto.getRandomValues(buf);
+      return buf[0] >>> 0;
+    }
+  } catch (err) { /* Math.random plus the clock */ }
+  return fallbackUint32();
+}
+
+/** A new 32-bit seed. Pass entropy() from a test to force the value. */
+export function freshSeed(entropy) {
+  const draw = typeof entropy === "function" ? entropy : randomUint32;
+  return draw() >>> 0;
+}
+
+/**
+ * Seed for one maze. An explicit seed, including 0, is kept so a hole can
+ * restore the same board or a test can pin a layout. Otherwise each call
+ * draws a new seed, and a run is not the old fixed sequence.
+ */
+export function mazeSeed(explicit, entropy) {
+  if (explicit != null && explicit !== "") return Number(explicit) >>> 0;
+  return freshSeed(entropy);
 }
 
 function shuffle(list, rand) {
@@ -106,6 +143,92 @@ export function pathIsPlayable(grid, radius) {
     }
   }
   return true;
+}
+
+/** Open cells the ball can walk to from the start. Holes and walls block. */
+export function reachableCells(grid) {
+  const start = find(grid, "S");
+  if (!start) return [];
+  const key = function (c, r) { return c + "," + r; };
+  const queue = [start];
+  const seen = new Set([key(start[0], start[1])]);
+  const cells = [start];
+  const steps = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+  while (queue.length) {
+    const cur = queue.shift();
+    for (let i = 0; i < steps.length; i++) {
+      const nc = cur[0] + steps[i][0];
+      const nr = cur[1] + steps[i][1];
+      const tile = cell(grid, nc, nr);
+      if (tile === "#" || tile === "h") continue;
+      const id = key(nc, nr);
+      if (seen.has(id)) continue;
+      seen.add(id);
+      queue.push([nc, nr]);
+      cells.push([nc, nr]);
+    }
+  }
+  return cells;
+}
+
+function spreadPicks(pool, count) {
+  const n = Math.min(count, pool.length);
+  const picked = [];
+  const used = new Set();
+  for (let i = 0; i < n; i++) {
+    let at = Math.min(pool.length - 1, Math.floor((i + 0.5) * pool.length / n));
+    let guard = 0;
+    while (used.has(at) && guard < pool.length) {
+      at = (at + 1) % pool.length;
+      guard += 1;
+    }
+    used.add(at);
+    picked.push(pool[at]);
+  }
+  return picked;
+}
+
+/**
+ * Up to `count` gems on reachable open cells. Never on the start, the exit,
+ * a hole, a wall, or each other. Side passages are used first.
+ */
+export function placeCollectibles(grid, count) {
+  const want = count > 0 ? count : 0;
+  if (!want) return [];
+  const path = solutionPath(grid) || [];
+  const onPath = new Set(path.map(function (p) { return p[0] + "," + p[1]; }));
+  const reach = reachableCells(grid);
+  const side = [];
+  const along = [];
+  for (let i = 0; i < reach.length; i++) {
+    const c = reach[i][0];
+    const r = reach[i][1];
+    if (grid[r][c] !== ".") continue;
+    if (onPath.has(c + "," + r)) along.push([c, r]);
+    else side.push([c, r]);
+  }
+  const pool = side.length >= want ? side : side.concat(along);
+  return spreadPicks(pool, want);
+}
+
+/** The exit opens only when every gem is gone. */
+export function exitUnlocked(remaining) {
+  return !(remaining > 0);
+}
+
+/** Touching the exit wins only after it is unlocked. */
+export function arriveAtExit(remaining) {
+  const left = remaining > 0 ? remaining : 0;
+  if (left > 0) return { win: false, locked: true, hint: "Collect all " + left };
+  return { win: true, locked: false, hint: "" };
+}
+
+/** Picking up gems. `unlocked` is true on the pickup that clears the last one. */
+export function collectGems(remaining, picked) {
+  const have = remaining > 0 ? remaining : 0;
+  const n = picked > 0 ? picked : 0;
+  const left = Math.max(0, have - n);
+  return { remaining: left, unlocked: have > 0 && left === 0 };
 }
 
 function carve(seed, level) {

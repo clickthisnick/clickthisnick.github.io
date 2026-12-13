@@ -457,6 +457,128 @@ test("marble mazes stay solvable", async function () {
   }
 });
 
+test("marble maze seeds are random and the exit stays locked", async function () {
+  const maze = await import(pathToFileURL(path.join(root, "games/shared/maze.js")).href);
+  const html = read("games/marble-maze/index.html");
+  const src = read("games/shared/maze.js");
+  function gridText(grid) {
+    return grid.map(function (row) { return row.join(""); }).join("\n");
+  }
+
+  assert.equal(html.includes("10007"), false);
+  assert.equal(html.includes("n * 97"), false);
+  assert.ok(html.includes("mazeSeed(explicit)"));
+  assert.ok(html.includes("this.load(this.level, this.seed)"));
+  assert.ok(html.includes("this.load(this.level);"));
+  assert.ok(html.includes("placeCollectibles"));
+  assert.ok(html.includes("if (!gate.win) this.nudgeLocked(view)"));
+  assert.ok(html.includes("if (this.lockT > 0) return"));
+  assert.ok(html.includes("unlock the exit"));
+  assert.ok(html.includes('view.play("miss")'));
+  assert.ok(html.includes("game.fixedSeed"));
+  assert.ok(src.includes("getRandomValues"));
+  assert.ok(src.includes("fallbackUint32"));
+  assert.ok(src.includes("Math.random"));
+  assert.ok(src.includes("Date.now"));
+
+  const celebrate = html.slice(html.indexOf("celebrate:"), html.indexOf("nudgeLocked:"));
+  assert.ok(celebrate.includes("prefersReducedMotion"));
+  assert.ok(celebrate.includes("view.fx.burst"));
+  assert.ok(celebrate.includes('view.play("level")'));
+  assert.ok(celebrate.indexOf("!prefersReducedMotion()") < celebrate.indexOf("view.fx.burst"));
+
+  assert.equal(maze.mazeSeed(0), 0);
+  assert.equal(maze.mazeSeed(7), 7);
+  assert.equal(maze.mazeSeed("11"), 11);
+  assert.equal(maze.mazeSeed(null, function () { return 4; }), 4);
+  assert.equal(maze.mazeSeed("", function () { return 9; }), 9);
+  const legacy = [];
+  for (let n = 0; n < 6; n++) legacy.push((10007 + n * 97) >>> 0);
+  const drawn = [];
+  for (let n = 0; n < 8; n++) drawn.push(maze.freshSeed());
+  assert.equal(new Set(drawn).size, drawn.length, "fresh seeds collapsed");
+  assert.notDeepEqual(drawn.slice(0, 6), legacy);
+
+  function runLayouts(start) {
+    const out = [];
+    for (let level = 0; level < 4; level++) {
+      const seed = maze.mazeSeed(null, function () { return start + level * 104729; });
+      out.push(gridText(maze.generateMaze(seed, level)));
+    }
+    return out;
+  }
+  const firstRun = runLayouts(3);
+  const secondRun = runLayouts(9);
+  assert.notDeepEqual(firstRun, secondRun);
+  assert.deepEqual(firstRun, runLayouts(3));
+  assert.equal(gridText(maze.generateMaze(11, 2)), gridText(maze.generateMaze(11, 2)));
+  assert.notEqual(gridText(maze.generateMaze(11, 0)), gridText(maze.generateMaze(12, 0)));
+
+  const known = maze.fallbackUint32(function () { return 0.25; }, function () { return 8; });
+  assert.equal(known, maze.fallbackUint32(function () { return 0.25; }, function () { return 8; }));
+  assert.equal(known, known >>> 0);
+  assert.notEqual(known, maze.fallbackUint32(function () { return 0; }, function () { return 0; }));
+
+  let gemsLeft = 3;
+  assert.equal(maze.exitUnlocked(gemsLeft), false);
+  assert.equal(maze.arriveAtExit(gemsLeft).win, false);
+  assert.equal(maze.arriveAtExit(gemsLeft).locked, true);
+  assert.equal(maze.arriveAtExit(2).hint, "Collect all 2");
+  assert.equal(maze.arriveAtExit(1).win, false);
+  while (gemsLeft > 1) {
+    const step = maze.collectGems(gemsLeft, 1);
+    assert.equal(step.unlocked, false);
+    gemsLeft = step.remaining;
+  }
+  const last = maze.collectGems(gemsLeft, 1);
+  assert.equal(last.remaining, 0);
+  assert.equal(last.unlocked, true);
+  assert.equal(maze.collectGems(0, 1).unlocked, false);
+  assert.equal(maze.exitUnlocked(last.remaining), true);
+  assert.deepEqual(maze.arriveAtExit(last.remaining), { win: true, locked: false, hint: "" });
+
+  const blocked = [
+    ["#", "#", "#", "#", "#"],
+    ["#", "S", ".", "G", "#"],
+    ["#", ".", "#", "#", "#"],
+    ["#", "h", "#", "#", "#"],
+    ["#", ".", "#", "#", "#"],
+    ["#", "#", "#", "#", "#"]
+  ];
+  const blockedGems = maze.placeCollectibles(blocked, 3);
+  assert.ok(blockedGems.length >= 1 && blockedGems.length <= 2);
+  for (let i = 0; i < blockedGems.length; i++) {
+    assert.notDeepEqual(blockedGems[i], [1, 4]);
+  }
+
+  for (let level = 0; level < 6; level++) {
+    for (let seed = 1; seed <= 16; seed++) {
+      const grid = maze.generateMaze(seed * 17 + level, level);
+      const reach = new Set(maze.reachableCells(grid).map(function (p) { return p[0] + "," + p[1]; }));
+      const gems = maze.placeCollectibles(grid, 3);
+      const used = new Set();
+      let goal = null;
+      assert.equal(gems.length, 3, "level " + level + " seed " + seed);
+      for (let i = 0; i < gems.length; i++) {
+        const c = gems[i][0];
+        const r = gems[i][1];
+        const id = c + "," + r;
+        assert.equal(reach.has(id), true, "gem walled off " + id);
+        assert.equal(grid[r][c], ".", id);
+        assert.equal(used.has(id), false, "overlap " + id);
+        used.add(id);
+      }
+      for (let r = 0; r < grid.length; r++) {
+        for (let c = 0; c < grid[r].length; c++) {
+          if (grid[r][c] === "G") goal = c + "," + r;
+          if (grid[r][c] === "S" || grid[r][c] === "G") assert.equal(used.has(c + "," + r), false);
+        }
+      }
+      assert.equal(reach.has(goal), true, "exit walled off");
+    }
+  }
+});
+
 test("shared tilt steers from the plank baseline", async function () {
   const tiltMod = await import(pathToFileURL(path.join(root, "games/shared/tilt.js")).href);
   const bestMod = await import(pathToFileURL(path.join(root, "games/shared/best.js")).href);
