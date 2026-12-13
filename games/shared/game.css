@@ -431,6 +431,11 @@ button:focus-visible, a:focus-visible { outline: 3px solid #fff; outline-offset:
   }
 }
 @media (max-height: 480px), (orientation: landscape) and (max-height: 500px) {
+  #startScreen { gap: 4px; padding: 6px 8px; overflow: auto; }
+  #startScreen h1 { font-size: 24px; }
+  #gameBlurb { display: none; }
+  #startScreen .play-btn { min-height: 48px; font-size: 22px; }
+  #optionChips p { margin: 2px 0; }
   #summaryScreen {
     justify-content: center;
     justify-content: safe center;

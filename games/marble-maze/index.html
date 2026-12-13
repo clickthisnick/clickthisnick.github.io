@@ -12,7 +12,7 @@
 <canvas id="gameCanvas">Marble Maze draws the ball and the maze here.</canvas>
 <script type="module">
 import { mountGame } from "/games/shared/shell.js";
-import { generateMaze, BALL_RADIUS, mazeSeed, placeCollectibles, exitUnlocked, arriveAtExit, collectGems, holeFall, rewardCallouts, rewardLayout, boardTheme, BEAM_SECONDS, beamDraw, pacerVisible, formatPbLabel, pacerProgress, notePersonalBest, takePersonalBest, marblePacerLayout, bestCalloutBox, stepMarble, applyLockedExitBounce } from "/games/shared/maze.js";
+import { BALL_RADIUS, mazeSeed, placeCollectibles, exitUnlocked, arriveAtExit, collectGems, holeFall, rewardCallouts, rewardLayout, boardTheme, BEAM_SECONDS, beamDraw, pacerVisible, formatPbLabel, pacerProgress, notePersonalBest, takePersonalBest, marblePacerLayout, bestCalloutBox, stepMarble, applyLockedExitBounce, buildMaze, featureCells, floorUnder, floorTune, applyFloor, gateState, gateAperture, gateSpace, blinkHazard, switchTouched, tryPortal, RISK_SCORE, localDateKey, dailySeed, readDailyBest, recordDailyBest } from "/games/shared/maze.js";
 import { PALETTE, rgba, halo } from "/games/shared/theme.js";
 import { rampSpeed } from "/games/shared/tilt.js";
 import { tuningFor } from "/games/shared/tuning.js";
@@ -65,10 +65,30 @@ const game = {
   bestCallout: 0,
   reduced: false,
   live: null,
+  features: null,
+  boardMode: "random",
+  dailyKey: "",
+  dailyBest: null,
+  openGates: {},
+  portalCd: 0,
+  bumpT: 0,
+  warned: {},
+  risk: null,
   load: function (n, seed) {
-    const explicit = seed == null ? this.fixedSeed : seed;
-    this.seed = mazeSeed(explicit);
-    this.grid = generateMaze(this.seed, n);
+    const settings = readGameSettings("marble-maze");
+    this.boardMode = settings.board === "daily" ? "daily" : "random";
+    if (this.boardMode === "daily") {
+      this.dailyKey = localDateKey(new Date());
+      this.seed = seed == null || seed === "" ? dailySeed(this.dailyKey) : (Number(seed) >>> 0);
+      this.dailyBest = readDailyBest(this.dailyKey);
+    } else {
+      const explicit = seed == null ? this.fixedSeed : seed;
+      this.seed = mazeSeed(explicit);
+    }
+    const built = buildMaze(this.seed, this.boardMode === "daily" ? 0 : n, this.boardMode);
+    this.grid = built.grid;
+    this.features = built.features;
+    this.gemSpots = built.gems;
     this.gridId += 1;
     this.goal = null;
     for (let y = 0; y < this.grid.length; y++) {
@@ -87,8 +107,12 @@ const game = {
     this.unlockT = 0;
     this.hint = "";
     this.beam = null;
-    this.theme = boardTheme(n);
+    this.theme = boardTheme(this.boardMode === "daily" ? 0 : n);
     this.reduced = prefersReducedMotion();
+    this.openGates = {};
+    this.portalCd = 0;
+    this.bumpT = 0;
+    this.warned = {};
     this.placeGems();
   },
   respawn: function (view) {
@@ -107,9 +131,11 @@ const game = {
     this.thud = 0;
   },
   placeGems: function () {
-    const spots = placeCollectibles(this.grid, 3);
+    const spots = this.gemSpots || placeCollectibles(this.grid, 3, featureCells(this.features));
     this.gems = [];
     for (let i = 0; i < spots.length; i++) this.gems.push({ x: spots[i][0] + 0.5, y: spots[i][1] + 0.5 });
+    const risk = this.features && this.features.risk;
+    this.risk = risk ? { x: risk.c + 0.5, y: risk.r + 0.5 } : null;
   },
   begin: function () {
     this.level = 0;
@@ -129,6 +155,8 @@ const game = {
     this.levelTime += dt;
     this.mute = Math.max(0, this.mute - dt);
     this.thud = Math.max(0, this.thud - dt);
+    this.bumpT = Math.max(0, this.bumpT - dt);
+    this.portalCd = Math.max(0, this.portalCd - dt);
     this.lockT = Math.max(0, this.lockT - dt);
     this.unlockT = Math.max(0, this.unlockT - dt);
     this.bestCallout = Math.max(0, this.bestCallout - dt);
@@ -151,14 +179,44 @@ const game = {
       return;
     }
     const cap = 5 * tune.boost;
-    b.vx = rampSpeed(b.vx, view.stick.x, dt, cap, tune);
-    b.vy = rampSpeed(b.vy, view.stick.y, dt, cap, tune);
+    const tile = floorUnder(this.features, b.x, b.y);
+    const tuned = floorTune(tune, tile.kind);
+    b.vx = rampSpeed(b.vx, view.stick.x, dt, cap, tuned);
+    b.vy = rampSpeed(b.vy, view.stick.y, dt, cap, tuned);
+    const dragged = applyFloor(b.vx, b.vy, tile.kind, tile.dir, dt);
+    b.vx = dragged.vx;
+    b.vy = dragged.vy;
     this.move(dt);
+    this.noteGates(view);
+    if (this.mute === 0) {
+      const hop = tryPortal(this.grid, this.features && this.features.portals, b.x, b.y, this.portalCd);
+      if (hop) {
+        b.x = hop.x;
+        b.y = hop.y;
+        b.vx = hop.vx;
+        b.vy = hop.vy;
+        this.portalCd = hop.cooldown;
+        if (view.play) view.play("whoosh");
+      }
+      const plate = switchTouched(this.features && this.features.switches, b.x, b.y);
+      if (plate && !this.openGates[plate.id]) {
+        this.openGates[plate.id] = true;
+        if (view.play) view.play("catch");
+        const at = this.cellAt(view, plate.x, plate.y);
+        if (view.fx && view.fx.burst && !this.reduced) view.fx.burst(at.x, at.y, PALETTE.violet, 16);
+      }
+    }
     this.roll.push({ x: b.x, y: b.y, life: 0.32 });
     if (this.roll.length > 12) this.roll.shift();
     for (let t = this.roll.length - 1; t >= 0; t--) {
       this.roll[t].life -= dt;
       if (this.roll[t].life <= 0) this.roll.splice(t, 1);
+    }
+    if (this.mute === 0 && this.risk && Math.hypot(b.x - this.risk.x, b.y - this.risk.y) < 0.42) {
+      const at = this.cellAt(view, this.risk.x, this.risk.y);
+      view.add(RISK_SCORE, at.x, at.y, PALETTE.amber);
+      this.gemsGot += 1;
+      this.risk = null;
     }
     if (this.mute === 0 && this.gems.length) {
       const left = [];
@@ -181,7 +239,7 @@ const game = {
     const c = Math.floor(b.x);
     const r = Math.floor(b.y);
     const cell = this.grid[r] && this.grid[r][c];
-    if (this.mute === 0 && cell === "h") {
+    if (this.mute === 0 && (cell === "h" || blinkHazard(this.features, this.levelTime, c, r))) {
       this.holes += 1;
       this.fall = { t: 0, x: c + 0.5, y: r + 0.5 };
     } else if (this.mute === 0 && cell === "G") {
@@ -199,6 +257,11 @@ const game = {
           else if (spot.text && view.fx && view.fx.pop) view.fx.pop(spot.cx, spot.cy, spot.text, spot.id === "under" ? PALETTE.amber : PALETTE.mint);
         }
         view.play("level");
+        if (this.boardMode === "daily") {
+          const saved = recordDailyBest(this.dailyKey, this.levelTime, view.score);
+          this.dailyBest = { time: saved.time, score: saved.score };
+          if (saved.improvedTime && view.fx && view.fx.pop) view.fx.pop(at.x, at.y - 64, "DAILY BEST", PALETTE.amber);
+        }
         this.level += 1;
         this.load(this.level);
       }
@@ -209,12 +272,16 @@ const game = {
   /** Sub-stepped circle-vs-tile move. A hard hit still plays one throttled thud. */
   move: function (dt) {
     const b = this.ball;
-    const moved = stepMarble(this.grid, b.x, b.y, b.vx, b.vy, dt, BALL_RADIUS);
+    const space = gateSpace(this.features, this.levelTime, this.openGates);
+    const moved = stepMarble(this.grid, b.x, b.y, b.vx, b.vy, dt, BALL_RADIUS, space);
     b.x = moved.x;
     b.y = moved.y;
     b.vx = moved.vx;
     b.vy = moved.vy;
-    if (moved.impact > 0.9 && this.thud <= 0 && this.live) {
+    if (moved.bumped && this.bumpT <= 0 && this.live) {
+      this.bumpT = 0.16;
+      this.live.audio.tick(240);
+    } else if (moved.impact > 0.9 && this.thud <= 0 && this.live) {
       this.thud = 0.09;
       this.live.audio.tick(70 + Math.min(24, moved.impact) * 18);
     }
@@ -316,6 +383,32 @@ const game = {
           sh2.addColorStop(1, "rgba(0, 0, 0, 0)");
           c.fillStyle = sh2;
           c.fillRect(px, py, size * 0.35, size);
+        }
+        const floor = this.floorKind(x, y);
+        if (floor === "ice") {
+          c.fillStyle = rgba(PALETTE.cyan, 0.38);
+          c.fillRect(px + 2, py + 2, size - 4, size - 4);
+          c.strokeStyle = PALETTE.cyan;
+          c.lineWidth = Math.max(2, size * 0.07);
+          c.strokeRect(px + 3, py + 3, size - 6, size - 6);
+          c.strokeStyle = "rgba(255,255,255,0.9)";
+          c.beginPath();
+          c.moveTo(px + size * 0.24, py + size * 0.7);
+          c.lineTo(px + size * 0.76, py + size * 0.3);
+          c.stroke();
+        } else if (floor === "sand") {
+          c.fillStyle = rgba(PALETTE.amber, 0.55);
+          c.fillRect(px + 2, py + 2, size - 4, size - 4);
+          c.fillStyle = rgba(PALETTE.bg0, 0.55);
+          for (let s = 0; s < 4; s++) {
+            c.fillRect(px + size * (0.22 + (s % 2) * 0.38), py + size * (0.28 + Math.floor(s / 2) * 0.34), Math.max(2, size * 0.08), Math.max(2, size * 0.08));
+          }
+        } else if (floor === "conveyor") {
+          c.fillStyle = rgba(PALETTE.mint, 0.3);
+          c.fillRect(px + 2, py + 2, size - 4, size - 4);
+          c.strokeStyle = PALETTE.mint;
+          c.lineWidth = Math.max(2, size * 0.06);
+          c.strokeRect(px + 3, py + 3, size - 6, size - 6);
         }
         if (g[y][x] === "h") {
           const cx = px + size / 2;
@@ -509,11 +602,253 @@ const game = {
     ctx.fillText("NEW BEST!", call.x, call.y);
     ctx.restore();
   },
+  floorKind: function (c, r) {
+    const floors = this.features && this.features.floors;
+    if (!floors) return "";
+    for (let i = 0; i < floors.length; i++) {
+      if (floors[i].c === c && floors[i].r === r) return floors[i].kind;
+    }
+    return "";
+  },
+  floorDir: function (c, r) {
+    const floors = this.features && this.features.floors;
+    if (!floors) return "e";
+    for (let i = 0; i < floors.length; i++) {
+      if (floors[i].c === c && floors[i].r === r) return floors[i].dir || "e";
+    }
+    return "e";
+  },
+  gateOpenAt: function (r, c) {
+    const gates = this.features && this.features.gates;
+    if (!gates) return false;
+    for (let i = 0; i < gates.length; i++) {
+      if (gates[i].c === c && gates[i].r === r && this.openGates[gates[i].id]) return true;
+    }
+    return false;
+  },
+  noteGates: function (view) {
+    const groups = [["slide", this.features && this.features.slides], ["blink", this.features && this.features.blinks]];
+    for (let g = 0; g < groups.length; g++) {
+      const list = groups[g][1] || [];
+      for (let i = 0; i < list.length; i++) {
+        const gate = list[i];
+        const state = gateState(this.levelTime, gate.offset, gate.period);
+        const id = groups[g][0] + gate.c + "," + gate.r;
+        if (state.warn && !this.warned[id]) {
+          this.warned[id] = true;
+          if (view.audio) view.audio.tick(740);
+        }
+        if (!state.warn) this.warned[id] = false;
+      }
+    }
+  },
+  drawToys: function (ctx, view, m) {
+    const features = this.features;
+    if (!features) return;
+    const size = m.size;
+    this.drawArrows(ctx, view, m);
+    this.drawBlinks(ctx, view, m);
+    this.drawSlides(ctx, view, m);
+    this.drawSwitch(ctx, view, m);
+    this.drawPortals(ctx, view, m);
+    this.drawBumpers(ctx, view, m, size);
+  },
+  drawArrows: function (ctx, view, m) {
+    const floors = this.features.floors || [];
+    const size = m.size;
+    const shift = this.reduced ? 0 : (this.levelTime * 0.55) % 1;
+    ctx.save();
+    ctx.strokeStyle = PALETTE.mint;
+    ctx.fillStyle = PALETTE.mint;
+    ctx.lineWidth = Math.max(2, size * 0.07);
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    for (let i = 0; i < floors.length; i++) {
+      if (floors[i].kind !== "conveyor") continue;
+      const at = this.cellAt(view, floors[i].c + 0.5, floors[i].r + 0.5);
+      const dir = floors[i].dir || "e";
+      const ang = dir === "s" ? Math.PI / 2 : dir === "w" ? Math.PI : dir === "n" ? -Math.PI / 2 : 0;
+      ctx.save();
+      ctx.translate(at.x, at.y);
+      ctx.rotate(ang);
+      for (let a = 0; a < 2; a++) {
+        const x = (-0.28 + ((a + shift) % 2) * 0.32) * size;
+        ctx.beginPath();
+        ctx.moveTo(x - size * 0.08, -size * 0.1);
+        ctx.lineTo(x + size * 0.06, 0);
+        ctx.lineTo(x - size * 0.08, size * 0.1);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+    ctx.restore();
+  },
+  drawPit: function (ctx, cx, cy, size) {
+    const rad = size * 0.3;
+    const pit = ctx.createRadialGradient(cx - rad * 0.3, cy - rad * 0.35, rad * 0.1, cx, cy, rad);
+    pit.addColorStop(0, "#000000");
+    pit.addColorStop(0.7, "#06030a");
+    pit.addColorStop(1, "#2a1020");
+    ctx.fillStyle = pit;
+    ctx.beginPath();
+    ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = rgba(PALETTE.red, 0.7);
+    ctx.lineWidth = Math.max(1.5, size * 0.05);
+    ctx.stroke();
+  },
+  drawBlinks: function (ctx, view, m) {
+    const list = this.features.blinks || [];
+    const size = m.size;
+    for (let i = 0; i < list.length; i++) {
+      const trap = list[i];
+      const state = gateState(this.levelTime, trap.offset, trap.period);
+      const at = this.cellAt(view, trap.c + 0.5, trap.r + 0.5);
+      this.drawPit(ctx, at.x, at.y, size);
+      if (!state.passable) continue;
+      const warn = state.warn;
+      const pulse = warn && !this.reduced ? (0.45 + 0.55 * Math.abs(Math.sin(this.levelTime * 22))) : 1;
+      ctx.save();
+      ctx.fillStyle = rgba(warn ? PALETTE.amber : PALETTE.mint, 0.82 * pulse);
+      ctx.strokeStyle = warn ? PALETTE.red : "#f4fffd";
+      ctx.lineWidth = Math.max(2, size * (warn ? 0.09 : 0.06));
+      const w = size * 0.62;
+      const h = size * 0.22;
+      ctx.fillRect(at.x - w / 2, at.y - h / 2, w, h);
+      ctx.strokeRect(at.x - w / 2, at.y - h / 2, w, h);
+      ctx.restore();
+      if (warn) halo(ctx, at.x, at.y, size * 0.7, PALETTE.amber, 0.45 * pulse);
+    }
+  },
+  drawSlides: function (ctx, view, m) {
+    const list = this.features.slides || [];
+    const size = m.size;
+    for (let i = 0; i < list.length; i++) {
+      const gate = list[i];
+      const state = gateState(this.levelTime, gate.offset, gate.period);
+      const aperture = gateAperture(state);
+      const span = (1 - aperture) * 0.9 + 0.1;
+      const warn = state.warn;
+      const pulse = warn && !this.reduced ? (0.4 + 0.6 * Math.abs(Math.sin(this.levelTime * 22))) : 1;
+      const at = this.cellAt(view, gate.c + 0.5, gate.r + 0.5);
+      const color = state.passable ? PALETTE.amber : PALETTE.red;
+      ctx.save();
+      ctx.fillStyle = rgba(color, (state.passable ? 0.88 : 0.95) * pulse);
+      ctx.strokeStyle = warn ? "#fff6df" : color;
+      ctx.lineWidth = Math.max(2, size * 0.06);
+      if (gate.bar === "h") {
+        const h = size * span;
+        ctx.fillRect(at.x - size * 0.46, at.y - size * 0.46, size * 0.92, h);
+        ctx.strokeRect(at.x - size * 0.46, at.y - size * 0.46, size * 0.92, h);
+      } else {
+        const w = size * span;
+        ctx.fillRect(at.x - size * 0.46, at.y - size * 0.46, w, size * 0.92);
+        ctx.strokeRect(at.x - size * 0.46, at.y - size * 0.46, w, size * 0.92);
+      }
+      ctx.restore();
+      if (warn) halo(ctx, at.x, at.y, size * 0.75, PALETTE.amber, 0.4 * pulse);
+    }
+  },
+  drawSwitch: function (ctx, view, m) {
+    const plates = this.features.switches || [];
+    const gates = this.features.gates || [];
+    const size = m.size;
+    const theme = this.theme || boardTheme(this.level);
+    for (let i = 0; i < gates.length; i++) {
+      const gate = gates[i];
+      const open = !!this.openGates[gate.id];
+      const at = this.cellAt(view, gate.c + 0.5, gate.r + 0.5);
+      if (open) {
+        ctx.fillStyle = theme.floorAlt;
+        ctx.fillRect(at.x - size * 0.5, at.y - size * 0.5, size, size);
+        ctx.strokeStyle = PALETTE.violet;
+        ctx.lineWidth = Math.max(3, size * 0.08);
+        ctx.strokeRect(at.x - size * 0.36, at.y - size * 0.36, size * 0.72, size * 0.72);
+      } else {
+        ctx.save();
+        ctx.strokeStyle = PALETTE.violet;
+        ctx.lineWidth = Math.max(3, size * 0.1);
+        ctx.beginPath();
+        ctx.moveTo(at.x - size * 0.28, at.y - size * 0.32);
+        ctx.lineTo(at.x - size * 0.28, at.y + size * 0.32);
+        ctx.moveTo(at.x, at.y - size * 0.32);
+        ctx.lineTo(at.x, at.y + size * 0.32);
+        ctx.moveTo(at.x + size * 0.28, at.y - size * 0.32);
+        ctx.lineTo(at.x + size * 0.28, at.y + size * 0.32);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+    for (let i = 0; i < plates.length; i++) {
+      const plate = plates[i];
+      const on = !!this.openGates[plate.id];
+      const at = this.cellAt(view, plate.x, plate.y);
+      ctx.save();
+      ctx.fillStyle = rgba(on ? PALETTE.mint : PALETTE.violet, 0.9);
+      ctx.strokeStyle = on ? "#f4fffd" : "#fff6df";
+      ctx.lineWidth = Math.max(2, size * 0.06);
+      const w = size * 0.46;
+      const h = size * 0.46;
+      ctx.beginPath();
+      ctx.rect(at.x - w / 2, at.y - h / 2, w, h);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+  },
+  drawPortals: function (ctx, view, m) {
+    const list = this.features.portals || [];
+    const size = m.size;
+    const spin = this.reduced ? 0 : this.levelTime * 2.2;
+    for (let i = 0; i < list.length; i++) {
+      const gate = list[i];
+      const at = this.cellAt(view, gate.x, gate.y);
+      halo(ctx, at.x, at.y, size * 0.55, PALETTE.cyan, 0.45);
+      ctx.save();
+      ctx.translate(at.x, at.y);
+      ctx.rotate(spin + i);
+      ctx.strokeStyle = PALETTE.cyan;
+      ctx.lineWidth = Math.max(3, size * 0.07);
+      ctx.beginPath();
+      ctx.arc(0, 0, size * 0.22, 0.2, Math.PI * 1.7);
+      ctx.stroke();
+      ctx.strokeStyle = "#f4fffd";
+      ctx.lineWidth = Math.max(2, size * 0.045);
+      ctx.beginPath();
+      ctx.arc(0, 0, size * 0.12, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+  },
+  drawBumpers: function (ctx, view, m, size) {
+    const list = this.features.bumpers || [];
+    const flash = this.bumpT > 0 && !this.reduced ? this.bumpT / 0.16 : 0;
+    for (let i = 0; i < list.length; i++) {
+      const peg = list[i];
+      const at = this.cellAt(view, peg.x, peg.y);
+      const rad = size * peg.radius * (1 + flash * 0.35);
+      halo(ctx, at.x, at.y, rad * 2.6, PALETTE.red, 0.4 + flash * 0.35);
+      ctx.save();
+      ctx.fillStyle = PALETTE.red;
+      ctx.strokeStyle = "#fff6df";
+      ctx.lineWidth = Math.max(2, size * 0.06);
+      ctx.beginPath();
+      ctx.arc(at.x, at.y, rad, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = "rgba(255,255,255,0.85)";
+      ctx.beginPath();
+      ctx.arc(at.x - rad * 0.28, at.y - rad * 0.32, Math.max(1.5, rad * 0.28), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  },
   draw: function (view) {
     const ctx = view.ctx;
     const m = this.metrics(view);
     const size = m.size;
     ctx.drawImage(this.board(view, m), 0, 0, view.w, view.h);
+    this.drawToys(ctx, view, m);
     for (let t = 0; t < this.roll.length; t++) {
       const bit = this.roll[t];
       const at = this.cellAt(view, bit.x, bit.y);
@@ -524,6 +859,26 @@ const game = {
       ctx.fill();
     }
     ctx.globalAlpha = 1;
+    if (this.risk) {
+      const at = this.cellAt(view, this.risk.x, this.risk.y);
+      const pulse = this.reduced ? 0.7 : (0.55 + 0.45 * Math.sin(this.levelTime * 3));
+      halo(ctx, at.x, at.y, size * (0.55 + pulse * 0.15), PALETTE.amber, 0.62);
+      ctx.save();
+      ctx.translate(at.x, at.y);
+      ctx.rotate(this.levelTime * 1.4);
+      ctx.fillStyle = PALETTE.amber;
+      ctx.strokeStyle = "#fff6df";
+      ctx.lineWidth = Math.max(2, size * 0.05);
+      ctx.beginPath();
+      ctx.moveTo(0, -size * 0.22);
+      ctx.lineTo(size * 0.16, 0);
+      ctx.lineTo(0, size * 0.22);
+      ctx.lineTo(-size * 0.16, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
     for (let g = 0; g < this.gems.length; g++) {
       const gem = this.gems[g];
       const at = this.cellAt(view, gem.x, gem.y);
@@ -561,18 +916,27 @@ const game = {
     const row = Math.floor(this.ball.y) + 1;
     const col = Math.floor(this.ball.x);
     if (row < m.rows) {
-      for (let k = Math.max(0, col - 1); k <= Math.min(m.cols - 1, col + 1); k++) this.wallBlock(ctx, m, row, k);
+      for (let k = Math.max(0, col - 1); k <= Math.min(m.cols - 1, col + 1); k++) {
+        if (this.gateOpenAt(row, k)) continue;
+        this.wallBlock(ctx, m, row, k);
+      }
     }
     const par = parFor(this.level);
     const bonus = speedBonus(this.levelTime, par);
     ctx.fillStyle = "#fff";
     ctx.font = "700 20px sans-serif";
+    ctx.textBaseline = "bottom";
+    const gapTop = m.oy - view.safe;
+    const statusY = gapTop > 48 ? m.oy - 10 : view.safe - 8;
     ctx.textAlign = "left";
-    ctx.fillText("Level " + (this.level + 1), 16, view.safe - 8);
+    const dailyBest = this.boardMode === "daily" && this.dailyBest && this.dailyBest.time != null;
+    const title = this.boardMode === "daily" ? (dailyBest ? "Daily " + clockShort(this.dailyBest.time) : "Daily") : "Level " + (this.level + 1);
+    ctx.fillText(title, 16, statusY);
     ctx.textAlign = "right";
     ctx.fillStyle = this.levelTime <= par ? PALETTE.mint : PALETTE.amber;
-    ctx.fillText("+" + bonus + "  " + clockShort(this.levelTime) + " / Par " + clockShort(par), view.w - 16, view.safe - 8);
+    ctx.fillText("+" + bonus + "  " + clockShort(this.levelTime) + " / Par " + clockShort(par), view.w - 16, statusY);
     ctx.textAlign = "left";
+    ctx.textBaseline = "alphabetic";
     this.drawPacer(ctx, view);
   }
 };
@@ -580,7 +944,7 @@ const game = {
 mountGame({
   slug: "marble-maze",
   title: "Marble Maze",
-  blurb: "Tilt the ball through the maze. Grab every gem to unlock the exit. Holes cost points.",
+  blurb: "Tilt the ball through the maze. Grab every gem to unlock the exit. Brake for gates, and try Daily for today's board.",
   summary: function () {
     return [
       { label: "Levels", value: game.level },

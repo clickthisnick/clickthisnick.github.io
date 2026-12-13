@@ -39,6 +39,15 @@ export function gameProfile(slug) {
       }
     };
   }
+  if (slug === "marble-maze") {
+    return {
+      board: {
+        label: "Maze",
+        fallback: "random",
+        choices: [["random", "Random"], ["daily", "Daily"]]
+      }
+    };
+  }
   return {};
 }
 
@@ -130,6 +139,7 @@ function legacyDefaults(storage, profile) {
   const sound = get(storage, LEGACY_SOUND) === "off" ? "off" : "on";
   const settings = { mode: mode, duration: duration, rotation: rotation, sound: sound };
   if (profile.speed) settings.speed = choiceOf(profile.speed, get(storage, profile.speed.legacyKey));
+  if (profile.board) settings.board = choiceOf(profile.board, null);
   return settings;
 }
 
@@ -150,6 +160,7 @@ export function readGameSettings(slug, storage, profile) {
     sound: saved.sound === "off" ? "off" : saved.sound === "on" ? "on" : fallback.sound
   };
   if (options.speed) settings.speed = choiceOf(options.speed, saved.speed || fallback.speed);
+  if (options.board) settings.board = choiceOf(options.board, saved.board || fallback.board);
   return settings;
 }
 
@@ -168,12 +179,17 @@ export function soundOn(slug, storage) {
   return get(storage, LEGACY_SOUND) !== "off";
 }
 
-function speedLabel(profile, settings) {
-  if (!profile || !profile.speed) return "";
-  for (let i = 0; i < profile.speed.choices.length; i++) {
-    if (profile.speed.choices[i][0] === settings.speed) return profile.speed.choices[i][1];
+function choiceLabel(group, value) {
+  if (!group) return "";
+  for (let i = 0; i < group.choices.length; i++) {
+    if (group.choices[i][0] === value) return group.choices[i][1];
   }
   return "";
+}
+
+function speedLabel(profile, settings) {
+  if (!profile || !profile.speed) return "";
+  return choiceLabel(profile.speed, settings.speed);
 }
 
 /** "Timed 60s · Rotated 90°" */
@@ -185,6 +201,8 @@ export function settingsSummary(settings, profile) {
   parts.push(turn === 0 ? "Portrait" : "Rotated " + turn + "°");
   const speed = speedLabel(options, s);
   if (speed) parts.push(speed);
+  const board = options.board ? choiceLabel(options.board, s.board) : "";
+  if (board) parts.push(board);
   if (options.sound && s.sound === "off") parts.push("Sound off");
   return parts.join(" · ");
 }
@@ -313,6 +331,31 @@ export function renderOptions(container, hooks) {
     soundButtons = [onBtn, offBtn];
   }
 
+  let boardButtons = null;
+  if (profile.board) {
+    const note = document.createElement("p");
+    note.textContent = profile.board.label;
+    const row = document.createElement("div");
+    row.className = "choices";
+    row.setAttribute("role", "group");
+    row.setAttribute("aria-label", profile.board.label);
+    boardButtons = [];
+    for (let i = 0; i < profile.board.choices.length; i++) {
+      const id = profile.board.choices[i][0];
+      const btn = choiceButton(profile.board.choices[i][1], false);
+      btn.setAttribute("data-board", id);
+      btn.addEventListener("click", function () {
+        const patch = {};
+        patch.board = id;
+        save(patch);
+      });
+      row.appendChild(btn);
+      boardButtons.push(btn);
+    }
+    container.appendChild(note);
+    container.appendChild(row);
+  }
+
   let speedButtons = null;
   if (profile.speed) {
     const note = document.createElement("p");
@@ -352,6 +395,11 @@ export function renderOptions(container, hooks) {
     if (speedButtons) {
       for (let i = 0; i < speedButtons.length; i++) {
         speedButtons[i].setAttribute("aria-pressed", speedButtons[i].getAttribute("data-speed") === s.speed ? "true" : "false");
+      }
+    }
+    if (boardButtons) {
+      for (let i = 0; i < boardButtons.length; i++) {
+        boardButtons[i].setAttribute("aria-pressed", boardButtons[i].getAttribute("data-board") === s.board ? "true" : "false");
       }
     }
   }

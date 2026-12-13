@@ -2319,3 +2319,272 @@ test("core pilot shifts biomes and paces the saved personal best", async functio
     }
   }
 });
+
+test("marble maze gates, floors, portals, bumpers, and the daily board", async function () {
+  const maze = await import(pathToFileURL(path.join(root, "games/shared/maze.js")).href);
+  const tilt = await import(pathToFileURL(path.join(root, "games/shared/tilt.js")).href);
+  const tuning = await import(pathToFileURL(path.join(root, "games/shared/tuning.js")).href);
+  const menu = await import(pathToFileURL(path.join(root, "games/shared/menu.js")).href);
+  const html = read("games/marble-maze/index.html");
+  const tune = tuning.tuningFor("marble-maze");
+  const cap = 5 * tune.boost;
+  const rad = maze.BALL_RADIUS;
+  const dt = 1 / 60;
+
+  assert.ok(maze.GATE_PERIOD >= 2.5 && maze.GATE_PERIOD <= 3);
+  assert.ok(maze.GATE_WARN >= 0.35 && maze.GATE_WARN <= 0.6);
+  let prev = null;
+  let warnSamples = 0;
+  for (let t = 0; t <= maze.GATE_PERIOD + 0.001; t += 0.05) {
+    const state = maze.gateState(t, 0);
+    if (state.warn) warnSamples += 1;
+    if (prev && prev.passable && !state.passable) assert.equal(prev.warn, true, "warning sits on the toggle");
+    prev = state;
+  }
+  assert.ok(warnSamples >= 6 && warnSamples <= 12, "warn window " + warnSamples);
+  assert.equal(maze.gateState(0.2, 0).phase, "open");
+  assert.equal(maze.gateState(1.5, 0).warn, true);
+  assert.equal(maze.gateState(1.5, 0).passable, true);
+  assert.equal(maze.gateState(2.2, 0).passable, false);
+  assert.equal(maze.gateState(0, 2.2).passable, maze.gateState(2.2, 0).passable);
+  assert.equal(maze.gateAperture(maze.gateState(0.2, 0)), 1);
+  assert.equal(maze.gateAperture(maze.gateState(2.2, 0)), 0);
+
+  function rows(text) {
+    return text.trim().split("\n").map(function (line) { return line.trim().split(""); });
+  }
+  function free(grid, x, y, space) {
+    const clearance = maze.marbleClearance(grid, x, y, space);
+    assert.ok(clearance + 1e-6 >= rad, "clearance " + clearance + " at " + x + "," + y);
+  }
+  const hall = rows(`
+    #####
+    #...#
+    #####
+  `);
+  let x = 1.5;
+  let y = 1.5;
+  let vx = 5;
+  let vy = 0;
+  const shut = { blocks: [[2, 1]] };
+  for (let i = 0; i < 50; i++) {
+    const step = maze.stepMarble(hall, x, y, vx, vy, dt, rad, shut);
+    x = step.x;
+    y = step.y;
+    vx = step.vx;
+    vy = step.vy;
+    free(hall, x, y, shut);
+  }
+  assert.ok(x < 2, "closed gate let the marble through at " + x);
+  for (let i = 0; i < 40; i++) {
+    const step = maze.stepMarble(hall, x, y, 5, 0, dt, rad);
+    x = step.x;
+    y = step.y;
+    free(hall, x, y);
+  }
+  assert.ok(x > 2.4, "open gate still blocked at " + x);
+
+  function coast(kind, frames, stick, v0) {
+    let speed = v0;
+    for (let i = 0; i < frames; i++) {
+      speed = tilt.rampSpeed(speed, stick, dt, cap, maze.floorTune(tune, kind));
+      speed = maze.applyFloor(speed, 0, kind, "e", dt).vx;
+    }
+    return speed;
+  }
+  const ice = coast("ice", 25, 0, 8);
+  const plain = coast("", 25, 0, 8);
+  const sandCoast = coast("sand", 25, 0, 8);
+  assert.ok(ice > 3, "ice did not glide, " + ice);
+  assert.ok(plain < 0.5, "plain floor kept sliding, " + plain);
+  assert.ok(ice > plain);
+  assert.ok(sandCoast <= plain + 0.2);
+  const sandRun = coast("sand", 120, 1, 0);
+  const plainRun = coast("", 120, 1, 0);
+  assert.ok(sandRun < plainRun - 3, "sand " + sandRun + " plain " + plainRun);
+  const belt = maze.applyFloor(0, 2, "conveyor", "e", 0.8);
+  assert.ok(belt.vx > 0.45 && belt.vx < maze.GATE_PERIOD, "conveyor tug " + belt.vx);
+  assert.ok(Math.abs(belt.vy - 2) < 0.05, "conveyor changed the cross axis");
+
+  const rooms = rows(`
+    #######
+    #..#..#
+    #..#..#
+    #######
+  `);
+  let sx = 1.6;
+  let sy = 1.5;
+  let svx = 6;
+  let svy = 0;
+  for (let i = 0; i < 30; i++) {
+    const step = maze.stepMarble(rooms, sx, sy, svx, svy, dt, rad);
+    sx = step.x;
+    sy = step.y;
+    svx = step.vx;
+    svy = step.vy;
+    free(rooms, sx, sy);
+  }
+  assert.ok(sx < 3, "shortcut opened while shut at " + sx);
+  const plate = maze.switchTouched([{ c: 1, r: 1, x: 1.5, y: 1.5, id: "violet" }], 1.55, 1.5);
+  assert.equal(plate.id, "violet");
+  assert.equal(maze.switchTouched([{ c: 1, r: 1, x: 1.5, y: 1.5, id: "violet" }], 4.5, 1.5), null);
+  const opened = { openings: [[3, 1]] };
+  sx = 2.2;
+  sy = 1.5;
+  svx = 6;
+  svy = 0;
+  for (let i = 0; i < 40; i++) {
+    const step = maze.stepMarble(rooms, sx, sy, svx, svy, dt, rad, opened);
+    sx = step.x;
+    sy = step.y;
+    svx = step.vx;
+    svy = step.vy;
+    free(rooms, sx, sy, opened);
+  }
+  assert.ok(sx > 4, "open shortcut did not connect at " + sx);
+
+  const yard = rows(`
+    #######
+    #.....#
+    #.....#
+    #######
+  `);
+  const portals = [
+    { c: 1, r: 1, x: 1.5, y: 1.5, id: "cyan", color: "cyan" },
+    { c: 5, r: 1, x: 5.5, y: 1.5, id: "cyan", color: "cyan" }
+  ];
+  const hop = maze.tryPortal(yard, portals, 1.5, 1.5, 0);
+  assert.ok(hop, "portal did not fire");
+  assert.ok(hop.cooldown > 0.4);
+  assert.ok(Math.hypot(hop.x - 5.5, hop.y - 1.5) > maze.PORTAL_REACH, "exit still inside the portal");
+  assert.equal(hop.clear, true);
+  free(yard, hop.x, hop.y);
+  assert.equal(maze.tryPortal(yard, portals, hop.x, hop.y, hop.cooldown), null);
+  assert.equal(maze.tryPortal(yard, portals, 5.5, 1.5, 0.2), null);
+  assert.equal(maze.tryPortal(yard, portals, hop.x, hop.y, 0), null);
+
+  const pocket = rows(`
+    #####
+    #...#
+    #...#
+    #####
+  `);
+  const bumper = { x: 3.55, y: 1.5, radius: maze.BUMPER_RADIUS };
+  const slammed = maze.stepMarble(pocket, 3.72, 1.5, 8, 0.4, 0.08, rad, { bumpers: [bumper] });
+  assert.equal(slammed.bumped, true);
+  free(pocket, slammed.x, slammed.y);
+  assert.ok(slammed.x < 4 - rad + 1e-4, "bumper left the marble in the wall at " + slammed.x);
+  const buried = maze.stepMarble(pocket, 3.86, 1.62, 7, 2, 0.05, rad, { bumpers: [{ x: 3.62, y: 1.5, radius: maze.BUMPER_RADIUS }] });
+  free(pocket, buried.x, buried.y);
+
+  assert.equal(maze.localDateKey(new Date(2026, 11, 13)), "2026-12-13");
+  assert.equal(maze.localDateKey(new Date(2026, 0, 5)), "2026-01-05");
+  const dayA = maze.dailySeed("2026-12-13");
+  const dayB = maze.dailySeed("2026-12-14");
+  assert.equal(dayA, maze.dailySeed("2026-12-13"));
+  assert.notEqual(dayA, dayB);
+  assert.equal(dayA, dayA >>> 0);
+  const memory = new Map();
+  const storage = {
+    getItem: function (key) { return memory.has(key) ? memory.get(key) : null; },
+    setItem: function (key, value) { memory.set(key, String(value)); }
+  };
+  const first = maze.recordDailyBest("2026-12-13", 20.2, 40, storage);
+  assert.equal(first.improvedTime, true);
+  assert.equal(first.improvedScore, true);
+  assert.equal(first.key, "games.marble-maze.daily.2026-12-13");
+  const faster = maze.recordDailyBest("2026-12-13", 15.25, 10, storage);
+  assert.equal(faster.improvedTime, true);
+  assert.equal(faster.improvedScore, false);
+  assert.equal(faster.time, 15.25);
+  assert.equal(faster.score, 40);
+  const richer = maze.recordDailyBest("2026-12-13", 30, 90, storage);
+  assert.equal(richer.improvedTime, false);
+  assert.equal(richer.improvedScore, true);
+  assert.equal(richer.time, 15.25);
+  assert.equal(richer.score, 90);
+  const kept = maze.readDailyBest("2026-12-13", storage);
+  assert.equal(kept.time, 15.25);
+  assert.equal(kept.score, 90);
+  assert.equal(maze.recordDailyBest("2026-12-13", 15.25, 90, storage).improvedTime, false);
+
+  assert.equal(menu.readGameSettings("marble-maze", storage).board, "random");
+  menu.writeGameSettings("marble-maze", { board: "daily" }, storage);
+  const picked = menu.readGameSettings("marble-maze", storage);
+  assert.equal(picked.board, "daily");
+  assert.ok(menu.settingsSummary(picked, menu.gameProfile("marble-maze")).indexOf("Daily") > 0);
+  menu.writeGameSettings("marble-maze", { board: "nope" }, storage);
+  assert.equal(menu.readGameSettings("marble-maze", storage).board, "random");
+
+  assert.equal(maze.exitUnlocked(3), false);
+  assert.equal(maze.collectGems(3, 0).remaining, 3);
+  assert.equal(maze.collectGems(3, 0).unlocked, false);
+  assert.equal(maze.exitUnlocked(0), true);
+  assert.equal(maze.arriveAtExit(0).win, true);
+  assert.ok(maze.RISK_SCORE >= 30);
+
+  const early = maze.mechanicPlan(0, "random");
+  assert.ok(early.ice >= 1);
+  assert.equal(early.portal, 0);
+  assert.equal(early.bumper, 0);
+  const today = maze.mechanicPlan(4, "daily");
+  assert.equal(today.ice, 1);
+  assert.equal(today.sand, 1);
+  assert.equal(today.conveyor, 1);
+  assert.equal(today.slide, 1);
+  assert.equal(today.blink, 1);
+  assert.equal(today.switch, 1);
+  assert.equal(today.portal, 1);
+  assert.equal(today.bumper, 1);
+  assert.equal(today.risk, 1);
+
+  function hasKind(floors, kind) {
+    return floors.some(function (tile) { return tile.kind === kind; });
+  }
+  for (let n = 1; n <= 10; n++) {
+    const built = maze.buildMaze(n * 13 + 5, 0, "daily");
+    assert.equal(maze.courseIsClearable(built.grid, built.features), true, "daily " + (n * 13 + 5));
+    assert.equal(built.gems.length, 3, "gems");
+    const riskId = built.features.risk ? built.features.risk.c + "," + built.features.risk.r : "";
+    for (let i = 0; i < built.gems.length; i++) {
+      assert.notEqual(built.gems[i][0] + "," + built.gems[i][1], riskId);
+    }
+    if (n * 13 + 5 === 44) continue;
+    const features = built.features;
+    assert.equal(hasKind(features.floors, "ice"), true);
+    assert.equal(hasKind(features.floors, "sand"), true);
+    assert.equal(hasKind(features.floors, "conveyor"), true);
+    assert.equal(features.slides.length, 1);
+    assert.equal(features.blinks.length, 1);
+    assert.equal(features.switches.length, 1);
+    assert.equal(features.gates.length, 1);
+    assert.equal(features.portals.length, 2);
+    assert.equal(features.bumpers.length, 1);
+    assert.ok(features.risk);
+    const again = maze.buildMaze(maze.dailySeed("2026-12-13"), 0, "daily");
+    const twin = maze.buildMaze(maze.dailySeed("2026-12-13"), 0, "daily");
+    assert.equal(JSON.stringify(again.grid), JSON.stringify(twin.grid));
+    assert.equal(JSON.stringify(again.features), JSON.stringify(twin.features));
+  }
+  for (let level = 0; level <= 5; level++) {
+    for (let n = 1; n <= 4; n++) {
+      const built = maze.buildMaze(n * 19 + level, level, "random");
+      assert.equal(maze.courseIsClearable(built.grid, built.features), true, "level " + level + " seed " + n);
+      assert.equal(built.gems.length, 3);
+      if (built.features.risk) {
+        assert.equal(maze.exitUnlocked(0), true);
+        assert.equal(maze.exitUnlocked(built.gems.length), false);
+      }
+    }
+  }
+
+  assert.ok(html.includes("dailySeed"));
+  assert.ok(html.includes("recordDailyBest"));
+  assert.ok(html.includes("gateState"));
+  assert.ok(html.includes("tryPortal"));
+  assert.ok(html.includes("blinkHazard"));
+  assert.ok(html.includes("RISK_SCORE"));
+  assert.ok(html.includes("floorTune"));
+  assert.ok(html.includes('boardMode === "daily"'));
+  assert.ok(read("games/shared/menu.js").includes('choices: [["random", "Random"], ["daily", "Daily"]]'));
+});
