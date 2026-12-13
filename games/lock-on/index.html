@@ -41,11 +41,17 @@ const game = {
   y: 0.5,
   vx: 0,
   vy: 0,
+  locks: 0,
+  clutches: 0,
+  lost: 0,
   begin: function () {
     this.x = 0.5;
     this.y = 0.5;
     this.vx = 0;
     this.vy = 0;
+    this.locks = 0;
+    this.clutches = 0;
+    this.lost = 0;
     this.flashes = [];
     this.targets = [
       { x: 0.3, y: 0.38, armored: false, need: 2, hold: 0, life: 8 },
@@ -95,6 +101,7 @@ const game = {
       }
       target.life -= dt;
       if (target.life <= 0) {
+        this.lost += 1;
         target.dying = 0.42;
         keep.push(target);
         continue;
@@ -108,11 +115,15 @@ const game = {
         target.hold = on ? target.hold + dt : Math.max(0, target.hold - dt * 0.45);
         if (target.hold >= target.need) {
           const clutch = target.life < 1.6 ? 6 + Math.round((1.6 - Math.max(0, target.life)) * 8) : 0;
+          this.locks += 1;
+          if (clutch > 0) this.clutches += 1;
           view.add(20 + clutch, tx, ty, "#d7dde8");
           this.flashes.push({ x: tx, y: ty, life: 0.28 });
         } else keep.push(target);
       } else if (on) {
         const clutch = target.life < 1.6 ? 4 + Math.round((1.6 - Math.max(0, target.life)) * 6) : 0;
+        this.locks += 1;
+        if (clutch > 0) this.clutches += 1;
         view.add(8 + clutch, tx, ty, "#ff7a18");
         this.flashes.push({ x: tx, y: ty, life: 0.22 });
       } else keep.push(target);
@@ -188,6 +199,13 @@ mountGame({
   slug: "lock-on",
   title: "Lock-On",
   blurb: "Lean the crosshair onto a target. Orange targets pop on contact. Pale armored targets need a steady hold.",
+  summary: function () {
+    return [
+      { label: "Locks", value: game.locks },
+      { label: "Clutch", value: game.clutches },
+      { label: "Lost", value: game.lost }
+    ];
+  },
   game: game
 });
 </script>

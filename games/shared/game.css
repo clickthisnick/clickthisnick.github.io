@@ -117,7 +117,7 @@ button:focus-visible, a:focus-visible { outline: 3px solid #fff; outline-offset:
 .screen p.clock-up, .screen p.clock-down { font-size: 20px; font-weight: 800; }
 .primary { padding: 14px 32px; font-size: 20px; }
 .scoreBig { font-size: 36px; font-weight: 800; }
-#runStats { font-size: 15px; font-weight: 700; letter-spacing: 0.01em; }
+#runStats { font-weight: 700; letter-spacing: 0.01em; }
 .screen h1.celebrate {
   background: var(--g-mint);
   color: #04241f;
@@ -298,6 +298,94 @@ button:focus-visible, a:focus-visible { outline: 3px solid #fff; outline-offset:
   max-width: 100%;
 }
 .summary-card { width: min(100%, 40rem); }
+#summaryScreen .summary-copy { gap: 8px; }
+#summaryScreen .stat-strip {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: stretch;
+  gap: 8px;
+  width: 100%;
+  max-width: 36rem;
+  margin: 0;
+}
+#summaryScreen .stat {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  flex: 0 0 auto;
+  min-width: 4.5rem;
+  max-width: 100%;
+  margin: 0;
+  padding: 6px 10px;
+  border-radius: 14px;
+  background: #0c1024;
+  border: 2px solid #9ad7ff;
+  color: #fff;
+  line-height: 1.05;
+}
+#summaryScreen .stat-label {
+  font-size: 16px;
+  font-weight: 700;
+  color: #c9e7ff;
+  white-space: nowrap;
+}
+#summaryScreen .stat-value {
+  font-size: 22px;
+  font-weight: 800;
+  color: #fff;
+  white-space: nowrap;
+}
+#summaryScreen .stat .scoreBig {
+  font-size: 28px;
+  font-weight: 800;
+  line-height: 1;
+}
+#summaryScreen .stat.clock-up {
+  background: var(--g-mint);
+  border-color: #04241f;
+  color: #04241f;
+}
+#summaryScreen .stat.clock-down {
+  background: var(--g-amber);
+  border-color: #2a1600;
+  color: #2a1600;
+}
+#summaryScreen .stat.clock-up .stat-label,
+#summaryScreen .stat.clock-up .stat-value,
+#summaryScreen .stat.clock-down .stat-label,
+#summaryScreen .stat.clock-down .stat-value { color: inherit; }
+#summaryScreen .stat.is-new { border-color: var(--g-mint); }
+.best-note {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+}
+.best-badge {
+  display: inline-block;
+  margin: 0;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--g-mint);
+  color: #04241f;
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+.stat-delta {
+  font-size: 16px;
+  font-weight: 800;
+  color: #ffb020;
+  line-height: 1.2;
+  white-space: nowrap;
+}
 .confetti { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
 .confetti-bit {
   position: absolute;
@@ -361,10 +449,13 @@ button:focus-visible, a:focus-visible { outline: 3px solid #fff; outline-offset:
   #summaryScreen .summary-actions { gap: 8px; }
   #summaryScreen h1 { font-size: 22px; }
   #summaryScreen h1.celebrate { padding: 2px 10px; border-radius: 10px; }
-  #summaryScreen .summary-copy p { font-size: 14px; line-height: 1.15; }
-  #summaryScreen .scoreBig { font-size: 26px; }
-  #summaryScreen .clock-up { font-size: 14px; padding: 2px 8px; }
-  #summaryScreen #runStats { font-size: 13px; line-height: 1.05; white-space: nowrap; }
+  #summaryScreen .summary-copy p { font-size: 16px; line-height: 1.1; }
+  #summaryScreen .stat-strip { gap: 4px; }
+  #summaryScreen .stat { padding: 2px 8px; border-radius: 10px; }
+  #summaryScreen .stat-value { font-size: 18px; }
+  #summaryScreen .stat .scoreBig { font-size: 20px; }
+  #summaryScreen .clock-up,
+  #summaryScreen .clock-down { padding: 2px 8px; }
   #summaryScreen .primary,
   #summaryScreen .back-link {
     min-height: 48px;
@@ -398,13 +489,19 @@ button:focus-visible, a:focus-visible { outline: 3px solid #fff; outline-offset:
 #stage[data-layout="90"] #summaryScreen h1.celebrate,
 #stage[data-layout="270"] #summaryScreen h1.celebrate { padding: 2px 10px; border-radius: 10px; }
 #stage[data-layout="90"] #summaryScreen .summary-copy p,
-#stage[data-layout="270"] #summaryScreen .summary-copy p { font-size: 14px; line-height: 1.15; }
-#stage[data-layout="90"] #summaryScreen .scoreBig,
-#stage[data-layout="270"] #summaryScreen .scoreBig { font-size: 26px; }
+#stage[data-layout="270"] #summaryScreen .summary-copy p { font-size: 16px; line-height: 1.1; }
+#stage[data-layout="90"] #summaryScreen .stat-strip,
+#stage[data-layout="270"] #summaryScreen .stat-strip { gap: 4px; }
+#stage[data-layout="90"] #summaryScreen .stat,
+#stage[data-layout="270"] #summaryScreen .stat { padding: 2px 8px; border-radius: 10px; }
+#stage[data-layout="90"] #summaryScreen .stat-value,
+#stage[data-layout="270"] #summaryScreen .stat-value { font-size: 18px; }
+#stage[data-layout="90"] #summaryScreen .stat .scoreBig,
+#stage[data-layout="270"] #summaryScreen .stat .scoreBig { font-size: 20px; }
 #stage[data-layout="90"] #summaryScreen .clock-up,
-#stage[data-layout="270"] #summaryScreen .clock-up { font-size: 14px; padding: 2px 8px; }
-#stage[data-layout="90"] #summaryScreen #runStats,
-#stage[data-layout="270"] #summaryScreen #runStats { font-size: 13px; line-height: 1.05; white-space: nowrap; }
+#stage[data-layout="270"] #summaryScreen .clock-up,
+#stage[data-layout="90"] #summaryScreen .clock-down,
+#stage[data-layout="270"] #summaryScreen .clock-down { padding: 2px 8px; }
 #stage[data-layout="90"] #summaryScreen .primary,
 #stage[data-layout="270"] #summaryScreen .primary,
 #stage[data-layout="90"] #summaryScreen .back-link,

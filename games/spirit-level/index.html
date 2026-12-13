@@ -19,6 +19,8 @@ const game = {
   t: 0,
   gauge: 0,
   clears: 0,
+  fastTotal: 0,
+  bestFast: 0,
   zx: 0.5,
   zy: 0.5,
   prevZx: 0.5,
@@ -33,6 +35,8 @@ const game = {
     this.t = 0;
     this.gauge = 0;
     this.clears = 0;
+    this.fastTotal = 0;
+    this.bestFast = 0;
     this.charge = 0;
     this.fast = 0;
     this.cue = 0;
@@ -79,8 +83,11 @@ const game = {
     else view.hum(0, 0);
     if (this.gauge >= 1) {
       const quick = this.charge > 0 && this.charge < 3.15;
-      if (quick) this.fast += 1;
-      else this.fast = 0;
+      if (quick) {
+        this.fast += 1;
+        this.fastTotal += 1;
+        if (this.fast > this.bestFast) this.bestFast = this.fast;
+      } else this.fast = 0;
       const bonus = quick ? 3 * this.fast : 0;
       view.add(10 + bonus, zx, zy, PALETTE.mint);
       if (quick && this.fast >= 2) view.fx.pop(zx, zy - 30, "FAST \u00d7" + this.fast, PALETTE.amber, 1.15);
@@ -159,6 +166,13 @@ mountGame({
   slug: "spirit-level",
   title: "Spirit Level",
   blurb: "Lean until the bubble sits in the ring. Hold it there until the gauge fills.",
+  summary: function () {
+    return [
+      { label: "Clears", value: game.clears },
+      { label: "Quick", value: game.fastTotal },
+      { label: "Fast ×", value: game.bestFast }
+    ];
+  },
   game: game
 });
 </script>

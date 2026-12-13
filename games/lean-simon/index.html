@@ -26,6 +26,9 @@ function pointed(stick) {
 
 const game = {
   seq: [0],
+  rounds: 0,
+  bestLen: 0,
+  misses: 0,
   phase: "show",
   cursor: 0,
   timer: 0,
@@ -63,7 +66,12 @@ const game = {
     this.reveal = -1;
     this.tone = -1;
   },
-  begin: function () { this.fresh(1); },
+  begin: function () {
+    this.rounds = 0;
+    this.bestLen = 0;
+    this.misses = 0;
+    this.fresh(1);
+  },
   step: function (view) {
     const dt = view.dt;
     const tempo = this.tempo();
@@ -114,10 +122,13 @@ const game = {
           if (dir === this.seq[this.cursor]) {
             this.cursor += 1;
             if (this.cursor >= this.seq.length) {
+              this.rounds += 1;
+              if (this.seq.length > this.bestLen) this.bestLen = this.seq.length;
               view.add(this.seq.length * 10, view.w / 2, (view.h + view.safe) / 2, COLORS[dir]);
               this.fresh(this.seq.length + 1);
             }
           } else {
+            this.misses += 1;
             view.add(-15, view.w / 2, (view.h + view.safe) / 2);
             this.phase = "flash";
             this.reveal = this.seq[this.cursor];
@@ -177,6 +188,13 @@ mountGame({
   slug: "lean-simon",
   title: "Lean Simon",
   blurb: "Watch the leans, then repeat them by leaning up, down, left, and right. Come back to center between leans.",
+  summary: function () {
+    return [
+      { label: "Rounds", value: game.rounds },
+      { label: "Length", value: game.bestLen },
+      { label: "Misses", value: game.misses }
+    ];
+  },
   game: game
 });
 </script>

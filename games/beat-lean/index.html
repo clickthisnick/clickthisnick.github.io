@@ -69,6 +69,9 @@ const game = {
   bannerColor: PALETTE.mint,
   needCenter: false,
   pulse: 0,
+  perfects: 0,
+  goods: 0,
+  misses: 0,
   begin: function (view) {
     audio = view.audio;
     this.notes = [];
@@ -79,6 +82,9 @@ const game = {
     this.banner = "";
     this.needCenter = false;
     this.pulse = 0;
+    this.perfects = 0;
+    this.goods = 0;
+    this.misses = 0;
     tick(660);
   },
   nextDir: function () {
@@ -120,6 +126,8 @@ const game = {
       const lane = view.w * (0.2 + note.dir * 0.2);
       if (!note.judged && !this.needCenter && dirNow === note.dir && Math.abs(delta) <= 0.18) {
         note.judged = judgeLean(delta);
+        if (note.judged === "perfect") this.perfects += 1;
+        else this.goods += 1;
         const mult = Math.min(6, (view.streak || 0) + 1);
         const pts = pointsFor(note.judged) * mult;
         const word = note.judged === "perfect" ? "PERFECT" : "GOOD";
@@ -132,6 +140,7 @@ const game = {
         tick(note.judged === "perfect" ? 880 : 700);
       } else if (!note.judged && delta > 0.18) {
         note.judged = "miss";
+        this.misses += 1;
         view.miss();
         view.fx.pop(lane, view.h * 0.72 - 48, "MISS", PALETTE.red);
         this.banner = "MISS";
@@ -204,6 +213,13 @@ mountGame({
   slug: "beat-lean",
   title: "Beat Lean",
   blurb: "Arrows arrive on the beat. Lean that way as they cross the line. Come back to center between leans.",
+  summary: function () {
+    return [
+      { label: "Perfect", value: game.perfects },
+      { label: "Good", value: game.goods },
+      { label: "Misses", value: game.misses }
+    ];
+  },
   bestExtra: function () { return loadSpeed(); },
   game: game
 });

@@ -38,6 +38,8 @@ const game = {
   grid: [],
   ball: { x: 1.5, y: 1.5, vx: 0, vy: 0 },
   level: 0,
+  gemsGot: 0,
+  holes: 0,
   levelTime: 0,
   mute: 0,
   gridId: 0,
@@ -86,6 +88,8 @@ const game = {
   },
   begin: function () {
     this.level = 0;
+    this.gemsGot = 0;
+    this.holes = 0;
     this.load(0);
   },
   step: function (view) {
@@ -128,6 +132,7 @@ const game = {
         if (Math.hypot(b.x - gem.x, b.y - gem.y) < 0.42) {
           const at = this.cellAt(view, gem.x, gem.y);
           view.add(8, at.x, at.y, PALETTE.violet);
+          this.gemsGot += 1;
         } else left.push(gem);
       }
       this.gems = left;
@@ -136,6 +141,7 @@ const game = {
     const r = Math.floor(b.y);
     const cell = this.grid[r] && this.grid[r][c];
     if (this.mute === 0 && cell === "h") {
+      this.holes += 1;
       this.fall = { t: 0, x: c + 0.5, y: r + 0.5 };
     } else if (this.mute === 0 && cell === "G") {
       const at = this.cellAt(view, b.x, b.y);
@@ -358,6 +364,13 @@ mountGame({
   slug: "marble-maze",
   title: "Marble Maze",
   blurb: "Tilt the ball through the maze. Holes cost points. The exit starts the next level.",
+  summary: function () {
+    return [
+      { label: "Levels", value: game.level },
+      { label: "Gems", value: game.gemsGot },
+      { label: "Holes", value: game.holes }
+    ];
+  },
   game: game
 });
 </script>

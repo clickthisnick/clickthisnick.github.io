@@ -1,6 +1,6 @@
 import { createTilt, applyStage } from "./tilt.js";
 import { tuningFor } from "./tuning.js";
-import { formatClock, clockParts, modeName } from "./modes.js";
+import { clockParts, modeName } from "./modes.js";
 import { bestKey, readBest, recordScore } from "./best.js";
 import { createFx, HITSTOP_SECONDS, prefersReducedMotion } from "./fx.js";
 import { createAudio, SOUND_ICONS, comboPitch, comboScale } from "./audio.js";
@@ -26,11 +26,102 @@ function showBest(el, slug, mode, duration, extra) {
   el.textContent = best == null ? "None yet" : String(best);
 }
 
+/** Time held on the summary: m:ss, with no leading zero on the minutes. */
+export function formatHeld(totalSeconds) {
+  const n = Number(totalSeconds);
+  const s = Math.max(0, Math.floor(Number.isFinite(n) ? n : 0));
+  const m = Math.floor(s / 60);
+  const r = s % 60;
+  return m + ":" + String(r).padStart(2, "0");
+}
+
+/**
+ * Points between this score and the stored best.
+ * The first score has no delta. A new best that beat a number shows +N.
+ * A score that fell short shows how many points are left to the best.
+ */
+export function bestGap(score, result) {
+  if (!result || result.best == null) return "";
+  const n = Number(score);
+  const value = Math.round(Number.isFinite(n) ? n : 0);
+  if (result.isNew) {
+    if (result.prev == null) return "";
+    const gain = value - result.prev;
+    return gain > 0 ? "+" + gain : "";
+  }
+  const gap = result.best - value;
+  return gap > 0 ? gap + " to best" : "";
+}
+
+function statFromText(bit) {
+  const text = String(bit || "").trim();
+  if (!text) return null;
+  const cut = text.lastIndexOf(" ");
+  if (cut <= 0) return { label: text, value: "" };
+  const label = text.slice(0, cut).trim();
+  const value = text.slice(cut + 1).trim();
+  if (!label || !/^[-+\u00d7]?\d[\d,.]*$/.test(value)) return { label: text, value: "" };
+  return { label: label, value: value };
+}
+
+/**
+ * summary() may return [{ label, value }, ...] or a plain string.
+ * A string split on " · " becomes one stat per part. Any other string is one pill.
+ */
+export function summaryStats(raw) {
+  if (Array.isArray(raw)) {
+    const out = [];
+    for (let i = 0; i < raw.length; i++) {
+      const item = raw[i];
+      if (!item || item.label == null || item.value == null) continue;
+      const label = String(item.label).trim();
+      if (!label) continue;
+      out.push({ label: label, value: String(item.value).trim() });
+    }
+    return out;
+  }
+  if (raw == null || raw === false) return [];
+  const line = String(raw).trim();
+  if (!line) return [];
+  const parts = line.split(" \u00b7 ");
+  const out = [];
+  for (let i = 0; i < parts.length; i++) {
+    const stat = statFromText(parts[i]);
+    if (stat) out.push(stat);
+  }
+  return out;
+}
+
+function paintStatStrip(el, items) {
+  el.replaceChildren();
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i];
+    const card = document.createElement("p");
+    card.className = "stat";
+    if (item.label) {
+      const label = document.createElement("span");
+      label.className = "stat-label";
+      label.textContent = item.label;
+      card.appendChild(label);
+    }
+    if (item.value) {
+      const value = document.createElement("span");
+      value.className = "stat-value";
+      value.textContent = item.value;
+      card.appendChild(value);
+    }
+    el.appendChild(card);
+  }
+  el.hidden = items.length === 0;
+}
+
 /**
  * Shared plank frame. The start screen has Play, Rotate, sound, and haptics.
  * During a round, tap the playfield to pause. Escape and P do the same.
- * HUD controls such as sound do not pause. End game opens the timer's summary.
+ * HUD controls such as sound do not pause. End game opens the timer's summary:
+ * time held, score, best, and the combo (or hits and misses) for every game.
  */
+
 export function mountGame(opts) {
   const canvas = document.getElementById("gameCanvas");
   const ctx = canvas.getContext("2d");
@@ -77,11 +168,17 @@ export function mountGame(opts) {
     '<div id="summaryScreen" class="screen" hidden><div id="confetti" class="confetti" hidden aria-hidden="true"></div>' +
     '<div class="summary-card"><div class="summary-copy">' +
     '<h1 id="summaryTitle" tabindex="-1">Plank complete</h1>' +
-    '<p id="summaryMode">Free Play</p><p id="newBest" hidden>You beat your best for this mode.</p>' +
-    '<p id="finalClock" class="clock-up">Elapsed ▲ 00:00</p>' +
-    '<p class="scoreBig">Score <span id="finalScore">0</span></p>' +
-    '<p id="finalTime">Time 00:00</p><p id="finalBestLine">Best <span id="finalBest">None yet</span></p>' +
-    '<p id="runStats" hidden></p></div>' +
+    '<p id="summaryMode">Free Play</p>' +
+    '<div id="runMetrics" class="stat-strip" aria-label="Run summary">' +
+    '<p id="finalClock" class="stat clock-up"><span class="stat-label">Time</span><span class="stat-value" id="finalHeld">0:00</span></p>' +
+    '<p class="stat"><span class="stat-label">Score</span><span class="stat-value scoreBig" id="finalScore">0</span></p>' +
+    '<p id="finalBestLine" class="stat"><span class="stat-label">Best</span><span class="stat-value" id="finalBest">None yet</span>' +
+    '<span id="bestNote" class="best-note" hidden><span id="newBest" class="best-badge" hidden>NEW BEST!</span><span id="bestDelta" class="stat-delta" hidden></span></span></p>' +
+    '<p id="streakStat" class="stat" hidden><span class="stat-label">Combo</span><span class="stat-value" id="bestStreak">\u00d70</span></p>' +
+    '<p id="hitsStat" class="stat" hidden><span class="stat-label">Hits</span><span class="stat-value" id="hitCount">0</span></p>' +
+    '<p id="missStat" class="stat" hidden><span class="stat-label">Misses</span><span class="stat-value" id="missCount">0</span></p></div>' +
+    '<p id="finalTime" class="sr-only">Time held 0:00</p>' +
+    '<div id="runStats" hidden class="stat-strip"></div></div>' +
     '<div class="summary-actions">' +
     '<button type="button" id="againBtn" class="primary">Play again</button>' +
     '<a class="back-link" href="/games/">Back</a></div></div></div>'
@@ -118,6 +215,9 @@ export function mountGame(opts) {
   const haptics = createHaptics();
   const feedbackAt = { good: -1, bad: -1 };
   let streak = 0;
+  let bestStreak = 0;
+  let hits = 0;
+  let misses = 0;
   let hitstop = 0;
   let scoreToken = 0;
 
@@ -173,6 +273,7 @@ export function mountGame(opts) {
   function praise(x, y, color) {
     const at = spot(x, y);
     streak += 1;
+    if (streak > bestStreak) bestStreak = streak;
     view.streak = streak;
     fx.burst(at.x, at.y, color || PALETTE.mint, 14);
     const now = performance.now();
@@ -186,6 +287,7 @@ export function mountGame(opts) {
     const at = spot(x, y);
     streak = 0;
     view.streak = 0;
+    hits += 1;
     hitstop = HITSTOP_SECONDS;
     fx.hit();
     fx.burst(at.x, at.y, PALETTE.red, 12);
@@ -230,6 +332,7 @@ export function mountGame(opts) {
     /** A miss or a dropped streak. No score change. */
     miss: function () {
       breakCombo();
+      misses += 1;
       audio.play("miss");
       haptics.miss();
     },
@@ -335,8 +438,15 @@ export function mountGame(opts) {
     audio.pulse(0, 0);
     clearConfetti();
     const statsEl = document.getElementById("runStats");
-    statsEl.textContent = "";
+    statsEl.replaceChildren();
     statsEl.hidden = true;
+    document.getElementById("streakStat").hidden = true;
+    document.getElementById("hitsStat").hidden = true;
+    document.getElementById("missStat").hidden = true;
+    document.getElementById("newBest").hidden = true;
+    document.getElementById("bestDelta").hidden = true;
+    document.getElementById("bestNote").hidden = true;
+    document.getElementById("finalBestLine").classList.remove("is-new");
     pauseSheet.hidden = true;
     summaryScreen.hidden = true;
     setPlay(false);
@@ -359,14 +469,31 @@ export function mountGame(opts) {
     document.getElementById("newBest").hidden = !result.isNew;
     document.getElementById("summaryMode").textContent = modeName(mode, duration);
     animateScore(document.getElementById("finalScore"), view.score);
-    document.getElementById("finalTime").textContent = "Time " + formatClock(elapsedMs / 1000);
+    const held = formatHeld(elapsedMs / 1000);
+    const clockCard = document.getElementById("finalClock");
+    clockCard.className = "stat clock-up";
+    document.getElementById("finalHeld").textContent = held;
+    document.getElementById("finalTime").textContent = "Time held " + held;
     document.getElementById("finalBest").textContent = result.best == null ? "None yet" : String(result.best);
+    const delta = bestGap(view.score, result);
+    const deltaEl = document.getElementById("bestDelta");
+    deltaEl.textContent = delta;
+    deltaEl.hidden = !delta;
+    document.getElementById("newBest").hidden = !result.isNew;
+    document.getElementById("bestNote").hidden = !result.isNew && !delta;
+    document.getElementById("finalBestLine").classList.toggle("is-new", !!result.isNew);
+    const showCombo = bestStreak >= 2;
+    document.getElementById("streakStat").hidden = !showCombo;
+    if (showCombo) document.getElementById("bestStreak").textContent = "\u00d7" + bestStreak;
+    const hitsEl = document.getElementById("hitsStat");
+    const missEl = document.getElementById("missStat");
+    hitsEl.hidden = showCombo || hits < 1;
+    missEl.hidden = showCombo || misses < 1;
+    if (!hitsEl.hidden) document.getElementById("hitCount").textContent = String(hits);
+    if (!missEl.hidden) document.getElementById("missCount").textContent = String(misses);
     const statsEl = document.getElementById("runStats");
-    const line = typeof opts.summary === "function" ? String(opts.summary() || "") : "";
-    statsEl.textContent = line;
-    statsEl.hidden = !line;
-    const parts = clockParts(mode, elapsedMs / 1000, duration);
-    paintClock(parts, document.getElementById("finalClock"));
+    const raw = typeof opts.summary === "function" ? opts.summary() : "";
+    paintStatStrip(statsEl, summaryStats(raw));
     summaryScreen.hidden = false;
     audio.hum(0, 0);
     audio.pulse(0, 0);
@@ -383,6 +510,9 @@ export function mountGame(opts) {
   function begin() {
     view.score = 0;
     breakCombo();
+    bestStreak = 0;
+    hits = 0;
+    misses = 0;
     hitstop = 0;
     scoreToken += 1;
     clearConfetti();

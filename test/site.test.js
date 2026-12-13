@@ -862,6 +862,86 @@ test("every game uses the shared look, sound, and feedback", function () {
   assert.ok(read("games/sky-glide/index.html").includes("drawSky"));
 });
 
+test("every plank game registers an end-of-run summary", function () {
+  const shell = read("games/shared/shell.js");
+  const css = read("games/shared/game.css");
+  assert.ok(shell.includes("function summaryStats("));
+  assert.ok(shell.includes("function formatHeld("));
+  assert.ok(shell.includes("function bestGap("));
+  assert.ok(shell.includes('id="runMetrics"'));
+  assert.ok(shell.includes("NEW BEST!"));
+  assert.ok(shell.includes('id="streakStat"'));
+  assert.ok(shell.includes("paintStatStrip(statsEl, summaryStats(raw))"));
+  assert.ok(css.includes(".stat-strip"));
+  assert.ok(css.includes(".best-badge"));
+  assert.ok(css.includes("#summaryScreen .stat"));
+  const expected = {
+    "marble-maze": ["Levels", "Gems", "Holes"],
+    "tilt-snake": ["Apples", "Gold", "Crashes"],
+    "stacker": ["Layers", "Perfects", "Misses"],
+    "trace": ["On line", "Best run", "Breaks"],
+    "lean-simon": ["Rounds", "Length", "Misses"],
+    "basket-catch": ["Fruit", "Bombs", "Drops"],
+    "spirit-level": ["Clears", "Quick", "Fast ×"],
+    "sky-glide": ["Rings", "Bumps", "Near"],
+    "beat-lean": ["Perfect", "Good", "Misses"],
+    "lock-on": ["Locks", "Clutch", "Lost"],
+    "spotlight-hunt": ["Found", "Fast", "Missed"],
+    "core-pilot": ["Orbs", "Best ×", "Near"]
+  };
+  const slugs = Object.keys(expected);
+  assert.equal(slugs.length, 12);
+  for (const slug of slugs) {
+    const html = read("games/" + slug + "/index.html");
+    assert.match(html, /mountGame\(\{[\s\S]*?\n\s*summary:\s*function/, slug + " registers summary");
+    for (const label of expected[slug]) {
+      assert.ok(html.includes('label: "' + label + '"'), slug + " " + label);
+    }
+  }
+});
+
+test("shell summary accepts stat objects and strings", async function () {
+  const mod = await import(pathToFileURL(path.join(root, "games/shared/shell.js")).href);
+  assert.deepEqual(mod.summaryStats([
+    { label: "Orbs", value: 4 },
+    { label: "Best ×", value: 0 },
+    { label: "  Near  ", value: " 1 " },
+    { label: "", value: 2 },
+    { value: 3 },
+    null
+  ]), [
+    { label: "Orbs", value: "4" },
+    { label: "Best ×", value: "0" },
+    { label: "Near", value: "1" }
+  ]);
+  assert.deepEqual(mod.summaryStats("Orbs 3 \u00b7 Best \u00d72 \u00b7 Near 1"), [
+    { label: "Orbs", value: "3" },
+    { label: "Best", value: "\u00d72" },
+    { label: "Near", value: "1" }
+  ]);
+  assert.deepEqual(mod.summaryStats("Held steady"), [{ label: "Held steady", value: "" }]);
+  assert.deepEqual(mod.summaryStats("Orbs 3 \u00b7 nice run"), [
+    { label: "Orbs", value: "3" },
+    { label: "nice run", value: "" }
+  ]);
+  assert.deepEqual(mod.summaryStats(""), []);
+  assert.deepEqual(mod.summaryStats("   "), []);
+  assert.deepEqual(mod.summaryStats(null), []);
+  assert.deepEqual(mod.summaryStats(undefined), []);
+  assert.equal(mod.formatHeld(0), "0:00");
+  assert.equal(mod.formatHeld(5), "0:05");
+  assert.equal(mod.formatHeld(65), "1:05");
+  assert.equal(mod.formatHeld(600), "10:00");
+  assert.equal(mod.formatHeld(-4), "0:00");
+  assert.equal(mod.bestGap(40, { isNew: true, prev: null, best: 40 }), "");
+  assert.equal(mod.bestGap(40, { isNew: true, prev: 25, best: 40 }), "+15");
+  assert.equal(mod.bestGap(10, { isNew: false, prev: 25, best: 25 }), "15 to best");
+  assert.equal(mod.bestGap(25, { isNew: false, prev: 25, best: 25 }), "");
+  assert.equal(mod.bestGap(-40, { isNew: true, prev: -100, best: -40 }), "+60");
+  assert.equal(mod.bestGap(-80, { isNew: false, prev: -40, best: -40 }), "40 to best");
+  assert.equal(mod.bestGap(0, null), "");
+});
+
 test("sound waits for a tap and remembers the mute choice", async function () {
   const audioMod = await import(pathToFileURL(path.join(root, "games/shared/audio.js")).href);
   const storage = memoryStorage();
@@ -1326,7 +1406,9 @@ test("core pilot arcade upgrades stay tilt-only", function () {
   assert.ok(game.includes("1 MINUTE! +100"));
   assert.ok(game.includes("90s! +100"));
   assert.ok(game.includes("2 MINUTES! +150"));
-  assert.ok(game.includes('return "Orbs " + orbsGot + " · Best ×" + bestCombo + " · Near " + nearCount'));
+  assert.ok(game.includes('{ label: "Orbs", value: orbsGot }'));
+  assert.ok(game.includes('{ label: "Best ×", value: bestCombo }'));
+  assert.ok(game.includes('{ label: "Near", value: nearCount }'));
   assert.ok(game.includes("const SWEEP_WARN = 1.1"));
   assert.ok(game.includes("const STREAK_AURA = 4"));
   assert.ok(game.includes("view.audio.pulse(dt, rush > 0 ? 1 : 0)"));
