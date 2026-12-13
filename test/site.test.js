@@ -457,6 +457,311 @@ test("marble mazes stay solvable", async function () {
   }
 });
 
+test("marble maze seeds are random and the exit stays locked", async function () {
+  const maze = await import(pathToFileURL(path.join(root, "games/shared/maze.js")).href);
+  const html = read("games/marble-maze/index.html");
+  const src = read("games/shared/maze.js");
+  function gridText(grid) {
+    return grid.map(function (row) { return row.join(""); }).join("\n");
+  }
+
+  assert.equal(html.includes("10007"), false);
+  assert.equal(html.includes("n * 97"), false);
+  assert.ok(html.includes("mazeSeed(explicit)"));
+  assert.equal(html.includes("this.load(this.level, this.seed)"), false);
+  assert.ok(html.includes("this.respawn(view)"));
+  assert.ok(html.includes("this.load(this.level);"));
+  assert.ok(html.includes("placeCollectibles"));
+  assert.ok(html.includes("if (!gate.win) this.nudgeLocked(view)"));
+  assert.ok(html.includes("if (this.lockT > 0) return"));
+  assert.ok(html.includes("unlock the exit"));
+  assert.ok(html.includes('view.play("miss")'));
+  assert.ok(html.includes("game.fixedSeed"));
+  assert.ok(src.includes("getRandomValues"));
+  assert.ok(src.includes("fallbackUint32"));
+  assert.ok(src.includes("Math.random"));
+  assert.ok(src.includes("Date.now"));
+
+  const celebrate = html.slice(html.indexOf("celebrate:"), html.indexOf("nudgeLocked:"));
+  assert.ok(celebrate.includes("prefersReducedMotion"));
+  assert.ok(celebrate.includes("view.fx.burst"));
+  assert.ok(celebrate.includes('view.play("level")'));
+  assert.ok(celebrate.indexOf("!prefersReducedMotion()") < celebrate.indexOf("view.fx.burst"));
+
+  assert.equal(maze.mazeSeed(0), 0);
+  assert.equal(maze.mazeSeed(7), 7);
+  assert.equal(maze.mazeSeed("11"), 11);
+  assert.equal(maze.mazeSeed(null, function () { return 4; }), 4);
+  assert.equal(maze.mazeSeed("", function () { return 9; }), 9);
+  const legacy = [];
+  for (let n = 0; n < 6; n++) legacy.push((10007 + n * 97) >>> 0);
+  const drawn = [];
+  for (let n = 0; n < 8; n++) drawn.push(maze.freshSeed());
+  assert.equal(new Set(drawn).size, drawn.length, "fresh seeds collapsed");
+  assert.notDeepEqual(drawn.slice(0, 6), legacy);
+
+  function runLayouts(start) {
+    const out = [];
+    for (let level = 0; level < 4; level++) {
+      const seed = maze.mazeSeed(null, function () { return start + level * 104729; });
+      out.push(gridText(maze.generateMaze(seed, level)));
+    }
+    return out;
+  }
+  const firstRun = runLayouts(3);
+  const secondRun = runLayouts(9);
+  assert.notDeepEqual(firstRun, secondRun);
+  assert.deepEqual(firstRun, runLayouts(3));
+  assert.equal(gridText(maze.generateMaze(11, 2)), gridText(maze.generateMaze(11, 2)));
+  assert.notEqual(gridText(maze.generateMaze(11, 0)), gridText(maze.generateMaze(12, 0)));
+
+  const known = maze.fallbackUint32(function () { return 0.25; }, function () { return 8; });
+  assert.equal(known, maze.fallbackUint32(function () { return 0.25; }, function () { return 8; }));
+  assert.equal(known, known >>> 0);
+  assert.notEqual(known, maze.fallbackUint32(function () { return 0; }, function () { return 0; }));
+
+  let gemsLeft = 3;
+  assert.equal(maze.exitUnlocked(gemsLeft), false);
+  assert.equal(maze.arriveAtExit(gemsLeft).win, false);
+  assert.equal(maze.arriveAtExit(gemsLeft).locked, true);
+  assert.equal(maze.arriveAtExit(2).hint, "Collect all 2");
+  assert.equal(maze.arriveAtExit(1).win, false);
+  while (gemsLeft > 1) {
+    const step = maze.collectGems(gemsLeft, 1);
+    assert.equal(step.unlocked, false);
+    gemsLeft = step.remaining;
+  }
+  const last = maze.collectGems(gemsLeft, 1);
+  assert.equal(last.remaining, 0);
+  assert.equal(last.unlocked, true);
+  assert.equal(maze.collectGems(0, 1).unlocked, false);
+  assert.equal(maze.exitUnlocked(last.remaining), true);
+  assert.deepEqual(maze.arriveAtExit(last.remaining), { win: true, locked: false, hint: "" });
+
+  const blocked = [
+    ["#", "#", "#", "#", "#"],
+    ["#", "S", ".", "G", "#"],
+    ["#", ".", "#", "#", "#"],
+    ["#", "h", "#", "#", "#"],
+    ["#", ".", "#", "#", "#"],
+    ["#", "#", "#", "#", "#"]
+  ];
+  const blockedGems = maze.placeCollectibles(blocked, 3);
+  assert.ok(blockedGems.length >= 1 && blockedGems.length <= 2);
+  for (let i = 0; i < blockedGems.length; i++) {
+    assert.notDeepEqual(blockedGems[i], [1, 4]);
+  }
+
+  for (let level = 0; level < 6; level++) {
+    for (let seed = 1; seed <= 16; seed++) {
+      const grid = maze.generateMaze(seed * 17 + level, level);
+      const reach = new Set(maze.reachableCells(grid).map(function (p) { return p[0] + "," + p[1]; }));
+      const gems = maze.placeCollectibles(grid, 3);
+      const used = new Set();
+      let goal = null;
+      assert.equal(gems.length, 3, "level " + level + " seed " + seed);
+      for (let i = 0; i < gems.length; i++) {
+        const c = gems[i][0];
+        const r = gems[i][1];
+        const id = c + "," + r;
+        assert.equal(reach.has(id), true, "gem walled off " + id);
+        assert.equal(grid[r][c], ".", id);
+        assert.equal(used.has(id), false, "overlap " + id);
+        used.add(id);
+      }
+      for (let r = 0; r < grid.length; r++) {
+        for (let c = 0; c < grid[r].length; c++) {
+          if (grid[r][c] === "G") goal = c + "," + r;
+          if (grid[r][c] === "S" || grid[r][c] === "G") assert.equal(used.has(c + "," + r), false);
+        }
+      }
+      assert.equal(reach.has(goal), true, "exit walled off");
+    }
+  }
+});
+
+test("marble maze keeps gems, themes, and the personal best", async function () {
+  const maze = await import(pathToFileURL(path.join(root, "games/shared/maze.js")).href);
+  const bestMod = await import(pathToFileURL(path.join(root, "games/shared/best.js")).href);
+  const html = read("games/marble-maze/index.html");
+  const src = read("games/shared/maze.js");
+
+  assert.ok(html.includes('readGameSettings("marble-maze")'));
+  assert.ok(html.includes('bestKey("marble-maze", settings.mode, settings.duration)'));
+  assert.ok(html.includes("readBest"));
+  assert.ok(html.includes("NEW BEST!"));
+  assert.ok(html.includes('view.play("level", 1.15)'));
+  assert.ok(src.includes("CLEAN! +30"));
+  assert.ok(src.includes("UNDER PAR!"));
+  assert.ok(html.includes("spot.text"));
+  assert.ok(html.includes("levelFalls"));
+  assert.ok(html.includes("BEAM_SECONDS"));
+  assert.ok(html.includes("beamDraw"));
+  assert.ok(html.includes("boardTheme"));
+  assert.ok(html.includes("holeFall"));
+  const respawn = html.slice(html.indexOf("respawn:"), html.indexOf("placeGems:"));
+  assert.equal(respawn.includes("placeGems"), false);
+  assert.equal(respawn.includes("this.gems ="), false);
+  assert.equal(respawn.includes("gemsGot"), false);
+  assert.equal(respawn.includes("this.holes"), false);
+  assert.ok(respawn.includes("this.levelFalls = fell.falls"));
+  assert.ok(html.includes("this.gemsGot += 1"));
+  assert.ok(html.includes("this.holes += 1"));
+  assert.ok(html.includes('label: "Levels"'));
+  assert.ok(html.includes('label: "Gems"'));
+  assert.ok(html.includes('label: "Holes"'));
+  const cheer = html.slice(html.indexOf("celebrateBest:"), html.indexOf("cellAt:"));
+  assert.ok(cheer.indexOf("!prefersReducedMotion()") < cheer.indexOf("view.fx.burst"));
+  assert.ok(cheer.includes('view.play("level", 1.15)'));
+  const beam = html.slice(html.indexOf("drawBeam:"), html.indexOf("drawPacer:"));
+  assert.ok(beam.includes("beamDraw"));
+  assert.ok(beam.includes('style === "pulse"'));
+
+  const first = maze.holeFall(0, 2);
+  assert.equal(first.falls, 1);
+  assert.equal(first.gems, 2);
+  assert.equal(first.unlocked, false);
+  assert.equal(first.penalty, -25);
+  assert.equal(first.respawn, "S");
+  const again = maze.holeFall(first.falls, 0);
+  assert.equal(again.falls, 2);
+  assert.equal(again.gems, 0);
+  assert.equal(again.unlocked, true);
+
+  const both = maze.rewardCallouts(0, 10, 14);
+  assert.equal(both.clean, true);
+  assert.equal(both.under, true);
+  assert.equal(both.bonus, 30);
+  assert.equal(both.cleanText, "CLEAN! +30");
+  assert.equal(both.underText, "UNDER PAR!");
+  const onPar = maze.rewardCallouts(0, 14, 14);
+  assert.equal(onPar.under, true);
+  assert.equal(onPar.bonus, 30);
+  const late = maze.rewardCallouts(0, 14.01, 14);
+  assert.equal(late.clean, true);
+  assert.equal(late.under, false);
+  assert.equal(late.bonus, 30);
+  const messy = maze.rewardCallouts(2, 9, 14);
+  assert.equal(messy.clean, false);
+  assert.equal(messy.bonus, 0);
+  assert.equal(messy.under, true);
+  assert.equal(messy.cleanText, "");
+
+  function overlap(a, b) {
+    return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+  }
+  const laid = maze.rewardLayout(220, 360, both);
+  assert.equal(laid.length, 4);
+  for (let i = 0; i < laid.length; i++) {
+    for (let j = i + 1; j < laid.length; j++) {
+      assert.equal(overlap(laid[i], laid[j]), false, laid[i].id + " overlaps " + laid[j].id);
+    }
+  }
+  assert.equal(maze.rewardLayout(220, 360, late).some(function (box) { return box.id === "under"; }), false);
+  assert.equal(maze.rewardLayout(220, 360, messy).some(function (box) { return box.text === "CLEAN! +30"; }), false);
+  assert.equal(maze.rewardLayout(220, 360, messy).some(function (box) { return box.text === "UNDER PAR!"; }), true);
+
+  assert.deepEqual(maze.BOARD_THEMES.map(function (theme) { return theme.name; }), [
+    "Cyan Slate", "Deep Emerald", "Warm Brass", "Obsidian Violet"
+  ]);
+  assert.equal(maze.boardTheme(0).name, "Cyan Slate");
+  assert.equal(maze.boardTheme(1).name, "Cyan Slate");
+  assert.equal(maze.boardTheme(2).name, "Deep Emerald");
+  assert.equal(maze.boardTheme(3).name, "Deep Emerald");
+  assert.equal(maze.boardTheme(4).name, "Warm Brass");
+  assert.equal(maze.boardTheme(5).name, "Warm Brass");
+  assert.equal(maze.boardTheme(6).name, "Obsidian Violet");
+  assert.equal(maze.boardTheme(7).name, "Obsidian Violet");
+  assert.equal(maze.boardTheme(8).name, "Cyan Slate");
+  assert.equal(maze.boardTheme(9).name, maze.boardTheme(1).name);
+
+  function rgb(hex) {
+    const n = parseInt(hex.slice(1), 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  }
+  function channel(c) {
+    const s = c / 255;
+    return s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  }
+  function relLuma(hex) {
+    const parts = rgb(hex);
+    return 0.2126 * channel(parts[0]) + 0.7152 * channel(parts[1]) + 0.0722 * channel(parts[2]);
+  }
+  function contrast(a, b) {
+    const hi = Math.max(relLuma(a), relLuma(b));
+    const lo = Math.min(relLuma(a), relLuma(b));
+    return (hi + 0.05) / (lo + 0.05);
+  }
+  const sprites = { marble: "#00f0ff", gem: "#7b68ee", hole: "#ff3b4e", locked: "#ffb020", open: "#7dffe8" };
+  for (let i = 0; i < maze.BOARD_THEMES.length; i++) {
+    const theme = maze.BOARD_THEMES[i];
+    assert.ok(contrast(sprites.marble, theme.floor) >= 4.5, theme.name + " marble");
+    assert.ok(contrast(sprites.gem, theme.floor) >= 3, theme.name + " gem");
+    assert.ok(contrast(sprites.hole, theme.floor) >= 3, theme.name + " hole");
+    assert.ok(contrast(sprites.locked, theme.floor) >= 3, theme.name + " locked exit");
+    assert.ok(contrast(sprites.open, theme.floor) >= 4.5, theme.name + " open exit");
+    assert.ok(contrast(theme.edge, theme.floor) >= 3, theme.name + " accent");
+    assert.notEqual(theme.floor, theme.wall);
+    assert.notEqual(theme.wall, theme.wallLit);
+    if (i > 0) {
+      assert.notEqual(theme.floor, maze.BOARD_THEMES[i - 1].floor);
+      assert.notEqual(theme.edge, maze.BOARD_THEMES[i - 1].edge);
+    }
+  }
+
+  assert.equal(maze.BEAM_SECONDS, 0.55);
+  assert.equal(maze.beamDraw(false), "pulse");
+  assert.equal(maze.beamDraw(true), "line");
+
+  assert.equal(maze.pacerVisible(null), false);
+  assert.equal(maze.pacerVisible(0), false);
+  assert.equal(maze.pacerVisible(-8), false);
+  assert.equal(maze.pacerVisible(40), true);
+  assert.equal(maze.takePersonalBest(null).target, null);
+  assert.equal(maze.takePersonalBest(0).target, null);
+  assert.equal(maze.takePersonalBest(40).target, 40);
+  assert.equal(maze.takePersonalBest(40).beaten, false);
+  assert.equal(maze.formatPbLabel(1450), "PB 1,450");
+  assert.equal(maze.formatPbLabel(75), "PB 75");
+  assert.equal(maze.formatPbLabel(0), "");
+  assert.equal(maze.pacerProgress(20, 40), 0.5);
+  assert.equal(maze.pacerProgress(0, 40), 0);
+  assert.equal(maze.pacerProgress(-5, 40), 0);
+  assert.equal(maze.pacerProgress(80, 40), 1);
+  assert.equal(maze.pacerProgress(10, null), 0);
+  assert.deepEqual(maze.notePersonalBest(40, 40, false), { beaten: false, fresh: false });
+  assert.deepEqual(maze.notePersonalBest(41, 40, false), { beaten: true, fresh: true });
+  assert.deepEqual(maze.notePersonalBest(90, 40, true), { beaten: true, fresh: false });
+  assert.deepEqual(maze.notePersonalBest(90, null, false), { beaten: false, fresh: false });
+  assert.equal(bestMod.bestKey("marble-maze", "free", 60), "games.marble-maze.best.free");
+  assert.equal(bestMod.bestKey("marble-maze", "timed", 120), "games.marble-maze.best.timed.120");
+
+  const views = [
+    { w: 390, h: 844, safe: 88 },
+    { w: 402, h: 874, safe: 88 },
+    { w: 844, h: 390, safe: 88 },
+    { w: 852, h: 320, safe: 88 }
+  ];
+  for (let v = 0; v < views.length; v++) {
+    const view = views[v];
+    const plate = maze.marblePacerLayout(view);
+    const hud = maze.marbleHudBoxes(view);
+    const call = maze.bestCalloutBox(view, plate);
+    const box = { x: plate.plateX, y: plate.plateY, w: plate.plateW, h: plate.plateH };
+    assert.ok(plate.label >= 16, "pacer label");
+    assert.ok(call.h >= 16, "callout");
+    assert.ok(box.y >= view.safe, "pacer below the level line");
+    assert.equal(overlap(box, hud.level), false, "pacer overlaps Level on " + view.w + "x" + view.h);
+    assert.equal(overlap(box, hud.par), false, "pacer overlaps Par on " + view.w + "x" + view.h);
+    assert.equal(overlap(call, box), false, "callout overlaps the pacer");
+    assert.equal(overlap(call, hud.level), false, "callout overlaps Level");
+    assert.equal(overlap(call, hud.par), false, "callout overlaps Par");
+    assert.ok(box.x >= 0 && box.x + box.w <= view.w);
+    assert.ok(call.x >= 0 && call.x + call.w <= view.w);
+    assert.ok(call.y >= view.safe);
+  }
+});
+
 test("shared tilt steers from the plank baseline", async function () {
   const tiltMod = await import(pathToFileURL(path.join(root, "games/shared/tilt.js")).href);
   const bestMod = await import(pathToFileURL(path.join(root, "games/shared/best.js")).href);

@@ -2,6 +2,8 @@
  * Perfect mazes for Marble Maze. Corridors are one cell wide, which is
  * enough for a ball whose radius is under half a cell. Holes sit off the
  * only start-to-goal path. A bad carve is thrown away and tried again.
+ * Each maze takes its own seed. Gems sit on cells the ball can reach,
+ * and the exit opens when the last gem is picked up.
  */
 
 export const BALL_RADIUS = 0.28;
@@ -14,6 +16,41 @@ function rng(seed) {
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
+}
+
+/** 32-bit mix of Math.random and the clock, used when Web Crypto is missing. */
+export function fallbackUint32(random, now) {
+  const roll = typeof random === "function" ? random() : Math.random();
+  const clock = typeof now === "function" ? now() : Date.now();
+  return ((roll * 4294967296) ^ clock) >>> 0;
+}
+
+function randomUint32() {
+  try {
+    const webcrypto = typeof globalThis !== "undefined" ? globalThis.crypto : null;
+    if (webcrypto && typeof webcrypto.getRandomValues === "function") {
+      const buf = new Uint32Array(1);
+      webcrypto.getRandomValues(buf);
+      return buf[0] >>> 0;
+    }
+  } catch (err) { /* Math.random plus the clock */ }
+  return fallbackUint32();
+}
+
+/** A new 32-bit seed. Pass entropy() from a test to force the value. */
+export function freshSeed(entropy) {
+  const draw = typeof entropy === "function" ? entropy : randomUint32;
+  return draw() >>> 0;
+}
+
+/**
+ * Seed for one maze. An explicit seed, including 0, is kept so a hole can
+ * restore the same board or a test can pin a layout. Otherwise each call
+ * draws a new seed, and a run is not the old fixed sequence.
+ */
+export function mazeSeed(explicit, entropy) {
+  if (explicit != null && explicit !== "") return Number(explicit) >>> 0;
+  return freshSeed(entropy);
 }
 
 function shuffle(list, rand) {
@@ -108,6 +145,92 @@ export function pathIsPlayable(grid, radius) {
   return true;
 }
 
+/** Open cells the ball can walk to from the start. Holes and walls block. */
+export function reachableCells(grid) {
+  const start = find(grid, "S");
+  if (!start) return [];
+  const key = function (c, r) { return c + "," + r; };
+  const queue = [start];
+  const seen = new Set([key(start[0], start[1])]);
+  const cells = [start];
+  const steps = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+  while (queue.length) {
+    const cur = queue.shift();
+    for (let i = 0; i < steps.length; i++) {
+      const nc = cur[0] + steps[i][0];
+      const nr = cur[1] + steps[i][1];
+      const tile = cell(grid, nc, nr);
+      if (tile === "#" || tile === "h") continue;
+      const id = key(nc, nr);
+      if (seen.has(id)) continue;
+      seen.add(id);
+      queue.push([nc, nr]);
+      cells.push([nc, nr]);
+    }
+  }
+  return cells;
+}
+
+function spreadPicks(pool, count) {
+  const n = Math.min(count, pool.length);
+  const picked = [];
+  const used = new Set();
+  for (let i = 0; i < n; i++) {
+    let at = Math.min(pool.length - 1, Math.floor((i + 0.5) * pool.length / n));
+    let guard = 0;
+    while (used.has(at) && guard < pool.length) {
+      at = (at + 1) % pool.length;
+      guard += 1;
+    }
+    used.add(at);
+    picked.push(pool[at]);
+  }
+  return picked;
+}
+
+/**
+ * Up to `count` gems on reachable open cells. Never on the start, the exit,
+ * a hole, a wall, or each other. Side passages are used first.
+ */
+export function placeCollectibles(grid, count) {
+  const want = count > 0 ? count : 0;
+  if (!want) return [];
+  const path = solutionPath(grid) || [];
+  const onPath = new Set(path.map(function (p) { return p[0] + "," + p[1]; }));
+  const reach = reachableCells(grid);
+  const side = [];
+  const along = [];
+  for (let i = 0; i < reach.length; i++) {
+    const c = reach[i][0];
+    const r = reach[i][1];
+    if (grid[r][c] !== ".") continue;
+    if (onPath.has(c + "," + r)) along.push([c, r]);
+    else side.push([c, r]);
+  }
+  const pool = side.length >= want ? side : side.concat(along);
+  return spreadPicks(pool, want);
+}
+
+/** The exit opens only when every gem is gone. */
+export function exitUnlocked(remaining) {
+  return !(remaining > 0);
+}
+
+/** Touching the exit wins only after it is unlocked. */
+export function arriveAtExit(remaining) {
+  const left = remaining > 0 ? remaining : 0;
+  if (left > 0) return { win: false, locked: true, hint: "Collect all " + left };
+  return { win: true, locked: false, hint: "" };
+}
+
+/** Picking up gems. `unlocked` is true on the pickup that clears the last one. */
+export function collectGems(remaining, picked) {
+  const have = remaining > 0 ? remaining : 0;
+  const n = picked > 0 ? picked : 0;
+  const left = Math.max(0, have - n);
+  return { remaining: left, unlocked: have > 0 && left === 0 };
+}
+
 function carve(seed, level) {
   const rand = rng((seed + level * 9973) >>> 0);
   const roomsX = 4 + (level % 4);
@@ -151,6 +274,151 @@ function carve(seed, level) {
   const holes = Math.min(spare.length, 1 + (level % 4));
   for (let i = 0; i < holes; i++) grid[spare[i][1]][spare[i][0]] = "h";
   return grid;
+}
+
+/** A hole costs points and counts, but the gems already picked up stay put. */
+export function holeFall(falls, gemsLeft) {
+  const n = falls > 0 ? falls : 0;
+  const gems = gemsLeft > 0 ? gemsLeft : 0;
+  return { falls: n + 1, gems: gems, unlocked: gems === 0, penalty: -25, respawn: "S" };
+}
+
+/** Clean clears and under-par finishes. `under` includes landing exactly on par. */
+export function rewardCallouts(falls, levelTime, par) {
+  const clean = !(falls > 0);
+  const under = typeof levelTime === "number" && levelTime <= par;
+  return {
+    clean: clean,
+    under: under,
+    bonus: clean ? 30 : 0,
+    cleanText: clean ? "CLEAN! +30" : "",
+    underText: under ? "UNDER PAR!" : ""
+  };
+}
+
+function rewardBox(cx, cy, w, h, id, text) {
+  return { id: id, text: text || "", cx: cx, cy: cy, x: cx - w / 2, y: cy - h / 2, w: w, h: h };
+}
+
+/** Screen spots for the speed bonus and the callouts above it. Boxes do not overlap. */
+export function rewardLayout(x, y, rewards) {
+  const spots = [rewardBox(x, y, 88, 26, "speed", "")];
+  let cy = y - 40;
+  if (rewards && rewards.bonus) {
+    spots.push(rewardBox(x, cy, 72, 26, "cleanScore", ""));
+    cy -= 36;
+    spots.push(rewardBox(x, cy, 148, 26, "clean", "CLEAN! +30"));
+    cy -= 36;
+  }
+  if (rewards && rewards.under) spots.push(rewardBox(x, cy, 150, 26, "under", "UNDER PAR!"));
+  return spots;
+}
+
+export const BOARD_THEMES = [
+  { name: "Cyan Slate", floor: "#12182a", floorAlt: "#151c30", wall: "#243044", wallLit: "#3a4d6e", wallFront: "#18213a", wallDeep: "#0d1224", edge: "#9ad8ff" },
+  { name: "Deep Emerald", floor: "#071610", floorAlt: "#0c2218", wall: "#14382c", wallLit: "#1f6a4e", wallFront: "#0c241c", wallDeep: "#06140e", edge: "#8dffc0" },
+  { name: "Warm Brass", floor: "#140e08", floorAlt: "#1c140c", wall: "#4a3414", wallLit: "#8a6230", wallFront: "#2a1c0c", wallDeep: "#100a04", edge: "#ffd27a" },
+  { name: "Obsidian Violet", floor: "#0c0614", floorAlt: "#140a1e", wall: "#2a1848", wallLit: "#5a3a88", wallFront: "#160c28", wallDeep: "#080410", edge: "#ddd0ff" }
+];
+
+/** Levels 1–2, 3–4, 5–6, 7–8, then the same four again. `level` is zero-based. */
+export function boardTheme(level) {
+  const n = level > 0 ? level : 0;
+  return BOARD_THEMES[Math.floor(n / 2) % BOARD_THEMES.length];
+}
+
+/** How long the mint beam points from the last gem to the exit. */
+export const BEAM_SECONDS = 0.55;
+
+/** Reduced motion keeps a still line. Otherwise a pulse travels the beam. */
+export function beamDraw(reduced) {
+  return reduced ? "line" : "pulse";
+}
+
+export function pacerVisible(best) {
+  return typeof best === "number" && best > 0;
+}
+
+export function takePersonalBest(best) {
+  return { target: pacerVisible(best) ? best : null, beaten: false };
+}
+
+export function formatPbLabel(best) {
+  if (!pacerVisible(best)) return "";
+  const raw = String(Math.round(best));
+  let grouped = "";
+  for (let i = 0; i < raw.length; i++) {
+    if (i > 0 && (raw.length - i) % 3 === 0) grouped += ",";
+    grouped += raw.charAt(i);
+  }
+  return "PB " + grouped;
+}
+
+export function pacerProgress(score, best) {
+  if (!pacerVisible(best)) return 0;
+  const value = typeof score === "number" && score > 0 ? score : 0;
+  return Math.max(0, Math.min(1, value / best));
+}
+
+export function notePersonalBest(score, target, beaten) {
+  if (beaten || !pacerVisible(target)) return { beaten: !!beaten, fresh: false };
+  if (typeof score === "number" && score > target) return { beaten: true, fresh: true };
+  return { beaten: false, fresh: false };
+}
+
+export function marbleHudBoxes(view) {
+  const y = view.safe - 30;
+  const h = 26;
+  const parW = Math.min(270, Math.max(168, Math.round(view.w * 0.5)));
+  return {
+    level: { x: 8, y: y, w: 124, h: h },
+    par: { x: view.w - 8 - parW, y: y, w: parW, h: h }
+  };
+}
+
+/** Compact plate under the Level / Par line, kept off those two readouts. */
+export function marblePacerLayout(view) {
+  const landscape = view.w > view.h;
+  const label = 16;
+  const bar = 4;
+  const gap = 4;
+  const padX = 8;
+  const padY = 5;
+  const textW = landscape
+    ? Math.max(112, Math.min(168, Math.round(view.w * 0.2)))
+    : Math.max(132, Math.min(176, Math.round(view.w * 0.44)));
+  const plateW = textW + padX * 2;
+  const plateH = padY * 2 + label + gap + bar;
+  let x = 12;
+  let y = view.safe + 6;
+  if (x + plateW > view.w - 8) x = Math.max(8, view.w - plateW - 8);
+  const maxY = Math.max(view.safe + 4, view.h - plateH - 8);
+  if (y > maxY) y = maxY;
+  return {
+    x: x + padX,
+    y: y + padY,
+    w: textW,
+    label: label,
+    bar: bar,
+    gap: gap,
+    plateX: x,
+    plateY: y,
+    plateW: plateW,
+    plateH: plateH
+  };
+}
+
+export function bestCalloutBox(view, plate) {
+  const w = 132;
+  const h = 20;
+  let x = plate.plateX + plate.plateW + 8;
+  let y = plate.plateY;
+  if (x + w > view.w - 8) {
+    x = plate.plateX;
+    y = plate.plateY + plate.plateH + 6;
+  }
+  if (y + h > view.h - 8) y = Math.max(view.safe + 4, view.h - h - 8);
+  return { x: x, y: y, w: w, h: h };
 }
 
 /** Grid of character rows. Seed and level pick the shape. Always playable. */

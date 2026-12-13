@@ -61,7 +61,7 @@ mountGame({
 
 `view` has `w`, `h`, `safe`, `dt`, `stick` (`x` and `y` in -1..1), `score`, `add(n)`, and `set(n)`. Link `/games/shared/game.css`. Register the card on `games/index.html`.
 
-Current plank games: Core Pilot, Marble Maze, Tilt Snake, Stacker, Trace, Lean Simon, Basket Catch, Spirit Level, Sky Glide, Beat Lean, Lock-On, and Spotlight Hunt. Marble Maze builds each level with `generateMaze` in `games/shared/maze.js`. That is a perfect maze: one corridor from start to exit, wide enough for the ball, and holes only off that path.
+Current plank games: Core Pilot, Marble Maze, Tilt Snake, Stacker, Trace, Lean Simon, Basket Catch, Spirit Level, Sky Glide, Beat Lean, Lock-On, and Spotlight Hunt. Marble Maze builds each level with `generateMaze` in `games/shared/maze.js`. Each maze draws a fresh seed, so a new game is not one fixed sequence. That is a perfect maze: one corridor from start to exit, wide enough for the ball, and holes only off that path. Gems sit on reachable cells, and the exit stays locked until every gem is collected. A hole returns the marble to the start and keeps those gems. Wall colors change every two levels, and a personal-best pacer appears once a best is saved.
 
 ```javascript
 import { createTilt } from "/games/shared/tilt.js";
