@@ -27,15 +27,11 @@ function parFor(level) {
 }
 
 function mixWall(a, b, t) {
-  const parse = function (hex) {
-    const n = parseInt(String(hex).replace("#", ""), 16);
-    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
-  };
-  const from = parse(a);
-  const to = parse(b);
+  const n = parseInt(a.slice(1), 16);
+  const m = parseInt(b.slice(1), 16);
   let out = "#";
-  for (let i = 0; i < 3; i++) {
-    const v = Math.round(from[i] + (to[i] - from[i]) * t);
+  for (let s = 16; s >= 0; s -= 8) {
+    const v = Math.round(((n >> s) & 255) + ((((m >> s) & 255) - ((n >> s) & 255)) * t));
     out += (v < 16 ? "0" : "") + v.toString(16);
   }
   return out;

@@ -197,6 +197,34 @@ export function mountGame(opts) {
   const clockArrow = document.getElementById("clockArrow");
   const clockTime = document.getElementById("clockTime");
   const hud = document.getElementById("hud");
+  if (slug === "core-pilot") {
+    const themeBtn = document.createElement("button");
+    themeBtn.type = "button";
+    themeBtn.id = "hudThemeBtn";
+    themeBtn.className = "hud-theme";
+    hud.insertBefore(themeBtn, document.getElementById("hudSoundBtn"));
+    const themeKey = "games.core-pilot.theme";
+    function readTheme() {
+      try { return localStorage.getItem(themeKey) === "pirate" ? "pirate" : "space"; }
+      catch (err) { return "space"; }
+    }
+    let themeNow = readTheme();
+    function paintTheme() {
+      const pirate = themeNow === "pirate";
+      document.documentElement.setAttribute("data-pilot-theme", themeNow);
+      themeBtn.textContent = pirate ? "Pirate" : "Space";
+      themeBtn.setAttribute("aria-pressed", pirate ? "true" : "false");
+      themeBtn.setAttribute("aria-label", pirate ? "Theme Pirate" : "Theme Space");
+      themeBtn.title = pirate ? "Theme Pirate" : "Theme Space";
+    }
+    paintTheme();
+    themeBtn.addEventListener("click", function () {
+      themeNow = themeNow === "pirate" ? "space" : "pirate";
+      try { localStorage.setItem(themeKey, themeNow); }
+      catch (err) { /* keep the in-visit theme even if storage is blocked */ }
+      paintTheme();
+    });
+  }
   const startScreen = document.getElementById("startScreen");
   const pauseSheet = document.getElementById("pauseSheet");
   const summaryScreen = document.getElementById("summaryScreen");
