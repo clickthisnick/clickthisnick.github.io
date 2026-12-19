@@ -22,6 +22,58 @@ export function shouldPauseOnTap(state) {
 /** Taps that start on these controls or screens never pause the round. */
 export const TAP_PAUSE_IGNORE = "button, a, input, select, textarea, label, [role='button'], #startScreen, #countOverlay, #pauseSheet, #summaryScreen";
 
+export function wakeLockSupported(nav) {
+  const host = nav || (typeof navigator !== "undefined" ? navigator : null);
+  return !!(host && host.wakeLock && typeof host.wakeLock.request === "function");
+}
+
+/** Keep the screen awake during a plank. Missing APIs and permission errors no-op. */
+export function createWakeLock(options) {
+  const opts = options || {};
+  let sentinel = null;
+  let wanted = false;
+
+  function host() {
+    return opts.navigator || (typeof navigator !== "undefined" ? navigator : null);
+  }
+
+  async function acquire() {
+    wanted = true;
+    if (!wakeLockSupported(host())) return false;
+    if (sentinel) return true;
+    try {
+      sentinel = await host().wakeLock.request("screen");
+      if (sentinel && typeof sentinel.addEventListener === "function") {
+        sentinel.addEventListener("release", function () { sentinel = null; });
+      }
+      return !!sentinel;
+    } catch (err) {
+      sentinel = null;
+      return false;
+    }
+  }
+
+  async function release() {
+    wanted = false;
+    const lock = sentinel;
+    sentinel = null;
+    if (!lock || typeof lock.release !== "function") return false;
+    try {
+      await lock.release();
+      return true;
+    } catch (err) {
+      return false;
+    }
+  }
+
+  return {
+    acquire: acquire,
+    release: release,
+    held: function () { return !!sentinel; },
+    wanted: function () { return wanted; }
+  };
+}
+
 /** Time held on the summary: m:ss, with no leading zero on the minutes. */
 export function formatHeld(totalSeconds) {
   const n = Number(totalSeconds);
@@ -256,6 +308,9 @@ export function mountGame(opts) {
   const summaryScreen = document.getElementById("summaryScreen");
   let running = false;
   let paused = false;
+  const wake = createWakeLock();
+  function holdScreen() { wake.acquire(); }
+  function freeScreen() { wake.release(); }
   let suppressTapPause = false;
   let blockSheetClick = false;
   let elapsedMs = 0;
@@ -563,6 +618,7 @@ export function mountGame(opts) {
   function showStart() {
     running = false;
     paused = false;
+    freeScreen();
     hitstop = 0;
     scoreToken += 1;
     audio.hum(0, 0);
@@ -594,6 +650,7 @@ export function mountGame(opts) {
     if (!running) return;
     running = false;
     paused = false;
+    freeScreen();
     pauseSheet.hidden = true;
     setPlay(false);
     startScreen.hidden = true;
@@ -694,6 +751,7 @@ export function mountGame(opts) {
   function pause() {
     if (!running || paused) return;
     paused = true;
+    freeScreen();
     hitstop = 0;
     audio.hum(0, 0);
     audio.pulse(0, 0);
@@ -711,6 +769,7 @@ export function mountGame(opts) {
     blockSheetClick = false;
     pauseSheet.hidden = true;
     last = 0;
+    holdScreen();
   }
 
   function frame(now) {
@@ -823,6 +882,7 @@ export function mountGame(opts) {
   paintHaptic();
   function startRound(themePick) {
     audio.unlock();
+    holdScreen();
     suppressTapPause = true;
     const locked = writeGameSettings(slug, {});
     mode = locked.mode;
@@ -843,6 +903,7 @@ export function mountGame(opts) {
       }, function () { audio.play("beep"); });
     }, function () {
       suppressTapPause = false;
+      freeScreen();
     });
   }
   document.getElementById("startBtn").addEventListener("click", function () {
@@ -948,7 +1009,12 @@ export function mountGame(opts) {
     document.getElementById("resetStatsBtn").textContent = "Reset stats";
   });
   window.addEventListener("pagehide", function () {
+    freeScreen();
     if (running) cachedBest = recordScore(slug, mode, duration, view.score, undefined, extra()).best;
+  });
+  document.addEventListener("visibilitychange", function () {
+    if (document.hidden) return;
+    if ((running && !paused) || countingDown()) holdScreen();
   });
   window.addEventListener("keydown", function (e) {
     if (running && e.key.indexOf("Arrow") === 0) e.preventDefault();
