@@ -220,6 +220,7 @@ export function mountGame(opts) {
   let misses = 0;
   let hitstop = 0;
   let scoreToken = 0;
+  let hudScore = 0;
 
   function spot(x, y) {
     return {
@@ -509,6 +510,9 @@ export function mountGame(opts) {
 
   function begin() {
     view.score = 0;
+    hudScore = 0;
+    scoreEl.textContent = "0";
+    scoreEl.classList.remove("score-pop");
     breakCombo();
     bestStreak = 0;
     hits = 0;
@@ -558,7 +562,15 @@ export function mountGame(opts) {
       else elapsedMs += dt * 1000;
       const parts = clockParts(mode, elapsedMs / 1000, duration);
       paintClock(parts, clockEl, clockLabel, clockArrow, clockTime);
-      scoreEl.textContent = String(view.score);
+      if (view.score !== hudScore) {
+        scoreEl.textContent = String(view.score);
+        if (view.score > hudScore && !prefersReducedMotion()) {
+          scoreEl.classList.remove("score-pop");
+          void scoreEl.offsetWidth;
+          scoreEl.classList.add("score-pop");
+        }
+        hudScore = view.score;
+      }
       showBest(bestEl, slug, mode, duration, extra());
       if (parts.done && !frozen) {
         finish();
