@@ -2659,7 +2659,11 @@ test("core pilot theme picker lives on the play screen", function () {
   assert.ok(themes.includes("drawThemeCraft"));
   assert.ok(game.includes("drawDoubloon"));
   assert.ok(game.includes("drawLantern"));
-  assert.ok(game.includes("drawMine"));
+  assert.ok(game.includes("function rockPath("));
+  assert.ok(game.includes("#ffb060"));
+  assert.ok(themes.includes("function spikedMine("));
+  assert.ok(themes.includes("function dinoBody("));
+  assert.ok(themes.includes("function drone("));
   assert.ok(game.includes("drawOcean"));
   assert.ok(game.includes("preview: function"));
   assert.ok(shell.includes("randomPreview"));
@@ -2738,6 +2742,9 @@ test("core pilot themes each have a compact music score", async function () {
   assert.ok(game.includes("count = 5 +"));
   assert.ok(game.includes("trailClear"));
   assert.ok(game.includes("hazardNear"));
+  assert.ok(game.includes("const TRAIL_SPEED = 146"));
+  assert.ok(game.includes("function trailStreamPoints("));
+  assert.ok(game.includes("function stepTrailStream("));
 });
 
 test("oblique trail chains reward in-order collects and never block a grab", function () {
@@ -2746,6 +2753,11 @@ test("oblique trail chains reward in-order collects and never block a grab", fun
   assert.ok(game.includes("CHAIN! +"));
   assert.ok(game.includes("drawTrailTarget"));
   assert.ok(game.includes("noteTrailCollect"));
+  assert.ok(game.includes("function trailLinkOk("));
+  assert.ok(game.includes("function orbGrabReach("));
+  assert.ok(game.includes("if (orb.trail) continue"));
+  assert.equal(game.includes("makeOrb(pts[i].x, pts[i].y, false, 8.2)"), false);
+  assert.equal(game.includes("orb.y + (orb.y < (world.h || 400) * 0.5 ? 26 : -26)"), false);
 
   function fnBody(source, name) {
     const marker = "function " + name + "(";
@@ -2771,6 +2783,30 @@ test("oblique trail chains reward in-order collects and never block a grab", fun
   chain.next = 2;
   assert.deepEqual(trailStep(chain, 2), { next: 3, complete: true, broken: false, advanced: true });
   assert.equal(game.includes("view.add(pts, orb.x, orb.y, color)"), true);
+
+  const trailLinkOk = new Function(
+    fnBody(game, "trailLinkGap") + "\n" +
+    fnBody(game, "trailLinkOk") + "\n" +
+    "return trailLinkOk;"
+  )();
+  assert.equal(trailLinkOk({ x: 10, y: 10, order: 0 }, { x: 40, y: 18, order: 1 }, 96), true);
+  assert.equal(trailLinkOk({ x: 10, y: 10, order: 0 }, { x: 40, y: 18, order: 2 }, 96), false, "skip a collected gap");
+  assert.equal(trailLinkOk({ x: 10, y: 10, order: 1 }, { x: 220, y: 180, order: 2 }, 96), false, "break a magnet-stretched link");
+
+  const stream = new Function(
+    "const ship = { size: 28 };\n" +
+    fnBody(game, "trailStreamPoints") + "\n" +
+    "return trailStreamPoints;"
+  )();
+  const pts = stream({ w: 390, h: 844 }, 6, false, true, 82);
+  assert.equal(pts.length, 6);
+  assert.ok(pts[0].y < 0 && pts[5].y < pts[0].y, "order 0 is the lowest leading orb above the top edge");
+  for (let i = 1; i < pts.length; i++) {
+    const gap = pts[i - 1].y - pts[i].y;
+    assert.ok(gap >= 70 && gap <= 95, "vertical spacing stays in the 70-95px band");
+  }
+  assert.ok(game.includes("if (!orb.trail)"));
+  assert.ok(game.includes("orb.y > view.h + 40"));
 });
 
 test("discarding a run and resetting stats restore saved bests and plank history", async function () {
@@ -2802,6 +2838,167 @@ test("discarding a run and resetting stats restore saved bests and plank history
   assert.ok(shell.includes("Run discarded"));
   assert.ok(shell.includes("snapshotPlank"));
   assert.ok(shell.includes("restoreBest"));
+});
+
+test("turret blaster aim, bolt hits, pickup expiry, and exit grace", async function () {
+  const game = read("games/core-pilot/index.html");
+  const audioMod = await import(pathToFileURL(path.join(root, "games/shared/audio.js")).href);
+
+  assert.ok(game.includes("const TURRET_S = 10"));
+  assert.ok(game.includes("const TURRET_GRACE_S = 1.5"));
+  assert.ok(game.includes("const PICKUP_LIFE = 9"));
+  assert.ok(game.includes("TURRET MODE · 10s!"));
+  assert.ok(game.includes('view.play("pew")'));
+  assert.ok(game.includes('view.play("pop")'));
+  assert.ok(game.includes("life: PICKUP_LIFE"));
+  assert.ok(game.includes("pickup.life = pickupLifeLeft(pickup.life, dt)"));
+  assert.ok(game.includes('if (pickup.kind === "turret" && turret > 0) continue'));
+  assert.ok(game.includes("function drawTurretBadge("));
+  assert.ok(game.includes("function drawTurretRing("));
+  assert.ok(audioMod.SOUNDS.pew && audioMod.SOUNDS.pew[0].vol <= 0.05);
+  assert.ok(audioMod.SOUNDS.pop && audioMod.SOUNDS.pop.length > 0);
+
+  function fnBody(source, name) {
+    const marker = "function " + name + "(";
+    const start = source.indexOf(marker);
+    assert.ok(start !== -1, marker);
+    const brace = source.indexOf("{", start);
+    let depth = 0;
+    for (let i = brace; i < source.length; i++) {
+      if (source[i] === "{") depth += 1;
+      else if (source[i] === "}") {
+        depth -= 1;
+        if (depth === 0) return source.slice(start, i + 1);
+      }
+    }
+    assert.fail("no end for " + name);
+  }
+
+  function constDecl(source, name) {
+    const marker = "const " + name + " = ";
+    const start = source.indexOf(marker);
+    assert.ok(start !== -1, marker);
+    return source.slice(start, source.indexOf(";", start) + 1);
+  }
+
+  const api = new Function(
+    constDecl(game, "TURRET_S") + "\n" +
+    constDecl(game, "TURRET_GRACE_S") + "\n" +
+    constDecl(game, "TURRET_SPIN") + "\n" +
+    constDecl(game, "TURRET_POINTS") + "\n" +
+    constDecl(game, "PICKUP_LIFE") + "\n" +
+    fnBody(game, "nextPickupKind") + "\n" +
+    fnBody(game, "pickupLifeLeft") + "\n" +
+    fnBody(game, "wrapAngle") + "\n" +
+    fnBody(game, "aimFromStick") + "\n" +
+    fnBody(game, "boltHazardHit") + "\n" +
+    fnBody(game, "turretBlastPoints") + "\n" +
+    fnBody(game, "turretGraceLeft") + "\n" +
+    "return {\n" +
+    "  nextPickupKind: nextPickupKind,\n" +
+    "  pickupLifeLeft: pickupLifeLeft,\n" +
+    "  wrapAngle: wrapAngle,\n" +
+    "  aimFromStick: aimFromStick,\n" +
+    "  boltHazardHit: boltHazardHit,\n" +
+    "  turretBlastPoints: turretBlastPoints,\n" +
+    "  turretGraceLeft: turretGraceLeft,\n" +
+    "  TURRET_S: TURRET_S,\n" +
+    "  TURRET_GRACE_S: TURRET_GRACE_S,\n" +
+    "  PICKUP_LIFE: PICKUP_LIFE\n" +
+    "};"
+  )();
+
+  assert.equal(api.nextPickupKind(0, false, 0, false), "shield");
+  assert.equal(api.nextPickupKind(1, false, 0, false), "magnet");
+  assert.equal(api.nextPickupKind(2, false, 0, false), "turret");
+  assert.equal(api.nextPickupKind(2, false, 0, true), "shield", "turret pickup stays away while turret mode is live");
+  assert.equal(api.nextPickupKind(0, true, 0, false), "magnet");
+  assert.notEqual(api.nextPickupKind(2, false, 0, true), "turret");
+
+  let life = api.PICKUP_LIFE;
+  for (let i = 0; i < 90; i++) life = api.pickupLifeLeft(life, 0.1);
+  assert.ok(life < 1e-9, "an uncollected turret pickup expires on the same 9s clock");
+  assert.equal(api.pickupLifeLeft(life, 0.1), 0);
+  assert.equal(api.pickupLifeLeft(1.6, 0.2) > 0, true);
+  assert.equal(api.pickupLifeLeft(0.1, 0.2), 0);
+
+  const startAim = -Math.PI / 2;
+  const turned = api.aimFromStick(startAim, 1, 0.25);
+  assert.ok(Math.abs(api.wrapAngle(turned - startAim) - 3.8 * 0.25) < 1e-9, "right tilt rotates the turret clockwise");
+  const back = api.aimFromStick(turned, -1, 0.25);
+  assert.ok(Math.abs(api.wrapAngle(back - startAim)) < 1e-9);
+  const wrapped = api.aimFromStick(0.1, -1, 1);
+  assert.ok(wrapped >= 0 && wrapped < Math.PI * 2);
+  assert.equal(api.aimFromStick(1.2, 0, 0.5), api.wrapAngle(1.2), "a centered stick holds the aim");
+
+  const bolt = { x: 40, y: 40, r: 5 };
+  assert.equal(api.boltHazardHit(bolt, { x: 44, y: 42, size: 18 }), true);
+  assert.equal(api.boltHazardHit(bolt, { x: 120, y: 120, size: 18 }), false);
+  assert.equal(api.boltHazardHit(null, { x: 40, y: 40, size: 18 }), false);
+
+  assert.equal(api.turretBlastPoints(0), 25);
+  assert.equal(api.turretBlastPoints(1), 30);
+  assert.equal(api.turretBlastPoints(8), 45);
+
+  assert.equal(api.TURRET_S, 10);
+  assert.equal(api.TURRET_GRACE_S, 1.5);
+  assert.equal(api.turretGraceLeft(1.5, 0.4), 1.1);
+  assert.equal(api.turretGraceLeft(0.2, 0.4), 0);
+  assert.ok(fnBody(game, "endTurret").includes("TURRET_GRACE_S"));
+  assert.ok(fnBody(game, "endTurret").includes("pushHazardsFromShip"));
+  assert.ok(fnBody(game, "endTurret").includes("invuln = Math.max(invuln, TURRET_GRACE_S)"));
+  assert.ok(fnBody(game, "beginTurret").includes("TURRET_S"));
+  assert.ok(fnBody(game, "stepTurret").includes("aimFromStick"));
+  assert.ok(game.includes("invuln = Math.max(invuln, turretGrace)"));
+});
+
+test("screen wake lock acquires during a run and releases on pause or exit", async function () {
+  const shell = await import(pathToFileURL(path.join(root, "games/shared/shell.js")).href);
+  assert.equal(shell.wakeLockSupported(null), false);
+  assert.equal(shell.wakeLockSupported({}), false);
+  assert.equal(shell.wakeLockSupported({ wakeLock: {} }), false);
+
+  let requests = 0;
+  let releases = 0;
+  const fakeNav = {
+    wakeLock: {
+      request: async function (kind) {
+        requests += 1;
+        assert.equal(kind, "screen");
+        return {
+          release: async function () { releases += 1; },
+          addEventListener: function () {}
+        };
+      }
+    }
+  };
+  assert.equal(shell.wakeLockSupported(fakeNav), true);
+  const wake = shell.createWakeLock({ navigator: fakeNav });
+  assert.equal(await wake.acquire(), true);
+  assert.equal(wake.held(), true);
+  assert.equal(requests, 1);
+  assert.equal(await wake.acquire(), true);
+  assert.equal(requests, 1, "a held lock is not requested twice");
+  assert.equal(await wake.release(), true);
+  assert.equal(wake.held(), false);
+  assert.equal(releases, 1);
+
+  const denied = shell.createWakeLock({
+    navigator: { wakeLock: { request: async function () { throw new Error("denied"); } } }
+  });
+  assert.equal(await denied.acquire(), false);
+  assert.equal(denied.held(), false);
+
+  const missing = shell.createWakeLock({ navigator: {} });
+  assert.equal(await missing.acquire(), false);
+  assert.equal(await missing.release(), false);
+
+  const source = read("games/shared/shell.js");
+  assert.ok(source.includes("holdScreen()"));
+  assert.ok(source.includes("freeScreen()"));
+  assert.ok(source.includes('wakeLock.request("screen")'));
+  assert.ok(source.includes('document.addEventListener("visibilitychange"'));
+  assert.ok(source.includes("countingDown()) holdScreen()"));
 });
 
 

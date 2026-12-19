@@ -72,6 +72,12 @@ export const SOUNDS = {
     { at: 0.07, len: 0.08, hz: 784, type: "triangle", vol: 0.13 },
     { at: 0.14, len: 0.1, hz: 988, type: "sine", vol: 0.13 },
     { at: 0.22, len: 0.18, hz: 1318, type: "sine", vol: 0.12 }
+  ],
+  pew: [
+    { at: 0, len: 0.055, hz: 980, type: "square", vol: 0.038, to: 420 }
+  ],
+  pop: [
+    { at: 0, len: 0.08, hz: 260, type: "triangle", vol: 0.07, to: 90 }
   ]
 };
 
