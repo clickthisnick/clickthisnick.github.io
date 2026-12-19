@@ -2884,13 +2884,18 @@ test("turret blaster aim, bolt hits, pickup expiry, and exit grace", async funct
   const api = new Function(
     constDecl(game, "TURRET_S") + "\n" +
     constDecl(game, "TURRET_GRACE_S") + "\n" +
-    constDecl(game, "TURRET_SPIN") + "\n" +
+    constDecl(game, "TURRET_FORWARD") + "\n" +
+    constDecl(game, "TURRET_ARC") + "\n" +
+    constDecl(game, "TURRET_AIM_GAIN") + "\n" +
+    constDecl(game, "TURRET_AIM_FOLLOW") + "\n" +
     constDecl(game, "TURRET_POINTS") + "\n" +
     constDecl(game, "PICKUP_LIFE") + "\n" +
     fnBody(game, "nextPickupKind") + "\n" +
     fnBody(game, "pickupLifeLeft") + "\n" +
     fnBody(game, "wrapAngle") + "\n" +
+    fnBody(game, "clampTurretAim") + "\n" +
     fnBody(game, "aimFromStick") + "\n" +
+    fnBody(game, "followTurretAim") + "\n" +
     fnBody(game, "boltHazardHit") + "\n" +
     fnBody(game, "turretBlastPoints") + "\n" +
     fnBody(game, "turretGraceLeft") + "\n" +
@@ -2898,7 +2903,12 @@ test("turret blaster aim, bolt hits, pickup expiry, and exit grace", async funct
     "  nextPickupKind: nextPickupKind,\n" +
     "  pickupLifeLeft: pickupLifeLeft,\n" +
     "  wrapAngle: wrapAngle,\n" +
+    "  clampTurretAim: clampTurretAim,\n" +
     "  aimFromStick: aimFromStick,\n" +
+    "  followTurretAim: followTurretAim,\n" +
+    "  TURRET_FORWARD: TURRET_FORWARD,\n" +
+    "  TURRET_ARC: TURRET_ARC,\n" +
+    "  TURRET_AIM_GAIN: TURRET_AIM_GAIN,\n" +
     "  boltHazardHit: boltHazardHit,\n" +
     "  turretBlastPoints: turretBlastPoints,\n" +
     "  turretGraceLeft: turretGraceLeft,\n" +
@@ -2922,14 +2932,21 @@ test("turret blaster aim, bolt hits, pickup expiry, and exit grace", async funct
   assert.equal(api.pickupLifeLeft(1.6, 0.2) > 0, true);
   assert.equal(api.pickupLifeLeft(0.1, 0.2), 0);
 
-  const startAim = -Math.PI / 2;
-  const turned = api.aimFromStick(startAim, 1, 0.25);
-  assert.ok(Math.abs(api.wrapAngle(turned - startAim) - 3.8 * 0.25) < 1e-9, "right tilt rotates the turret clockwise");
-  const back = api.aimFromStick(turned, -1, 0.25);
-  assert.ok(Math.abs(api.wrapAngle(back - startAim)) < 1e-9);
-  const wrapped = api.aimFromStick(0.1, -1, 1);
-  assert.ok(wrapped >= 0 && wrapped < Math.PI * 2);
-  assert.equal(api.aimFromStick(1.2, 0, 0.5), api.wrapAngle(1.2), "a centered stick holds the aim");
+  const startAim = api.TURRET_FORWARD;
+  assert.equal(api.aimFromStick(0), startAim, "a centered stick aims forward");
+  assert.equal(api.aimFromStick(1), 0, "full right tilt stops at the right sideways limit");
+  assert.equal(api.aimFromStick(-1), -Math.PI, "full left tilt stops at the left sideways limit");
+  const modest = api.aimFromStick(0.25);
+  assert.ok(modest - startAim > Math.PI / 4, "a modest right tilt swings the aim well across the forward arc");
+  assert.ok(api.aimFromStick(-0.25) < startAim - Math.PI / 4, "a modest left tilt swings the other way");
+  const backward = api.clampTurretAim(Math.PI / 2);
+  assert.ok(backward === 0 || Math.abs(backward + Math.PI) < 1e-9, "a backward aim clamps to a sideways limit");
+  assert.ok(Math.abs(api.clampTurretAim(Math.PI) + Math.PI) < 1e-9 || api.clampTurretAim(Math.PI) === 0);
+  const eased = api.followTurretAim(startAim, api.aimFromStick(1), 0.05);
+  assert.ok(eased > startAim && eased < 0, "aim eases toward the limit without jumping past it");
+  assert.ok(fnBody(game, "stepTurret").includes("followTurretAim"));
+  assert.ok(fnBody(game, "spawnTurretHazard").includes("edge === 2") === false);
+  assert.ok(game.includes("bringHazardsForward"));
 
   const bolt = { x: 40, y: 40, r: 5 };
   assert.equal(api.boltHazardHit(bolt, { x: 44, y: 42, size: 18 }), true);
@@ -2951,6 +2968,66 @@ test("turret blaster aim, bolt hits, pickup expiry, and exit grace", async funct
   assert.ok(fnBody(game, "stepTurret").includes("aimFromStick"));
   assert.ok(game.includes("invuln = Math.max(invuln, turretGrace)"));
 });
+
+test("turret aim follows modest portrait and landscape tilt inside the forward arc", async function () {
+  const tiltMod = await import(pathToFileURL(path.join(root, "games/shared/tilt.js")).href);
+  const game = read("games/core-pilot/index.html");
+
+  function fnBody(source, name) {
+    const marker = "function " + name + "(";
+    const start = source.indexOf(marker);
+    assert.ok(start !== -1, marker);
+    const brace = source.indexOf("{", start);
+    let depth = 0;
+    for (let i = brace; i < source.length; i++) {
+      if (source[i] === "{") depth += 1;
+      else if (source[i] === "}") {
+        depth -= 1;
+        if (depth === 0) return source.slice(start, i + 1);
+      }
+    }
+    assert.fail("no end for " + name);
+  }
+  function constDecl(source, name) {
+    const marker = "const " + name + " = ";
+    const start = source.indexOf(marker);
+    assert.ok(start !== -1, marker);
+    return source.slice(start, source.indexOf(";", start) + 1);
+  }
+
+  const aimFromStick = new Function(
+    constDecl(game, "TURRET_FORWARD") + "\n" +
+    constDecl(game, "TURRET_ARC") + "\n" +
+    constDecl(game, "TURRET_AIM_GAIN") + "\n" +
+    fnBody(game, "clampTurretAim") + "\n" +
+    fnBody(game, "aimFromStick") + "\n" +
+    "return aimFromStick;"
+  )();
+
+  function aimAfter(layoutAngle, layout, beta, gamma) {
+    const mapped = tiltMod.mapToScreen(beta, gamma, layoutAngle, layout);
+    const stick = tiltMod.steer(mapped, { x: 0, y: 0 }, tiltMod.DEFAULT_TILT);
+    return { stick: stick, aim: aimFromStick(stick.x) };
+  }
+
+  const portraitRight = aimAfter(0, 0, 0, 4);
+  const portraitLeft = aimAfter(0, 0, 0, -4);
+  assert.ok(portraitRight.stick.x > 0.15, "a 4° portrait tilt clears the dead zone");
+  assert.ok(portraitRight.aim - (-Math.PI / 2) > Math.PI / 5, "modest portrait right tilt swings aim well right of forward");
+  assert.ok(portraitLeft.aim < -Math.PI / 2 - Math.PI / 5, "modest portrait left tilt swings aim well left of forward");
+  assert.ok(portraitRight.aim <= 0 && portraitLeft.aim >= -Math.PI, "portrait aim stays in the forward arc");
+
+  const landRight = aimAfter(90, 0, 4, 0);
+  const landLeft = aimAfter(90, 0, -4, 0);
+  assert.ok(landRight.stick.x > 0.15, "a 4° landscape tilt clears the dead zone");
+  assert.ok(landRight.aim > -Math.PI / 2 + Math.PI / 5, "modest landscape tilt swings aim right");
+  assert.ok(landLeft.aim < -Math.PI / 2 - Math.PI / 5, "modest landscape tilt swings aim left");
+  assert.ok(landRight.aim <= 0 && landLeft.aim >= -Math.PI, "landscape aim stays in the forward arc");
+
+  const hard = aimAfter(0, 0, 0, 20);
+  assert.equal(hard.aim, 0, "a hard tilt clamps at sideways and never faces backward");
+});
+
 
 test("screen wake lock acquires during a run and releases on pause or exit", async function () {
   const shell = await import(pathToFileURL(path.join(root, "games/shared/shell.js")).href);
