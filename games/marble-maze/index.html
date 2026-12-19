@@ -12,7 +12,7 @@
 <canvas id="gameCanvas">Marble Maze draws the ball and the maze here.</canvas>
 <script type="module">
 import { mountGame } from "/games/shared/shell.js";
-import { BALL_RADIUS, mazeSeed, placeCollectibles, exitUnlocked, arriveAtExit, collectGems, holeFall, rewardCallouts, rewardLayout, boardTheme, BEAM_SECONDS, beamDraw, pacerVisible, formatPbLabel, pacerProgress, notePersonalBest, takePersonalBest, marblePacerLayout, bestCalloutBox, stepMarble, applyLockedExitBounce, buildMaze, featureCells, floorUnder, floorTune, applyFloor, gateState, gateAperture, gateSpace, blinkHazard, switchTouched, tryPortal, RISK_SCORE, localDateKey, dailySeed, readDailyBest, recordDailyBest } from "/games/shared/maze.js";
+import { BALL_RADIUS, mazeSeed, placeCollectibles, exitUnlocked, arriveAtExit, collectGems, holeFall, rewardCallouts, rewardLayout, boardTheme, BEAM_SECONDS, beamDraw, notePersonalBest, takePersonalBest, stepMarble, applyLockedExitBounce, buildMaze, featureCells, floorUnder, floorTune, applyFloor, gateState, gateAperture, gateSpace, blinkHazard, switchTouched, tryPortal, RISK_SCORE, localDateKey, dailySeed, readDailyBest, recordDailyBest } from "/games/shared/maze.js";
 import { PALETTE, rgba, halo } from "/games/shared/theme.js";
 import { rampSpeed } from "/games/shared/tilt.js";
 import { tuningFor } from "/games/shared/tuning.js";
@@ -352,8 +352,7 @@ const game = {
     this.pbBeaten = true;
     this.bestCallout = 1.3;
     if (!prefersReducedMotion() && view.fx && view.fx.burst) {
-      const box = marblePacerLayout(view);
-      view.fx.burst(box.x + box.w * 0.5, box.plateY + box.plateH * 0.5, PALETTE.amber, 18);
+      view.fx.burst(this.ball.x, this.ball.y, PALETTE.amber, 18);
     }
     if (view.play) view.play("level", 1.15);
   },
@@ -604,43 +603,6 @@ const game = {
     if (style === "pulse") {
       halo(ctx, from.x + (to.x - from.x) * u, from.y + (to.y - from.y) * u, 16, PALETTE.mint, 0.85);
     }
-    ctx.restore();
-  },
-  drawPacer: function (ctx, view) {
-    if (!pacerVisible(this.pbTarget)) return;
-    const box = marblePacerLayout(view);
-    const label = this.pbBeaten ? "NEW BEST!" : formatPbLabel(this.pbTarget);
-    const prog = this.pbBeaten ? 1 : pacerProgress(view.score, this.pbTarget);
-    const fill = this.pbBeaten ? PALETTE.amber : PALETTE.mint;
-    ctx.save();
-    ctx.fillStyle = "rgba(7, 7, 19, 0.82)";
-    ctx.fillRect(box.plateX, box.plateY, box.plateW, box.plateH);
-    ctx.textAlign = "left";
-    ctx.textBaseline = "top";
-    ctx.font = "800 " + box.label + "px sans-serif";
-    ctx.lineWidth = 3;
-    ctx.strokeStyle = "rgba(7, 7, 19, 0.95)";
-    ctx.strokeText(label, box.x, box.y);
-    ctx.fillStyle = this.pbBeaten ? PALETTE.amber : "#f7fbff";
-    ctx.fillText(label, box.x, box.y);
-    const barY = box.y + box.label + box.gap;
-    ctx.fillStyle = "rgba(255, 255, 255, 0.32)";
-    ctx.fillRect(box.x, barY, box.w, box.bar);
-    ctx.fillStyle = fill;
-    ctx.fillRect(box.x, barY, Math.max(0, box.w * prog), box.bar);
-    ctx.restore();
-    if (this.bestCallout <= 0) return;
-    const call = bestCalloutBox(view, box);
-    ctx.save();
-    ctx.globalAlpha = Math.min(1, this.bestCallout / 0.25);
-    ctx.textAlign = "left";
-    ctx.textBaseline = "top";
-    ctx.font = "800 " + call.h + "px sans-serif";
-    ctx.lineWidth = 4;
-    ctx.strokeStyle = "rgba(7, 7, 19, 0.92)";
-    ctx.strokeText("NEW BEST!", call.x, call.y);
-    ctx.fillStyle = PALETTE.amber;
-    ctx.fillText("NEW BEST!", call.x, call.y);
     ctx.restore();
   },
   floorKind: function (c, r) {
@@ -1034,7 +996,6 @@ const game = {
     ctx.fillText("+" + bonus + "  " + clockShort(this.levelTime) + " / Par " + clockShort(par), view.w - 16, statusY);
     ctx.textAlign = "left";
     ctx.textBaseline = "alphabetic";
-    this.drawPacer(ctx, view);
   }
 };
 

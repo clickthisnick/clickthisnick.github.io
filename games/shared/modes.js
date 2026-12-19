@@ -1,6 +1,6 @@
 /**
- * Free Play counts up. Timed counts down. The label, arrow, and class
- * travel together so the direction is obvious.
+ * Free Play counts up. Timed counts down. The visible clock is the time
+ * alone; the label stays available for the accessible name.
  */
 
 export function formatClock(totalSeconds) {
@@ -19,15 +19,15 @@ export function clockParts(mode, elapsedSeconds, durationSeconds) {
   const up = mode !== "timed";
   const shown = up ? elapsedSeconds : Math.max(0, durationSeconds - elapsedSeconds);
   const time = formatClock(shown);
-  const label = up ? "Elapsed" : "Remaining";
-  const arrow = up ? "▲" : "▼";
+  const label = up ? "Elapsed" : "Time left";
+  const urgent = !up && shown <= 10;
   return {
     up,
     label,
-    arrow,
     time,
-    text: label + " " + arrow + " " + time,
-    className: up ? "clock-up" : "clock-down",
+    text: time,
+    urgent: urgent,
+    className: up ? "clock-up" : (urgent ? "clock-down clock-low" : "clock-down"),
     done: mode === "timed" && elapsedSeconds >= durationSeconds
   };
 }

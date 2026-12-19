@@ -113,8 +113,8 @@ function paintStatStrip(el, items) {
 /**
  * Shared plank frame. The start screen has Play, Rotate, sound, and haptics.
  * During a round, tap the playfield to pause. Escape and P do the same.
- * HUD controls such as sound do not pause. End game opens the timer's summary:
- * time held, score, best, and the combo (or hits and misses) for every game.
+ * Sound stays on the start screen and the pause sheet. End game opens the
+ * timer's summary: time held, score, best, and the combo (or hits and misses).
  */
 
 export function mountGame(opts) {
@@ -134,18 +134,16 @@ export function mountGame(opts) {
     '<div class="start-play">' +
     '<a class="back-link" href="/games/">Back</a>' +
     '<h1 id="gameTitle"></h1>' +
-    '<p id="startSummary" class="settings-summary"></p>' +
     '<div class="play-row">' +
     '<button type="button" id="rotateBtn" class="rotate-btn" aria-label="Rotate">' + ROTATE_ICON + '</button>' +
     '<button type="button" id="startBtn" class="play-btn">Play</button>' +
     '<button type="button" id="soundBtn" class="sound-btn" aria-pressed="true" aria-label="Sound on"></button>' +
     '<button type="button" id="hapticBtn" class="haptic-btn" aria-pressed="true" aria-label="Haptics on"></button></div></div>' +
-    '<div class="start-options"><p id="gameBlurb"></p><label id="themePick" class="theme-pick" hidden>Theme <select id="themeSelect" aria-label="Theme"></select></label><div id="optionChips"></div></div></div>' +
+    '<div class="start-options"><label id="themePick" class="theme-pick" hidden>Theme <select id="themeSelect" aria-label="Theme"></select></label><div id="optionChips"></div></div></div>' +
     '<div id="countOverlay" class="count-overlay" hidden><p id="countNum">3</p></div>' +
     '<div id="hud" hidden aria-hidden="true">' +
-    '<p class="hud-stat" id="hudScore"><span class="hud-now"><span class="hud-label">Score</span> <span id="score">0</span></span><span class="hud-best"><span class="hud-label">Best</span> <span id="best">None yet</span></span></p>' +
-    '<p id="clock" class="clock-up"><span id="clockLabel">Elapsed</span> <span id="clockArrow">▲</span> <span id="clockTime">00:00</span></p>' +
-    '<button type="button" id="hudSoundBtn" class="sound-btn" aria-pressed="true" aria-label="Sound on"></button></div>' +
+    '<p class="hud-stat" id="hudScore"><span class="hud-row"><span class="hud-now"><span class="hud-label">Score</span> <span id="score">0</span></span><span class="hud-best" id="hudBest" hidden><span class="hud-label" id="bestLabel">Best</span> <span id="best">0</span></span></span><span class="hud-pb" id="hudPb" hidden aria-hidden="true"><span id="hudPbFill"></span></span></p>' +
+    '<p id="clock" class="clock-up" aria-label="Elapsed 00:00"><span id="clockTime">00:00</span></p></div>' +
     '<p id="feelAnnounce" class="sr-only" aria-live="assertive"></p>' +
     '<div id="pauseSheet" class="sheet" role="dialog" aria-modal="true" aria-labelledby="pauseTitle" hidden>' +
     '<div class="pause-card">' +
@@ -156,6 +154,7 @@ export function mountGame(opts) {
     '<button type="button" id="endGameBtn">End game</button></div>' +
     '<div class="pause-tools">' +
     '<button type="button" id="pauseRotate" class="rotate-row">Rotate</button>' +
+    '<button type="button" id="pauseSoundBtn" class="sound-btn" aria-pressed="true" aria-label="Sound on"></button>' +
     '<button type="button" id="recenterBtn">Recenter</button>' +
     '<button type="button" id="restartBtn">Restart</button>' +
     '<a class="sheet-link" href="/games/">Back to games</a></div></div></div>' +
@@ -180,15 +179,17 @@ export function mountGame(opts) {
   document.getElementById("pauseRotate").insertAdjacentHTML("afterbegin", ROTATE_ICON);
 
   document.getElementById("gameTitle").textContent = opts.title;
-  document.getElementById("gameBlurb").textContent = opts.blurb;
   const saved = readGameSettings(slug);
   let mode = saved.mode;
   let duration = saved.duration;
   const scoreEl = document.getElementById("score");
   const bestEl = document.getElementById("best");
+  const bestLabel = document.getElementById("bestLabel");
+  const hudScoreEl = document.getElementById("hudScore");
+  const hudBestEl = document.getElementById("hudBest");
+  const hudPbEl = document.getElementById("hudPb");
+  const hudPbFill = document.getElementById("hudPbFill");
   const clockEl = document.getElementById("clock");
-  const clockLabel = document.getElementById("clockLabel");
-  const clockArrow = document.getElementById("clockArrow");
   const clockTime = document.getElementById("clockTime");
   const hud = document.getElementById("hud");
   let applyRoundTheme = function () {};
@@ -210,9 +211,17 @@ export function mountGame(opts) {
     }
     let themeNow = readTheme();
     let lastPlayTheme = "";
+    let randomPreview = "";
     function paintTheme() {
       themeSelect.value = themeNow;
-      if (themeNow !== "random") document.documentElement.setAttribute("data-pilot-theme", themeNow);
+      let shown = themeNow;
+      if (themeNow === "random") {
+        if (playThemes.indexOf(randomPreview) === -1) {
+          randomPreview = playThemes[Math.floor(Math.random() * playThemes.length)];
+        }
+        shown = randomPreview;
+      }
+      document.documentElement.setAttribute("data-pilot-theme", shown);
     }
     applyRoundTheme = function () {
       let play = themeNow;
@@ -226,6 +235,7 @@ export function mountGame(opts) {
     paintTheme();
     themeSelect.addEventListener("change", function () {
       themeNow = knownTheme(themeSelect.value);
+      if (themeNow === "random") randomPreview = "";
       try { localStorage.setItem(themeKey, themeNow); }
       catch (err) { /* keep the in-visit theme even if storage is blocked */ }
       paintTheme();
@@ -242,10 +252,13 @@ export function mountGame(opts) {
   let last = 0;
   let cachedBest = null;
   let hudBest = null;
+  let hudHasBest = null;
+  let hudBeaten = null;
+  let hudPb = null;
   let hudClass = null;
-  let hudLabel = null;
-  let hudArrow = null;
+  let hudAria = null;
   let hudTime = null;
+  let previewAge = 0;
   let w = 1;
   let h = 1;
   let dpr = 1;
@@ -393,9 +406,7 @@ export function mountGame(opts) {
   markGameOpened();
 
   function paintSummary() {
-    const line = settingsSummary(readGameSettings(slug), profile);
-    document.getElementById("startSummary").textContent = line;
-    document.getElementById("pauseSummary").textContent = line;
+    document.getElementById("pauseSummary").textContent = settingsSummary(readGameSettings(slug), profile);
   }
 
   renderOptions(document.getElementById("optionChips"), {
@@ -412,11 +423,41 @@ export function mountGame(opts) {
     cachedBest = readBest(bestKey(slug, mode, duration, extra()));
   }
 
+  function paintPreview(dt) {
+    const step = prefersReducedMotion() ? 0 : dt;
+    previewAge += step;
+    view.dt = step;
+    view.w = w;
+    view.h = h;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    paintBackdrop(ctx, w, h);
+    if (typeof opts.game.preview === "function") {
+      opts.game.preview(view);
+      return;
+    }
+    const span = Math.max(w, h);
+    ctx.save();
+    for (let i = 0; i < 7; i++) {
+      const drift = previewAge * (8 + i * 3);
+      const x = ((i * 97 + drift) % (w + 40)) - 20;
+      const y = h * (0.18 + (i % 4) * 0.18) + Math.sin(previewAge * 0.7 + i) * 10;
+      ctx.globalAlpha = 0.16;
+      ctx.fillStyle = i % 2 ? PALETTE.cyan : PALETTE.violet;
+      ctx.beginPath();
+      ctx.arc(x, y, Math.max(10, span * 0.035), 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
   function paintHud(parts) {
     if (hudClass !== parts.className) clockEl.className = hudClass = parts.className;
-    if (hudLabel !== parts.label) clockLabel.textContent = hudLabel = parts.label;
-    if (hudArrow !== parts.arrow) clockArrow.textContent = hudArrow = parts.arrow;
     if (hudTime !== parts.time) clockTime.textContent = hudTime = parts.time;
+    const aria = parts.label + " " + parts.time;
+    if (hudAria !== aria) {
+      clockEl.setAttribute("aria-label", aria);
+      hudAria = aria;
+    }
     if (view.score !== hudScore) {
       scoreEl.textContent = String(view.score);
       if (view.score > hudScore && !prefersReducedMotion()) {
@@ -426,8 +467,28 @@ export function mountGame(opts) {
       }
       hudScore = view.score;
     }
-    const best = cachedBest == null ? "None yet" : String(cachedBest);
-    if (hudBest !== best) bestEl.textContent = hudBest = best;
+    const hasBest = typeof cachedBest === "number" && cachedBest > 0;
+    const beaten = hasBest && view.score > cachedBest;
+    if (hudHasBest !== hasBest) {
+      hudBestEl.hidden = !hasBest;
+      hudPbEl.hidden = !hasBest;
+      hudHasBest = hasBest;
+    }
+    const best = beaten ? "New Best" : (hasBest ? String(cachedBest) : "");
+    if (hudBest !== best) {
+      bestEl.textContent = best;
+      bestLabel.hidden = beaten || !hasBest;
+      hudBest = best;
+    }
+    if (hudBeaten !== beaten) {
+      hudScoreEl.classList.toggle("is-best", beaten);
+      hudBeaten = beaten;
+    }
+    const pct = hasBest ? Math.round(Math.max(0, Math.min(1, (view.score > 0 ? view.score : 0) / cachedBest)) * 1000) / 10 : 0;
+    if (hudPb !== pct) {
+      hudPbFill.style.width = pct + "%";
+      hudPb = pct;
+    }
   }
 
   function resize() {
@@ -566,8 +627,13 @@ export function mountGame(opts) {
   function begin() {
     view.score = 0;
     hudScore = 0;
+    hudBest = null;
+    hudHasBest = null;
+    hudBeaten = null;
+    hudPb = null;
     scoreEl.textContent = "0";
     scoreEl.classList.remove("score-pop");
+    hudScoreEl.classList.remove("is-best");
     breakCombo();
     bestStreak = 0;
     hits = 0;
@@ -636,6 +702,9 @@ export function mountGame(opts) {
     } else {
       audio.hum(0, 0);
       audio.pulse(0, 0);
+      if (!document.hidden && !running && summaryScreen.hidden && (!startScreen.hidden || countingDown())) {
+        paintPreview(dt);
+      }
     }
     requestAnimationFrame(frame);
   }
@@ -669,8 +738,8 @@ export function mountGame(opts) {
   stage.addEventListener("click", armAudio);
   const soundBtn = document.getElementById("soundBtn");
   bindAudioGesture(soundBtn);
-  const hudSoundBtn = document.getElementById("hudSoundBtn");
-  bindAudioGesture(hudSoundBtn);
+  const pauseSoundBtn = document.getElementById("pauseSoundBtn");
+  bindAudioGesture(pauseSoundBtn);
   function paintSoundButton(btn, on) {
     btn.innerHTML = on ? SOUND_ICONS.on : SOUND_ICONS.off;
     btn.setAttribute("aria-label", on ? "Sound on" : "Sound off");
@@ -680,7 +749,7 @@ export function mountGame(opts) {
   function paintSound() {
     const on = audio.enabled();
     paintSoundButton(soundBtn, on);
-    paintSoundButton(hudSoundBtn, on);
+    paintSoundButton(pauseSoundBtn, on);
   }
   function toggleSound() {
     audio.setEnabled(!audio.enabled());
@@ -689,7 +758,7 @@ export function mountGame(opts) {
     audio.play("catch");
   }
   soundBtn.addEventListener("click", toggleSound);
-  hudSoundBtn.addEventListener("click", toggleSound);
+  bindSheet(pauseSoundBtn, toggleSound);
   paintSound();
   const hapticBtn = document.getElementById("hapticBtn");
   function paintHaptic() {

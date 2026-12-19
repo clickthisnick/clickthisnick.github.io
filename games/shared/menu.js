@@ -233,8 +233,6 @@ export function renderOptions(container, hooks) {
     return next;
   }
 
-  const modeNote = document.createElement("p");
-  modeNote.textContent = "Mode";
   const modeRow = document.createElement("div");
   modeRow.className = "choices";
   modeRow.setAttribute("role", "group");
@@ -308,7 +306,6 @@ export function renderOptions(container, hooks) {
   });
   input.addEventListener("blur", commitInput);
 
-  container.appendChild(modeNote);
   container.appendChild(modeRow);
   container.appendChild(durationRow);
 

@@ -170,11 +170,14 @@ test("core pilot stays a plank at games/core-pilot", function () {
   assert.equal(game.includes("Game Over"), false);
   assert.ok(game.includes("mountGame"));
   assert.ok(game.includes('from "/games/shared/shell.js"'));
-  assert.ok(shell.includes("Elapsed"));
-  assert.ok(read("games/shared/modes.js").includes("Remaining"));
+  assert.ok(shell.includes('id="clockTime"'));
+  assert.ok(read("games/shared/modes.js").includes("Time left"));
   assert.ok(read("games/shared/modes.js").includes("Elapsed"));
-  assert.ok(read("games/shared/modes.js").includes("▲"));
-  assert.ok(read("games/shared/modes.js").includes("▼"));
+  assert.equal(read("games/shared/modes.js").includes("▲"), false);
+  assert.equal(read("games/shared/modes.js").includes("▼"), false);
+  assert.equal(shell.includes('id="startSummary"'), false);
+  assert.equal(shell.includes('id="gameBlurb"'), false);
+  assert.equal(read("games/shared/menu.js").includes('textContent = "Mode"'), false);
   assert.ok(game.includes('from "/games/shared/tilt.js"'));
   assert.ok(shell.includes('from "./modes.js"'));
   assert.ok(shell.includes('from "./best.js"'));
@@ -256,7 +259,9 @@ test("plank games share the shell", function () {
   assert.ok(shell.includes('type="button"'));
   assert.ok(shell.includes('id="endGameBtn">End game'));
   assert.equal(shell.includes('id="pauseBtn"'), false);
-  assert.ok(shell.includes('id="hudSoundBtn"'));
+  assert.equal(shell.includes('id="hudSoundBtn"'), false);
+  assert.ok(shell.includes('id="pauseSoundBtn"'));
+  assert.ok(shell.includes("game.preview"));
   assert.ok(read("games/shared/menu.js").includes("60, 120, 180, 300"));
   assert.ok(shell.includes("Recenter"));
   assert.ok(shell.includes("recordScore"));
@@ -293,7 +298,10 @@ test("playfield tap pauses and end game uses the summary", async function () {
   assert.ok(shell.includes("suppressTapPause"));
   assert.ok(shell.includes("blockSheetClick"));
   assert.ok(shell.includes('closest("#pauseSheet button, #pauseSheet a")'));
-  assert.ok(css.includes("#hudSoundBtn"));
+  assert.equal(css.includes("#hudSoundBtn"), false);
+  assert.ok(css.includes("#startScreen"));
+  assert.ok(css.includes("radial-gradient"));
+  assert.ok(css.includes(".clock-low"));
   assert.ok(css.includes("#endGameBtn"));
   assert.ok(css.includes(".pause-card"));
   assert.ok(css.includes("overflow: hidden"));
@@ -810,7 +818,8 @@ test("marble maze keeps gems, themes, and the personal best", async function () 
   assert.ok(html.includes('readGameSettings("marble-maze")'));
   assert.ok(html.includes('bestKey("marble-maze", settings.mode, settings.duration)'));
   assert.ok(html.includes("readBest"));
-  assert.ok(html.includes("NEW BEST!"));
+  assert.equal(html.includes("drawPacer"), false);
+  assert.equal(html.includes("PB "), false);
   assert.ok(html.includes('view.play("level", 1.15)'));
   assert.ok(src.includes("CLEAN! +30"));
   assert.ok(src.includes("UNDER PAR!"));
@@ -834,7 +843,7 @@ test("marble maze keeps gems, themes, and the personal best", async function () 
   const cheer = html.slice(html.indexOf("celebrateBest:"), html.indexOf("cellAt:"));
   assert.ok(cheer.indexOf("!prefersReducedMotion()") < cheer.indexOf("view.fx.burst"));
   assert.ok(cheer.includes('view.play("level", 1.15)'));
-  const beam = html.slice(html.indexOf("drawBeam:"), html.indexOf("drawPacer:"));
+  const beam = html.slice(html.indexOf("drawBeam:"), html.indexOf("floorKind:"));
   assert.ok(beam.includes("beamDraw"));
   assert.ok(beam.includes('style === "pulse"'));
 
@@ -1117,8 +1126,10 @@ test("shared tilt steers from the plank baseline", async function () {
   assert.ok(read("games/shared/tilt.js").includes('LAYOUT_KEY = "games.settings.layout"'));
   assert.ok(fs.readFileSync(path.join(root, "games/shared/tilt.js"), "utf8").includes('btn.type = "button"'));
 
-  assert.equal(modesMod.clockParts("free", 192, 60).text, "Elapsed ▲ 03:12");
-  assert.equal(modesMod.clockParts("timed", 15, 60).text, "Remaining ▼ 00:45");
+  assert.equal(modesMod.clockParts("free", 192, 60).text, "03:12");
+  assert.equal(modesMod.clockParts("timed", 15, 60).text, "00:45");
+  assert.equal(modesMod.clockParts("timed", 52, 60).className, "clock-down clock-low");
+  assert.equal(modesMod.clockParts("timed", 15, 60).className, "clock-down");
   assert.equal(modesMod.clockParts("timed", 60, 60).done, true);
   assert.equal(modesMod.modeName("free", 60), "Free Play");
   assert.equal(modesMod.modeName("timed", 60), "Timed 1 min");
@@ -2079,11 +2090,12 @@ test("core pilot shifts biomes and paces the saved personal best", async functio
   assert.ok(game.includes('snapshotPersonalBest(readBest(personalBestKey(readGameSettings("core-pilot"))))'));
   assert.ok(game.includes("biomeMix(age, reducedMotion)"));
   assert.ok(game.indexOf("drawBiome(ctx, view, mix)") < game.indexOf("drawStars(ctx, view, mix)"));
-  assert.ok(game.indexOf("drawBanner(ctx, view)") < game.indexOf("drawPacer(ctx, view)"));
+  assert.equal(game.includes("drawPacer(ctx, view)"), false);
+  assert.equal(game.includes("function drawPacer("), false);
   assert.ok(game.indexOf("noteBest(view)") < game.indexOf("draw(view)"));
   assert.ok(game.includes("30s! +50"));
   assert.ok(game.includes("METEOR RUSH · 2× ORBS"));
-  assert.ok(game.includes("NEW BEST!"));
+  assert.ok(shell.includes("New Best"));
 
   function fnBody(source, name) {
     const marker = "function " + name + "(";
@@ -2113,8 +2125,6 @@ test("core pilot shifts biomes and paces the saved personal best", async functio
   assert.ok(cheer.includes("view.fx.burst"));
   assert.ok(cheer.includes('view.play("level", 1.15)'));
   assert.ok(fnBody(game, "noteBest").includes("if (!next.fresh) return"));
-  assert.ok(fnBody(game, "drawPacer").includes("NEW BEST!"));
-  assert.ok(fnBody(game, "drawBestCallout").includes("NEW BEST!"));
   assert.ok(fnBody(game, "biomeMix").includes("!reduced"));
 
   const api = new Function(
@@ -2599,9 +2609,17 @@ test("shared hud shows score and best in one pill", function () {
   assert.equal(shell.includes('<p class="hud-stat">Best <span id="best">None yet</span></p>'), false);
   assert.ok(shell.includes("cachedBest"));
   assert.ok(shell.includes("function paintHud("));
+  assert.ok(shell.includes('id="hudPb"'));
+  assert.ok(shell.includes('id="hudPbFill"'));
+  assert.ok(shell.includes("hudPb !== pct"));
+  assert.ok(shell.includes("New Best"));
   assert.ok(css.includes(".hud-now"));
   assert.ok(css.includes(".hud-best"));
+  assert.ok(css.includes(".hud-pb"));
+  assert.ok(css.includes(".hud-stat.is-best"));
   assert.ok(css.includes("#score.score-pop"));
+  assert.equal(read("games/core-pilot/index.html").includes("drawPacer(ctx, view)"), false);
+  assert.equal(read("games/marble-maze/index.html").includes("drawPacer"), false);
 });
 
 test("core pilot theme picker lives on the play screen", function () {
@@ -2632,6 +2650,8 @@ test("core pilot theme picker lives on the play screen", function () {
   assert.ok(game.includes("drawLantern"));
   assert.ok(game.includes("drawMine"));
   assert.ok(game.includes("drawOcean"));
+  assert.ok(game.includes("preview: function"));
+  assert.ok(shell.includes("randomPreview"));
   assert.equal(game.includes("<button"), false);
   assert.equal(game.includes("const ORB_POINTS = 50"), true);
   assert.ok(game.includes("420 * tune.boost"));
