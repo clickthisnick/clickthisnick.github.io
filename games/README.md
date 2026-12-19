@@ -35,7 +35,7 @@ Import these from the game page. Paths start with `/games/shared/` so they resol
 - `audio.js` makes the short Web Audio tones (`catch`, `hit`, `beep`, `go`, `level`, `miss`, `whoosh`, and `tick(hz)`). `play(name, pitch)` scales a tone. The audio context is only created inside a pointerdown, touchstart, or click (Play, the speaker button, or any later tap), never before a gesture. That unlock resumes a `suspended` or `interrupted` context, plays a silent buffer, and sets `navigator.audioSession.type` to `playback` when the API exists so iOS Safari is not silenced by the mute switch. The mute choice is stored at `games.settings.sound` (`off` or `on`), shared by every game. Use `view.play(name)` for an extra sound.
 - `haptics.js` is an optional `navigator.vibrate()` pulse: light on a positive event, heavier on a hit. The start screen has a haptics toggle stored at `games.settings.haptics`. Where vibrate is missing (iOS Safari) or throws, the call is a no-op.
 - `tuning.js` holds `DEFAULT_TUNING`. Every game uses it. `OVERRIDES` is a small per-slug map for the few numbers that should differ. `sensitivity` is `1` and `sensitivityY` is `1.8`. Left/right tilt in `tilt.js` is full at 14° (`deadZone` 1.5° plus `rangeX` 12.5°). Up/down is full at about 9.3° (`rangeY` 14° with `sensitivityY` 1.8). Trace is the only override: `sensitivityX` 1.93 so a position cursor still saturates at ±8°. The speed ramp lives there too: `power` 1.8, `dead` 0.06, `accel` 1.15, `brake` 5.5, `boost` 2.5, `cruise` 2.4. A full stick is full speed; the power curve keeps a half stick near a quarter of that speed.
-- `modes.js` builds the Free Play count-up and Timed count-down clock (`Elapsed ▲` / `Remaining ▼`).
+- `modes.js` builds the Free Play count-up and Timed count-down clock. The visible time is `03:12`; the accessible name is `Elapsed` or `Time left`.
 - `best.js` reads and writes `games.<slug>.best.free` and `games.<slug>.best.timed.<seconds>`. The first finished score is stored even when it is 0 or negative.
 - `menu.js` keeps the games list in portrait until a game opens. `shell.js` calls `markGameOpened()` for every tilt game, including Core Pilot, which stores the time at `games.settings.consoleAt`. For the next two hours `readConsoleRotation()` returns the last rotation (`games.settings.console`), and opening another game restarts the window. With no time stored, a missing or corrupt time, a time in the future, or two hours gone, the list is portrait again. The list's own Rotate button still turns it for the current visit.
 - `menu.js` stores each game at `games.<slug>.settings`. A game with no record yet inherits `games.settings.mode`, `games.settings.duration`, and `games.settings.layout` (`left` is 90°, `right` is 270°). `settingsSummary` renders a line such as `Timed 60s · Rotated 90°`.
@@ -84,7 +84,7 @@ document.getElementById("recenterBtn").addEventListener("click", () => tilt.rece
 function frame(mode, elapsed, duration) {
   const stick = tilt.read(); // stick.x and stick.y are -1..1
   const clock = clockParts(mode, elapsed, duration);
-  clock.text; // "Elapsed ▲ 03:12" or "Remaining ▼ 00:45"
+  clock.text; // "03:12" or "00:45"
 }
 ```
 
@@ -103,9 +103,9 @@ Portrait and landscape both have to work.
 
 Two modes, chosen on the start screen before play:
 
-- **Free Play** has no limit. The clock counts up from `00:00`. Label it like `Elapsed ▲ 03:12`. The player stops it by tapping the playfield and choosing End game.
-- **Timed** counts down from a duration the player picks (1, 2, 3, and 5 minutes is the set Core Pilot uses; default 1). Label it like `Remaining ▼ 00:45`. It ends at `00:00`.
-- The direction has to be obvious without reading carefully. Use the word (`Elapsed` or `Remaining`), the arrow (`▲` up, `▼` down), and a different color for each direction. Color alone is not enough.
+- **Free Play** has no limit. The clock counts up from `00:00` and shows the time alone, such as `03:12`. The player stops it by tapping the playfield and choosing End game.
+- **Timed** counts down from a duration the player picks (1, 2, 3, and 5 minutes is the set Core Pilot uses; default 1). It shows the time left, such as `00:45`, and ends at `00:00`. The last 10 seconds use a quiet amber cue on the same dark pill.
+- The clock pill matches the score pill. Screen readers still hear `Elapsed` or `Time left` with the time.
 
 Best scores:
 
@@ -126,7 +126,7 @@ No remote script, image, or stylesheet.
 - [ ] `games/<slug>/index.html` calls `mountGame` from `/games/shared/shell.js`, or imports tilt, modes, and best itself.
 - [ ] The game is a card on `games/index.html` with name, description, exercise, and `data-best-prefix`.
 - [ ] Portrait and landscape both work, and a live resize does not wipe the session.
-- [ ] Free Play counts up (`Elapsed ▲`) and Timed counts down (`Remaining ▼`) in a different color.
+- [ ] Free Play counts up and Timed counts down. The HUD shows the time alone on a dark pill.
 - [ ] Best scores use `games.<slug>.best.free` and `games.<slug>.best.timed.<seconds>`.
 - [ ] A mistake is a penalty, not a game over.
 - [ ] Every button has `type="button"`.
@@ -171,8 +171,8 @@ Replace `SLUG` and the copy, then fill in the playfield.
     padding: max(8px, env(safe-area-inset-top)) 10px 8px;
     pointer-events: none;
   }
-  .clock-up { color: #04241f; background: #7dffe8; }
-  .clock-down { color: #2a1600; background: #ffb020; }
+  .clock-up, .clock-down { color: #f4f7ff; background: rgba(10, 12, 24, 0.55); }
+  .clock-low { color: #ffe2a0; }
   .clock-up, .clock-down {
     border-radius: 999px;
     padding: 6px 12px;
@@ -193,7 +193,7 @@ Replace `SLUG` and the copy, then fill in the playfield.
 <div id="hud">
   <p>Score <span id="score">0</span></p>
   <p>Best <span id="best">None yet</span></p>
-  <p id="clock" class="clock-up">Elapsed ▲ 00:00</p>
+  <p id="clock" class="clock-up">00:00</p>
   <button type="button" id="endBtn" hidden>End</button>
 </div>
 <div id="startScreen">
@@ -209,7 +209,7 @@ Replace `SLUG` and the copy, then fill in the playfield.
     <button type="button" data-seconds="180">3 min</button>
     <button type="button" data-seconds="300">5 min</button>
   </div>
-  <p id="clockPreview" class="clock-up">Elapsed ▲ 00:00</p>
+  <p id="clockPreview" class="clock-up">00:00</p>
   <p>Best <span id="startBest">None yet</span></p>
   <button type="button" id="startBtn">Start</button>
   <a href="/games/">All games</a>
