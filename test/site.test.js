@@ -2613,6 +2613,10 @@ test("core pilot theme picker lives on the play screen", function () {
   assert.ok(shell.includes('data-theme="pirate"'));
   assert.ok(shell.includes('data-theme="diver"'));
   assert.ok(shell.includes('data-theme="dino"'));
+  assert.ok(shell.includes('data-theme="random"'));
+  assert.ok(shell.includes('value === "random"'));
+  assert.ok(shell.includes("applyRoundTheme()"));
+  assert.ok(shell.includes("lastPlayTheme"));
   assert.equal(shell.includes("hudThemeBtn"), false);
   assert.equal(css.includes("#hudThemeBtn"), false);
   assert.ok(shell.includes("games.core-pilot.theme"));

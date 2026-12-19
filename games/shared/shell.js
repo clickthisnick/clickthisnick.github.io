@@ -140,7 +140,7 @@ export function mountGame(opts) {
     '<button type="button" id="startBtn" class="play-btn">Play</button>' +
     '<button type="button" id="soundBtn" class="sound-btn" aria-pressed="true" aria-label="Sound on"></button>' +
     '<button type="button" id="hapticBtn" class="haptic-btn" aria-pressed="true" aria-label="Haptics on"></button></div></div>' +
-    '<div class="start-options"><p id="gameBlurb"></p><div id="themePick" class="choices" role="group" aria-label="Theme" hidden><button type="button" data-theme="space" aria-pressed="true">Space</button><button type="button" data-theme="pirate" aria-pressed="false">Pirate</button><button type="button" data-theme="diver" aria-pressed="false" aria-label="Deep Sea Diver">Deep Sea</button><button type="button" data-theme="dino" aria-pressed="false" aria-label="Dinosaur">Dinosaur</button></div><div id="optionChips"></div></div></div>' +
+    '<div class="start-options"><p id="gameBlurb"></p><div id="themePick" class="choices" role="group" aria-label="Theme" hidden><button type="button" data-theme="space" aria-pressed="true">Space</button><button type="button" data-theme="pirate" aria-pressed="false">Pirate</button><button type="button" data-theme="diver" aria-pressed="false" aria-label="Deep Sea Diver">Deep Sea</button><button type="button" data-theme="dino" aria-pressed="false" aria-label="Dinosaur">Dinosaur</button><button type="button" data-theme="random" aria-pressed="false">Random</button></div><div id="optionChips"></div></div></div>' +
     '<div id="countOverlay" class="count-overlay" hidden><p id="countNum">3</p></div>' +
     '<div id="hud" hidden aria-hidden="true">' +
     '<p class="hud-stat" id="hudScore"><span class="hud-now"><span class="hud-label">Score</span> <span id="score">0</span></span><span class="hud-best"><span class="hud-label">Best</span> <span id="best">None yet</span></span></p>' +
@@ -191,30 +191,42 @@ export function mountGame(opts) {
   const clockArrow = document.getElementById("clockArrow");
   const clockTime = document.getElementById("clockTime");
   const hud = document.getElementById("hud");
+  let applyRoundTheme = function () {};
   if (slug === "core-pilot") {
     const themePick = document.getElementById("themePick");
     themePick.hidden = false;
     const themeKey = "games.core-pilot.theme";
+    const playThemes = ["space", "pirate", "diver", "dino"];
+    function knownTheme(value) {
+      return value === "pirate" || value === "diver" || value === "dino" || value === "random" ? value : "space";
+    }
     function readTheme() {
-      try {
-        const saved = localStorage.getItem(themeKey);
-        return saved === "pirate" || saved === "diver" || saved === "dino" ? saved : "space";
-      } catch (err) { return "space"; }
+      try { return knownTheme(localStorage.getItem(themeKey)); }
+      catch (err) { return "space"; }
     }
     let themeNow = readTheme();
+    let lastPlayTheme = "";
     function paintTheme() {
-      document.documentElement.setAttribute("data-pilot-theme", themeNow);
+      if (themeNow !== "random") document.documentElement.setAttribute("data-pilot-theme", themeNow);
       const buttons = themePick.querySelectorAll("button");
       for (let i = 0; i < buttons.length; i++) {
         buttons[i].setAttribute("aria-pressed", buttons[i].getAttribute("data-theme") === themeNow ? "true" : "false");
       }
     }
+    applyRoundTheme = function () {
+      let play = themeNow;
+      if (themeNow === "random") {
+        const pool = lastPlayTheme ? playThemes.filter(function (name) { return name !== lastPlayTheme; }) : playThemes;
+        play = pool[Math.floor(Math.random() * pool.length)];
+      }
+      lastPlayTheme = play;
+      document.documentElement.setAttribute("data-pilot-theme", play);
+    };
     paintTheme();
     themePick.addEventListener("click", function (e) {
       const btn = e.target && e.target.closest && e.target.closest("button");
       if (!btn) return;
-      const next = btn.getAttribute("data-theme");
-      themeNow = next === "pirate" || next === "diver" || next === "dino" ? next : "space";
+      themeNow = knownTheme(btn.getAttribute("data-theme"));
       try { localStorage.setItem(themeKey, themeNow); }
       catch (err) { /* keep the in-visit theme even if storage is blocked */ }
       paintTheme();
@@ -701,6 +713,7 @@ export function mountGame(opts) {
     mode = locked.mode;
     duration = locked.duration;
     startScreen.hidden = true;
+    applyRoundTheme();
     engage(false).then(function () {
       audio.unlock();
       resize();

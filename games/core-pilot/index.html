@@ -28,7 +28,7 @@ function pilotTheme() {
   if (attr === "pirate" || attr === "space" || attr === "diver" || attr === "dino") return attr;
   try {
     const saved = localStorage.getItem(THEME_KEY);
-    if (saved === "pirate" || saved === "diver" || saved === "dino") return saved;
+    if (saved === "pirate" || saved === "diver" || saved === "dino" || saved === "space") return saved;
   } catch (err) { /* private mode */ }
   return "space";
 }
