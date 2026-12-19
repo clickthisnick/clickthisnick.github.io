@@ -2588,3 +2588,23 @@ test("marble maze gates, floors, portals, bumpers, and the daily board", async f
   assert.ok(html.includes('boardMode === "daily"'));
   assert.ok(read("games/shared/menu.js").includes('choices: [["random", "Random"], ["daily", "Daily"]]'));
 });
+
+test("core pilot hud switches space and pirate skins", function () {
+  const shell = read("games/shared/shell.js");
+  const game = read("games/core-pilot/index.html");
+  const css = read("games/shared/game.css");
+  assert.ok(shell.includes("hudThemeBtn"));
+  assert.ok(shell.includes('themeBtn.type = "button"'));
+  assert.ok(shell.includes("games.core-pilot.theme"));
+  assert.ok(game.includes("games.core-pilot.theme"));
+  assert.ok(game.includes("function sea("));
+  assert.ok(game.includes("drawPirateShip"));
+  assert.ok(game.includes("drawDoubloon"));
+  assert.ok(game.includes("drawLantern"));
+  assert.ok(game.includes("drawMine"));
+  assert.ok(game.includes("drawOcean"));
+  assert.ok(css.includes("#hudThemeBtn"));
+  assert.equal(game.includes("<button"), false);
+  assert.equal(game.includes("const ORB_POINTS = 50"), true);
+  assert.ok(game.includes("420 * tune.boost"));
+});

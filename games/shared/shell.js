@@ -197,6 +197,34 @@ export function mountGame(opts) {
   const clockArrow = document.getElementById("clockArrow");
   const clockTime = document.getElementById("clockTime");
   const hud = document.getElementById("hud");
+  if (slug === "core-pilot") {
+    const themeBtn = document.createElement("button");
+    themeBtn.type = "button";
+    themeBtn.id = "hudThemeBtn";
+    themeBtn.className = "hud-theme";
+    hud.insertBefore(themeBtn, document.getElementById("hudSoundBtn"));
+    const themeKey = "games.core-pilot.theme";
+    function readTheme() {
+      try { return localStorage.getItem(themeKey) === "pirate" ? "pirate" : "space"; }
+      catch (err) { return "space"; }
+    }
+    let themeNow = readTheme();
+    function paintTheme() {
+      const pirate = themeNow === "pirate";
+      document.documentElement.setAttribute("data-pilot-theme", themeNow);
+      themeBtn.textContent = pirate ? "Pirate" : "Space";
+      themeBtn.setAttribute("aria-pressed", pirate ? "true" : "false");
+      themeBtn.setAttribute("aria-label", pirate ? "Theme Pirate" : "Theme Space");
+      themeBtn.title = pirate ? "Theme Pirate" : "Theme Space";
+    }
+    paintTheme();
+    themeBtn.addEventListener("click", function () {
+      themeNow = themeNow === "pirate" ? "space" : "pirate";
+      try { localStorage.setItem(themeKey, themeNow); }
+      catch (err) { /* keep the in-visit theme even if storage is blocked */ }
+      paintTheme();
+    });
+  }
   const startScreen = document.getElementById("startScreen");
   const pauseSheet = document.getElementById("pauseSheet");
   const summaryScreen = document.getElementById("summaryScreen");
@@ -220,6 +248,7 @@ export function mountGame(opts) {
   let misses = 0;
   let hitstop = 0;
   let scoreToken = 0;
+  let hudScore = 0;
 
   function spot(x, y) {
     return {
@@ -509,6 +538,9 @@ export function mountGame(opts) {
 
   function begin() {
     view.score = 0;
+    hudScore = 0;
+    scoreEl.textContent = "0";
+    scoreEl.classList.remove("score-pop");
     breakCombo();
     bestStreak = 0;
     hits = 0;
@@ -558,7 +590,15 @@ export function mountGame(opts) {
       else elapsedMs += dt * 1000;
       const parts = clockParts(mode, elapsedMs / 1000, duration);
       paintClock(parts, clockEl, clockLabel, clockArrow, clockTime);
-      scoreEl.textContent = String(view.score);
+      if (view.score !== hudScore) {
+        scoreEl.textContent = String(view.score);
+        if (view.score > hudScore && !prefersReducedMotion()) {
+          scoreEl.classList.remove("score-pop");
+          void scoreEl.offsetWidth;
+          scoreEl.classList.add("score-pop");
+        }
+        hudScore = view.score;
+      }
       showBest(bestEl, slug, mode, duration, extra());
       if (parts.done && !frozen) {
         finish();
