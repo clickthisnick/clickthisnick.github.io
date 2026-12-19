@@ -49,6 +49,41 @@ export function writeBest(key, value, storage) {
   }
 }
 
+export function restoreBest(key, prev, storage) {
+  if (prev == null) {
+    memory.delete(key);
+    const store = storeOf(storage);
+    if (!store) return;
+    try { store.removeItem(key); } catch (err) { /* storage blocked */ }
+    return;
+  }
+  writeBest(key, prev, storage);
+}
+
+function listKeys(store) {
+  const keys = [];
+  if (!store) return keys;
+  if (typeof store.key === "function" && typeof store.length === "number") {
+    for (let i = 0; i < store.length; i++) keys.push(store.key(i));
+    return keys;
+  }
+  return keys;
+}
+
+/** Drop every saved best for this game, including Free Play and each Timed length. */
+export function clearGameBests(slug, storage) {
+  const prefix = "games." + slug + ".best.";
+  for (const key of Array.from(memory.keys())) {
+    if (String(key).indexOf(prefix) === 0) memory.delete(key);
+  }
+  const store = storeOf(storage);
+  if (!store) return;
+  try {
+    const drop = listKeys(store).filter(function (key) { return key && key.indexOf(prefix) === 0; });
+    for (let i = 0; i < drop.length; i++) store.removeItem(drop[i]);
+  } catch (err) { /* storage blocked */ }
+}
+
 /**
  * The first finished score is the best, including 0 and negatives.
  * A later score replaces it only when it is higher.

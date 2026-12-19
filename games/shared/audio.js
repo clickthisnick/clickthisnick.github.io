@@ -66,6 +66,12 @@ export const SOUNDS = {
   ],
   finale: [
     { at: 0, len: 0.05, hz: 740, type: "square", vol: 0.045 }
+  ],
+  chain: [
+    { at: 0, len: 0.08, hz: 659, type: "triangle", vol: 0.13 },
+    { at: 0.07, len: 0.08, hz: 784, type: "triangle", vol: 0.13 },
+    { at: 0.14, len: 0.1, hz: 988, type: "sine", vol: 0.13 },
+    { at: 0.22, len: 0.18, hz: 1318, type: "sine", vol: 0.12 }
   ]
 };
 

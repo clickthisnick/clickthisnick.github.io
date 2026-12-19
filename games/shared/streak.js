@@ -122,3 +122,17 @@ export function plankSummary(storage, when) {
     weekLabel: formatWeek(week)
   };
 }
+
+export function snapshotPlank(storage) {
+  return Object.assign({}, readDays(storage));
+}
+
+export function restorePlank(days, storage) {
+  writeDays(days && typeof days === "object" ? days : {}, storage);
+}
+
+export function clearPlank(storage) {
+  const store = storeOf(storage);
+  if (!store) return;
+  try { store.removeItem(PLANK_KEY); } catch (err) { /* storage blocked */ }
+}

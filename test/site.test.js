@@ -334,7 +334,7 @@ test("playfield tap pauses and end game uses the summary", async function () {
 
 test("rounds recenter after the 3-2-1 countdown", function () {
   const shell = read("games/shared/shell.js");
-  const playStart = shell.indexOf('getElementById("startBtn").addEventListener("click"');
+  const playStart = shell.indexOf("function startRound(");
   const againStart = shell.indexOf('getElementById("againBtn").addEventListener("click"');
   assert.ok(playStart !== -1 && againStart > playStart);
   const play = shell.slice(playStart, againStart);
@@ -344,6 +344,8 @@ test("rounds recenter after the 3-2-1 countdown", function () {
   assert.ok(engageFn.includes("if (recenter) tilt.recenter()"));
   assert.ok(play.includes("engage(false)"), "Play starts sensors without capturing the baseline yet");
   assert.equal(play.includes("engage(true)"), false);
+  assert.ok(shell.includes('getElementById("startBtn").addEventListener("click"'));
+  assert.ok(shell.includes("startRound();"));
 
   const countdown = play.indexOf("runCountdown(");
   const beep = play.indexOf('audio.play("beep")', countdown);
@@ -356,7 +358,8 @@ test("rounds recenter after the 3-2-1 countdown", function () {
   assert.equal(play.slice(0, countdown).includes("tilt.recenter()"), false, "recenter does not run before the countdown");
 
   assert.ok(shell.includes('bindSheet(document.getElementById("recenterBtn"), function () { tilt.recenter(); })'));
-  assert.ok(shell.includes('getElementById("againBtn").addEventListener("click", showStart)'), "Play again returns to Play, which recenters after the countdown");
+  assert.ok(shell.includes('if (slug === "core-pilot") startRound("same");'), "Core Pilot Play again replays the theme just flown");
+  assert.ok(shell.includes("else showStart();"), "other games still return to Play, which recenters after the countdown");
   const recenterFn = read("games/shared/tilt.js");
   const bodyStart = recenterFn.indexOf("function recenter()");
   const body = recenterFn.slice(bodyStart, recenterFn.indexOf("function onDevice(", bodyStart));
@@ -1339,6 +1342,8 @@ test("tilt speed builds, then stops without overshoot", async function () {
 function memoryStorage() {
   const data = new Map();
   return {
+    get length() { return data.size; },
+    key(i) { return Array.from(data.keys())[i] || null; },
     getItem(key) { return data.has(key) ? data.get(key) : null; },
     setItem(key, value) { data.set(key, String(value)); },
     removeItem(key) { data.delete(key); },
@@ -2089,7 +2094,8 @@ test("core pilot shifts biomes and paces the saved personal best", async functio
 
   assert.ok(game.includes('import { bestKey, readBest } from "/games/shared/best.js"'));
   assert.ok(game.includes('import { readGameSettings } from "/games/shared/menu.js"'));
-  assert.ok(shell.includes('import { bestKey, readBest, recordScore } from "./best.js"'));
+  assert.ok(shell.includes('from "./best.js"'));
+  assert.ok(shell.includes("recordScore"));
   assert.ok(game.includes('snapshotPersonalBest(readBest(personalBestKey(readGameSettings("core-pilot"))))'));
   assert.ok(game.includes("biomeMix(age, reducedMotion)"));
   assert.ok(game.indexOf("drawBiome(ctx, view, mix)") < game.indexOf("drawStars(ctx, view, mix)"));
@@ -2634,7 +2640,9 @@ test("core pilot theme picker lives on the play screen", function () {
   assert.ok(shell.includes('new Option("Random", "random")'));
   assert.ok(shell.includes('"Cyberpunk Neon"'));
   assert.ok(shell.includes('"Midnight Express"'));
-  assert.ok(shell.includes("applyRoundTheme()"));
+  assert.ok(shell.includes("applyRoundTheme(themePick)"));
+  assert.ok(shell.includes('id="randomAgainBtn"'));
+  assert.ok(shell.includes('startRound("random")'));
   assert.ok(shell.includes("lastPlayTheme"));
   assert.equal(shell.includes("hudThemeBtn"), false);
   assert.equal(css.includes("#hudThemeBtn"), false);
@@ -2731,4 +2739,69 @@ test("core pilot themes each have a compact music score", async function () {
   assert.ok(game.includes("trailClear"));
   assert.ok(game.includes("hazardNear"));
 });
+
+test("oblique trail chains reward in-order collects and never block a grab", function () {
+  const game = read("games/core-pilot/index.html");
+  assert.ok(game.includes("function trailStep("));
+  assert.ok(game.includes("CHAIN! +"));
+  assert.ok(game.includes("drawTrailTarget"));
+  assert.ok(game.includes("noteTrailCollect"));
+
+  function fnBody(source, name) {
+    const marker = "function " + name + "(";
+    const start = source.indexOf(marker);
+    assert.ok(start !== -1, marker);
+    const brace = source.indexOf("{", start);
+    let depth = 0;
+    for (let i = brace; i < source.length; i++) {
+      if (source[i] === "{") depth += 1;
+      else if (source[i] === "}") {
+        depth -= 1;
+        if (depth === 0) return source.slice(start, i + 1);
+      }
+    }
+    assert.fail("no end for " + name);
+  }
+
+  const trailStep = new Function(fnBody(game, "trailStep") + "\nreturn trailStep;")();
+  const chain = { next: 0, count: 3, live: true };
+  assert.deepEqual(trailStep(chain, 0), { next: 1, complete: false, broken: false, advanced: true });
+  chain.next = 1;
+  assert.deepEqual(trailStep(chain, 2), { next: 1, complete: false, broken: true, advanced: false });
+  chain.next = 2;
+  assert.deepEqual(trailStep(chain, 2), { next: 3, complete: true, broken: false, advanced: true });
+  assert.equal(game.includes("view.add(pts, orb.x, orb.y, color)"), true);
+});
+
+test("discarding a run and resetting stats restore saved bests and plank history", async function () {
+  const bestMod = await import(pathToFileURL(path.join(root, "games/shared/best.js")).href);
+  const streak = await import(pathToFileURL(path.join(root, "games/shared/streak.js")).href);
+  const storage = memoryStorage();
+  const day = (iso) => new Date(iso + "T12:00:00");
+  bestMod.recordScore("core-pilot", "free", 60, 40, storage);
+  streak.recordPlank(30, storage, day("2026-12-18"));
+  const snapBest = bestMod.readBest("games.core-pilot.best.free", storage);
+  const snapPlank = streak.snapshotPlank(storage);
+  bestMod.recordScore("core-pilot", "free", 60, 90, storage);
+  streak.recordPlank(25, storage, day("2026-12-19"));
+  assert.equal(bestMod.readBest("games.core-pilot.best.free", storage), 90);
+  bestMod.restoreBest("games.core-pilot.best.free", snapBest, storage);
+  streak.restorePlank(snapPlank, storage);
+  assert.equal(bestMod.readBest("games.core-pilot.best.free", storage), 40);
+  assert.equal(streak.plankSummary(storage, day("2026-12-19")).week, 30);
+  bestMod.recordScore("marble-maze", "free", 60, 12, storage);
+  bestMod.clearGameBests("core-pilot", storage);
+  streak.clearPlank(storage);
+  assert.equal(bestMod.readBest("games.core-pilot.best.free", storage), null);
+  assert.equal(bestMod.readBest("games.marble-maze.best.free", storage), 12);
+  assert.equal(streak.plankSummary(storage, day("2026-12-19")).week, 0);
+  const shell = read("games/shared/shell.js");
+  assert.ok(shell.includes('id="discardRunBtn"'));
+  assert.ok(shell.includes('id="resetStatsBtn"'));
+  assert.ok(shell.includes("Tap again to reset"));
+  assert.ok(shell.includes("Run discarded"));
+  assert.ok(shell.includes("snapshotPlank"));
+  assert.ok(shell.includes("restoreBest"));
+});
+
 

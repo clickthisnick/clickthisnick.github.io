@@ -421,6 +421,47 @@ button:focus-visible, a:focus-visible { outline: 3px solid #fff; outline-offset:
   min-width: 0;
   max-width: 100%;
 }
+.summary-replay {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+.summary-replay button {
+  flex: 0 0 auto;
+  min-width: 132px;
+  min-height: 48px;
+  white-space: nowrap;
+}
+#randomAgainBtn {
+  color: #f4f7ff;
+  background: rgba(12, 16, 32, 0.88);
+  box-shadow: none;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+}
+.summary-tools {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 4px 14px;
+}
+.stat-link {
+  min-width: 0;
+  min-height: 44px;
+  padding: 6px 8px;
+  color: #9ad7ff;
+  background: transparent;
+  box-shadow: none;
+  font-size: 16px;
+  font-weight: 700;
+}
+.stat-link:disabled {
+  color: #8aa0b8;
+  opacity: 0.8;
+}
 .summary-card { width: min(100%, 40rem); }
 #summaryScreen .summary-copy { gap: 8px; }
 #summaryScreen .stat-strip {
@@ -591,12 +632,14 @@ button:focus-visible, a:focus-visible { outline: 3px solid #fff; outline-offset:
   #summaryScreen .clock-up,
   #summaryScreen .clock-down { padding: 2px 8px; }
   #summaryScreen .primary,
-  #summaryScreen .back-link {
+  #summaryScreen .back-link,
+  #summaryScreen #randomAgainBtn {
     min-height: 48px;
-    min-width: 148px;
+    min-width: 132px;
     padding: 8px 16px;
     font-size: 17px;
   }
+  #summaryScreen .summary-replay { flex-direction: row; width: auto; }
 }
 #stage[data-layout="90"] #summaryScreen,
 #stage[data-layout="270"] #summaryScreen {
@@ -639,9 +682,15 @@ button:focus-visible, a:focus-visible { outline: 3px solid #fff; outline-offset:
 #stage[data-layout="90"] #summaryScreen .primary,
 #stage[data-layout="270"] #summaryScreen .primary,
 #stage[data-layout="90"] #summaryScreen .back-link,
-#stage[data-layout="270"] #summaryScreen .back-link {
+#stage[data-layout="270"] #summaryScreen .back-link,
+#stage[data-layout="90"] #summaryScreen #randomAgainBtn,
+#stage[data-layout="270"] #summaryScreen #randomAgainBtn {
   min-height: 48px;
-  min-width: 148px;
+  min-width: 132px;
   padding: 8px 16px;
   font-size: 17px;
 }
+#stage[data-layout="90"] #summaryScreen .summary-replay,
+#stage[data-layout="270"] #summaryScreen .summary-replay { flex-direction: column; width: auto; }
+#stage[data-layout="90"] #summaryScreen .summary-replay button,
+#stage[data-layout="270"] #summaryScreen .summary-replay button { width: 148px; }

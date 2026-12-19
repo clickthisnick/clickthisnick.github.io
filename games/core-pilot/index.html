@@ -38,6 +38,8 @@ function dive() { return pilotTheme() === "diver"; }
 function rex() { return pilotTheme() === "dino"; }
 const HIT_PENALTY = 100;
 const ORB_POINTS = 50;
+const CHAIN_BONUS = 100;
+const CHAIN_SCALE = [523, 587, 659, 698, 784, 880, 988, 1046];
 const GOLD_POINTS = 150;
 const GOLD_LIFE = 4.5;
 const ORB_URGENT = 2.5;
@@ -119,6 +121,7 @@ let pbBeaten = false;
 let bestCallout = 0;
 let pickupFlip = 0;
 let trailSerial = 1;
+let trailChains = {};
 let live = null;
 
 function scaleList(list, sx, sy) {
@@ -479,8 +482,18 @@ function makeOrb(x, y, gold, life) {
     life: span,
     maxLife: span,
     gold: !!gold,
-    trail: 0
+    trail: 0,
+    order: 0
   };
+}
+
+function trailStep(chain, order) {
+  if (!chain || !chain.live) return { next: chain ? chain.next : 0, complete: false, broken: false, advanced: false };
+  if (order === chain.next) {
+    const next = chain.next + 1;
+    return { next: next, complete: next >= chain.count, broken: false, advanced: true };
+  }
+  return { next: chain.next, complete: false, broken: true, advanced: false };
 }
 
 function spawnOrb(view) {
@@ -553,11 +566,51 @@ function spawnTrail(view) {
   }
   if (!pts) pts = trailPoints(view, count, clampPlayY(view, view.h * 0.46), amp * 0.7, dir, fromRight);
   const id = trailSerial++;
+  trailChains[id] = { next: 0, count: pts.length, live: true, fade: 1 };
   for (let i = 0; i < pts.length; i++) {
     const orb = makeOrb(pts[i].x, pts[i].y, false, 8.2);
     orb.trail = id;
     orb.order = i;
     orbs.push(orb);
+  }
+}
+
+function fadeTrailChain(id) {
+  const chain = trailChains[id];
+  if (!chain) return;
+  chain.live = false;
+}
+
+function noteTrailCollect(view, orb) {
+  if (!orb.trail) return;
+  const chain = trailChains[orb.trail];
+  const step = trailStep(chain, orb.order);
+  if (!chain) return;
+  if (step.broken) {
+    fadeTrailChain(orb.trail);
+    return;
+  }
+  if (!step.advanced) return;
+  chain.next = step.next;
+  const hz = CHAIN_SCALE[Math.min(CHAIN_SCALE.length - 1, orb.order)];
+  if (view.play) view.play("catch", hz / 660);
+  if (!step.complete) return;
+  chain.live = false;
+  chain.fade = 0;
+  view.set(view.score + CHAIN_BONUS);
+  view.fx.burst(orb.x, orb.y, PALETTE.amber, 22);
+  view.fx.burst(orb.x, orb.y, PALETTE.mint, 12);
+  view.fx.pop(orb.x, orb.y - 28, "CHAIN! +" + CHAIN_BONUS, PALETTE.amber, 1.3);
+  if (view.play) view.play("chain");
+}
+
+function stepTrailChains(dt) {
+  for (const id of Object.keys(trailChains)) {
+    const chain = trailChains[id];
+    if (!chain.live && chain.fade > 0) chain.fade = Math.max(0, chain.fade - dt * 2.4);
+    let alive = 0;
+    for (let i = 0; i < orbs.length; i++) if (orbs[i].trail === Number(id) || orbs[i].trail === id) alive += 1;
+    if (!alive && chain.fade <= 0) delete trailChains[id];
   }
 }
 
@@ -634,6 +687,7 @@ function collectOrb(view, orb) {
   spawnCollectFx(orb.x, orb.y, color, ship.vx, ship.vy);
   orbsGot += 1;
   rememberCombo(view);
+  noteTrailCollect(view, orb);
   if (!orb.gold) return;
   view.fx.burst(orb.x, orb.y, PALETTE.amber, 22);
   view.fx.burst(orb.x, orb.y, PALETTE.ink, 8);
@@ -1534,6 +1588,10 @@ function drawTrailLinks(ctx) {
   groups.forEach(function (list) {
     if (list.length < 2) return;
     list.sort(function (a, b) { return (a.order || 0) - (b.order || 0); });
+    const chain = trailChains[list[0].trail];
+    const fade = chain ? chain.fade : 0;
+    ctx.strokeStyle = sea() ? rgba("#f0c14a", 0.45) : rgba(PALETTE.mint, 0.38);
+    ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.moveTo(list[0].x, list[0].y);
     for (let i = 1; i < list.length; i++) {
@@ -1543,7 +1601,47 @@ function drawTrailLinks(ctx) {
     }
     ctx.lineTo(list[list.length - 1].x, list[list.length - 1].y);
     ctx.stroke();
+    if (!chain || fade <= 0) return;
+    const remain = list.filter(function (orb) { return orb.order >= chain.next; });
+    if (remain.length < 2) return;
+    const travel = reducedMotion ? 0.35 : ((age * 0.85) % 1);
+    const slot = travel * (remain.length - 1);
+    const i0 = Math.floor(slot);
+    const i1 = Math.min(remain.length - 1, i0 + 1);
+    const u = slot - i0;
+    const px = remain[i0].x + (remain[i1].x - remain[i0].x) * u;
+    const py = remain[i0].y + (remain[i1].y - remain[i0].y) * u;
+    ctx.save();
+    ctx.globalAlpha = 0.9 * fade;
+    halo(ctx, px, py, 16, PALETTE.amber, 0.7);
+    ctx.fillStyle = "#fff6d0";
+    ctx.beginPath();
+    ctx.arc(px, py, 4.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
   });
+}
+
+function drawTrailTarget(ctx, orb) {
+  if (!orb.trail) return;
+  const chain = trailChains[orb.trail];
+  if (!chain || chain.fade <= 0 || orb.order !== chain.next) return;
+  const pulse = reducedMotion ? 1 : 1 + Math.sin(age * 8) * 0.08;
+  const r = orb.size * 1.85 * pulse;
+  ctx.save();
+  ctx.globalAlpha = chain.fade;
+  halo(ctx, orb.x, orb.y, r * 1.7, PALETTE.amber, 0.55);
+  ctx.lineWidth = 3.2;
+  ctx.strokeStyle = PALETTE.amber;
+  ctx.beginPath();
+  ctx.arc(orb.x, orb.y, r, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.lineWidth = 1.6;
+  ctx.strokeStyle = "#fff6d0";
+  ctx.beginPath();
+  ctx.arc(orb.x, orb.y, r * 0.78, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
 }
 
 function drawDoubloon(ctx, orb, r, spin) {
@@ -1964,7 +2062,10 @@ function draw(view) {
   ctx.globalAlpha = 1;
   for (let w = 0; w < warnings.length; w++) drawWarning(ctx, warnings[w], view);
   drawTrailLinks(ctx);
-  for (let o = 0; o < orbs.length; o++) drawOrb(ctx, orbs[o]);
+  for (let o = 0; o < orbs.length; o++) {
+    drawOrb(ctx, orbs[o]);
+    drawTrailTarget(ctx, orbs[o]);
+  }
   for (let p = 0; p < pickups.length; p++) drawPickup(ctx, pickups[p]);
   for (let a = 0; a < asteroids.length; a++) drawAsteroid(ctx, asteroids[a]);
   for (let c = 0; c < comets.length; c++) drawComet(ctx, comets[c]);
@@ -2022,6 +2123,7 @@ const game = {
     comets = [];
     warnings = [];
     orbs = [];
+    trailChains = {};
     pickups = [];
     debris = [];
     exhaust = [];
@@ -2204,6 +2306,7 @@ const game = {
       }
     }
     easeTrailOrbs();
+    stepTrailChains(dt);
     pullOrbs(dt, view);
     for (let j = orbs.length - 1; j >= 0; j--) {
       const orb = orbs[j];
@@ -2212,6 +2315,7 @@ const game = {
       orb.pulse += dt * rate;
       orb.life -= dt;
       if (orb.life <= 0) {
+        if (orb.trail) fadeTrailChain(orb.trail);
         orbs.splice(j, 1);
         continue;
       }
