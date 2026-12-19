@@ -140,11 +140,10 @@ export function mountGame(opts) {
     '<button type="button" id="startBtn" class="play-btn">Play</button>' +
     '<button type="button" id="soundBtn" class="sound-btn" aria-pressed="true" aria-label="Sound on"></button>' +
     '<button type="button" id="hapticBtn" class="haptic-btn" aria-pressed="true" aria-label="Haptics on"></button></div></div>' +
-    '<div class="start-options"><p id="gameBlurb"></p><div id="optionChips"></div></div></div>' +
+    '<div class="start-options"><p id="gameBlurb"></p><label id="themePick" class="theme-pick" hidden>Theme <select id="themeSelect" aria-label="Theme"></select></label><div id="optionChips"></div></div></div>' +
     '<div id="countOverlay" class="count-overlay" hidden><p id="countNum">3</p></div>' +
     '<div id="hud" hidden aria-hidden="true">' +
-    '<p class="hud-stat">Score <span id="score">0</span></p>' +
-    '<p class="hud-stat">Best <span id="best">None yet</span></p>' +
+    '<p class="hud-stat" id="hudScore"><span class="hud-now"><span class="hud-label">Score</span> <span id="score">0</span></span><span class="hud-best"><span class="hud-label">Best</span> <span id="best">None yet</span></span></p>' +
     '<p id="clock" class="clock-up"><span id="clockLabel">Elapsed</span> <span id="clockArrow">▲</span> <span id="clockTime">00:00</span></p>' +
     '<button type="button" id="hudSoundBtn" class="sound-btn" aria-pressed="true" aria-label="Sound on"></button></div>' +
     '<p id="feelAnnounce" class="sr-only" aria-live="assertive"></p>' +
@@ -192,29 +191,41 @@ export function mountGame(opts) {
   const clockArrow = document.getElementById("clockArrow");
   const clockTime = document.getElementById("clockTime");
   const hud = document.getElementById("hud");
+  let applyRoundTheme = function () {};
   if (slug === "core-pilot") {
-    const themeBtn = document.createElement("button");
-    themeBtn.type = "button";
-    themeBtn.id = "hudThemeBtn";
-    themeBtn.className = "hud-theme";
-    hud.insertBefore(themeBtn, document.getElementById("hudSoundBtn"));
+    const themePick = document.getElementById("themePick");
+    const themeSelect = document.getElementById("themeSelect");
+    themePick.hidden = false;
     const themeKey = "games.core-pilot.theme";
+    const playThemes = ["space", "pirate", "diver", "dino", "neon", "samurai", "synth", "aurora", "caldera", "alpine", "dunes", "biplane", "manta", "airship", "egypt", "viking", "koi", "firefly", "crystal", "abyss", "bamboo", "storm", "observatory", "deco", "canopy", "solar", "manor", "paper", "savanna", "express"];
+    const themeNames = ["Space", "Pirate", "Deep Sea", "Dinosaur", "Cyberpunk Neon", "Moonlit Samurai", "Synthwave Highway", "Arctic Aurora", "Volcanic Caldera", "Alpine Downhill", "Desert Dunes", "Sky Ace Biplane", "Coral Reef Manta", "Steampunk Airship", "Ancient Egypt", "Viking Fjord", "Zen Koi Pond", "Firefly Meadow", "Crystal Cavern", "Bioluminescent Abyss", "Bamboo Mist", "Storm Chaser", "Astral Observatory", "Art Deco Midnight", "Rainforest Canopy", "Solar Flare", "Haunted Manor", "Paper Glider", "Savanna Dusk", "Midnight Express"];
+    themeSelect.appendChild(new Option("Random", "random"));
+    for (let i = 0; i < playThemes.length; i++) themeSelect.appendChild(new Option(themeNames[i], playThemes[i]));
+    function knownTheme(value) {
+      return value === "random" || playThemes.indexOf(value) !== -1 ? value : "space";
+    }
     function readTheme() {
-      try { return localStorage.getItem(themeKey) === "pirate" ? "pirate" : "space"; }
+      try { return knownTheme(localStorage.getItem(themeKey)); }
       catch (err) { return "space"; }
     }
     let themeNow = readTheme();
+    let lastPlayTheme = "";
     function paintTheme() {
-      const pirate = themeNow === "pirate";
-      document.documentElement.setAttribute("data-pilot-theme", themeNow);
-      themeBtn.textContent = pirate ? "Pirate" : "Space";
-      themeBtn.setAttribute("aria-pressed", pirate ? "true" : "false");
-      themeBtn.setAttribute("aria-label", pirate ? "Theme Pirate" : "Theme Space");
-      themeBtn.title = pirate ? "Theme Pirate" : "Theme Space";
+      themeSelect.value = themeNow;
+      if (themeNow !== "random") document.documentElement.setAttribute("data-pilot-theme", themeNow);
     }
+    applyRoundTheme = function () {
+      let play = themeNow;
+      if (themeNow === "random") {
+        const pool = lastPlayTheme ? playThemes.filter(function (name) { return name !== lastPlayTheme; }) : playThemes;
+        play = pool[Math.floor(Math.random() * pool.length)];
+      }
+      lastPlayTheme = play;
+      document.documentElement.setAttribute("data-pilot-theme", play);
+    };
     paintTheme();
-    themeBtn.addEventListener("click", function () {
-      themeNow = themeNow === "pirate" ? "space" : "pirate";
+    themeSelect.addEventListener("change", function () {
+      themeNow = knownTheme(themeSelect.value);
       try { localStorage.setItem(themeKey, themeNow); }
       catch (err) { /* keep the in-visit theme even if storage is blocked */ }
       paintTheme();
@@ -701,6 +712,7 @@ export function mountGame(opts) {
     mode = locked.mode;
     duration = locked.duration;
     startScreen.hidden = true;
+    applyRoundTheme();
     engage(false).then(function () {
       audio.unlock();
       resize();
