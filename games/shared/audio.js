@@ -38,8 +38,96 @@ export const SOUNDS = {
   ],
   whoosh: [
     { at: 0, len: 0.16, hz: 520, type: "sine", vol: 0.07, to: 150 }
+  ],
+  mark15: [
+    { at: 0, len: 0.08, hz: 587, type: "triangle", vol: 0.12 },
+    { at: 0.07, len: 0.12, hz: 880, type: "sine", vol: 0.11 }
+  ],
+  mark30: [
+    { at: 0, len: 0.08, hz: 523, type: "triangle", vol: 0.13 },
+    { at: 0.07, len: 0.08, hz: 659, type: "triangle", vol: 0.13 },
+    { at: 0.14, len: 0.14, hz: 784, type: "sine", vol: 0.12 }
+  ],
+  mark60: [
+    { at: 0, len: 0.09, hz: 659, type: "triangle", vol: 0.13 },
+    { at: 0.08, len: 0.09, hz: 784, type: "triangle", vol: 0.13 },
+    { at: 0.16, len: 0.18, hz: 988, type: "sine", vol: 0.13 }
+  ],
+  mark90: [
+    { at: 0, len: 0.08, hz: 698, type: "triangle", vol: 0.13 },
+    { at: 0.07, len: 0.08, hz: 880, type: "triangle", vol: 0.13 },
+    { at: 0.14, len: 0.16, hz: 1046, type: "sine", vol: 0.12 }
+  ],
+  mark120: [
+    { at: 0, len: 0.08, hz: 784, type: "triangle", vol: 0.13 },
+    { at: 0.07, len: 0.08, hz: 988, type: "triangle", vol: 0.13 },
+    { at: 0.14, len: 0.1, hz: 1175, type: "sine", vol: 0.13 },
+    { at: 0.22, len: 0.2, hz: 1318, type: "sine", vol: 0.12 }
+  ],
+  finale: [
+    { at: 0, len: 0.05, hz: 740, type: "square", vol: 0.045 }
+  ],
+  chain: [
+    { at: 0, len: 0.08, hz: 659, type: "triangle", vol: 0.13 },
+    { at: 0.07, len: 0.08, hz: 784, type: "triangle", vol: 0.13 },
+    { at: 0.14, len: 0.1, hz: 988, type: "sine", vol: 0.13 },
+    { at: 0.22, len: 0.18, hz: 1318, type: "sine", vol: 0.12 }
   ]
 };
+
+const WAVES = ["sine", "triangle", "sawtooth", "square"];
+const SCALES = [
+  [0, 3, 5, 7, 10],
+  [0, 2, 4, 7, 9],
+  [0, 2, 3, 5, 7, 9, 10],
+  [0, 1, 3, 5, 7, 8, 10],
+  [0, 2, 4, 5, 7, 9, 10],
+  [0, 2, 3, 5, 7, 8, 11],
+  [0, 3, 5, 6, 7, 10],
+  [0, 2, 4, 6, 8, 10]
+];
+
+/** Compact scores: bpm, midi root, scale, bass wave, lead wave, groove. */
+export const THEME_SCORES = {
+  space: [96, 41, 0, 1, 0, 4],
+  pirate: [112, 43, 4, 2, 1, 1],
+  diver: [78, 40, 2, 0, 0, 2],
+  dino: [100, 38, 6, 1, 3, 3],
+  neon: [118, 42, 0, 2, 3, 0],
+  samurai: [84, 45, 1, 1, 0, 5],
+  synth: [120, 41, 0, 2, 2, 4],
+  aurora: [72, 47, 2, 0, 0, 2],
+  caldera: [104, 38, 5, 2, 1, 3],
+  alpine: [90, 43, 1, 1, 0, 5],
+  dunes: [88, 40, 3, 1, 0, 1],
+  biplane: [108, 45, 4, 1, 1, 7],
+  manta: [76, 42, 2, 0, 0, 2],
+  airship: [94, 41, 4, 1, 1, 7],
+  egypt: [86, 40, 3, 1, 0, 3],
+  viking: [98, 38, 5, 2, 1, 7],
+  koi: [70, 47, 1, 0, 0, 5],
+  firefly: [82, 45, 1, 0, 1, 5],
+  crystal: [92, 46, 7, 0, 0, 2],
+  abyss: [68, 36, 5, 0, 0, 2],
+  bamboo: [74, 43, 1, 0, 0, 5],
+  storm: [110, 39, 6, 2, 3, 0],
+  observatory: [80, 44, 2, 0, 1, 4],
+  deco: [102, 43, 4, 1, 3, 6],
+  canopy: [90, 41, 2, 1, 0, 3],
+  solar: [116, 40, 5, 2, 2, 0],
+  manor: [76, 38, 5, 1, 0, 2],
+  paper: [100, 45, 1, 1, 0, 5],
+  savanna: [92, 40, 0, 1, 1, 3],
+  express: [124, 41, 4, 2, 3, 7]
+};
+
+export function midiHz(n) {
+  return 440 * Math.pow(2, (n - 69) / 12);
+}
+
+export function themeScore(id) {
+  return THEME_SCORES[id] || THEME_SCORES.space;
+}
 
 /** Catch pitch climbs with a combo and stays in a musical range. */
 export function comboPitch(streak) {
@@ -95,7 +183,8 @@ export function createAudio(options) {
   let pulseClock = 0;
   let pulseStep = 0;
   let pulseVoices = [];
-  const PULSE_BASS = [55, 65.41, 82.41, 73.42];
+  let pulseTheme = "space";
+  let finaleWait = 0;
 
   function Ctor() {
     if (opts.AudioContext) return opts.AudioContext;
@@ -223,6 +312,7 @@ export function createAudio(options) {
   function stopPulse() {
     pulseClock = 0;
     pulseStep = 0;
+    finaleWait = 0;
     const list = pulseVoices;
     pulseVoices = [];
     for (let i = 0; i < list.length; i++) {
@@ -236,43 +326,108 @@ export function createAudio(options) {
     osc.type = type;
     osc.frequency.setValueAtTime(hz, t0);
     amp.gain.setValueAtTime(0.0001, t0);
-    amp.gain.exponentialRampToValueAtTime(vol, t0 + 0.018);
+    amp.gain.exponentialRampToValueAtTime(Math.max(0.0002, vol), t0 + 0.016);
     amp.gain.exponentialRampToValueAtTime(0.0001, t0 + len);
     osc.connect(amp);
-    amp.connect(master);
+    if (typeof ctx.createBiquadFilter === "function") {
+      const filter = ctx.createBiquadFilter();
+      filter.type = "lowpass";
+      filter.frequency.setValueAtTime(Math.min(4200, hz * 8 + 600), t0);
+      amp.connect(filter);
+      filter.connect(master);
+    } else {
+      amp.connect(master);
+    }
     osc.start(t0);
     osc.stop(t0 + len + 0.02);
     pulseVoices.push(osc);
   }
 
+  function playScoreStep(score, step, rushOn) {
+    const scale = SCALES[score[2]] || SCALES[0];
+    const root = score[1];
+    const bassWave = WAVES[score[3]] || "triangle";
+    const leadWave = WAVES[score[4]] || "sine";
+    const groove = score[5] | 0;
+    const degree = scale[step % scale.length];
+    const bassMidi = root + (step % 8 === 4 ? 7 : 0) + (rushOn && step % 4 === 0 ? 12 : 0);
+    const leadMidi = root + 12 + degree + (rushOn ? 12 : 0);
+    const lift = rushOn ? 1.28 : 1;
+    const t0 = ctx.currentTime;
+    pulseVoice(midiHz(bassMidi), bassWave, 0.034 * lift, rushOn ? 0.12 : 0.16, t0);
+    if (step % 2 === 1 || groove === 5 || groove === 2) {
+      pulseVoice(midiHz(leadMidi), leadWave, 0.018 * lift, groove === 2 ? 0.2 : 0.11, t0);
+    }
+    if (groove === 6 && step % 2 === 0) {
+      pulseVoice(midiHz(root + 16), "square", 0.01 * lift, 0.06, t0);
+    }
+    const beat = step % 4;
+    if (groove === 0 && beat === 0) pulseVoice(midiHz(root - 12), "sine", 0.04 * lift, 0.08, t0);
+    else if (groove === 1 && (beat === 0 || beat === 3)) pulseVoice(midiHz(root - 10), "triangle", 0.03 * lift, 0.07, t0);
+    else if (groove === 3 && (beat === 0 || beat === 2)) pulseVoice(midiHz(root - 8 + beat), "triangle", 0.032 * lift, 0.09, t0);
+    else if (groove === 4 && beat === 0) pulseVoice(midiHz(root - 12), "sawtooth", 0.022 * lift, 0.07, t0);
+    else if (groove === 7 && beat % 2 === 0) pulseVoice(midiHz(root - 14), "square", 0.02 * lift, 0.05, t0);
+    else if (beat === 2) pulseVoice(midiHz(root + 19), "sine", 0.012 * lift, 0.05, t0);
+    if (pulseVoices.length > 18) pulseVoices.splice(0, pulseVoices.length - 18);
+  }
+
   /**
-   * Quiet arpeggio under the sound effects. dt 0 stops it (pause or game over).
-   * energy > 0 shortens the beat and lifts the bass, for Meteor Rush.
+   * Theme music under the sound effects. dt 0 stops it (pause or game over).
+   * energy > 0 lifts tempo and pitch, for Meteor Rush.
    * Silent until unlock(), and silent while muted.
    */
-  function pulse(dt, energy) {
+  function pulse(dt, energy, theme) {
     if (!on || !ctx || !master || !(dt > 0)) {
       if (!on || !(dt > 0)) stopPulse();
       return false;
     }
     wake();
+    if (theme) pulseTheme = theme;
+    const score = themeScore(pulseTheme);
     const rushOn = energy > 0;
-    const interval = rushOn ? 0.28 : 0.46;
+    const interval = 60 / (score[0] * (rushOn ? 1.14 : 1)) / 2;
     pulseClock += dt;
     if (pulseClock < interval) return true;
-    pulseClock -= interval;
-    if (pulseClock > interval) pulseClock = 0;
-    const bass = PULSE_BASS[pulseStep % PULSE_BASS.length] * (rushOn ? 1.5 : 1);
-    pulseStep += 1;
     try {
-      const t0 = ctx.currentTime;
-      pulseVoice(bass, "triangle", rushOn ? 0.04 : 0.026, rushOn ? 0.13 : 0.18, t0);
-      pulseVoice(bass * 1.5, "sine", rushOn ? 0.014 : 0.009, rushOn ? 0.1 : 0.14, t0);
-      if (pulseVoices.length > 8) pulseVoices.splice(0, pulseVoices.length - 8);
+      while (pulseClock >= interval) {
+        pulseClock -= interval;
+        playScoreStep(score, pulseStep, rushOn);
+        pulseStep += 1;
+      }
+      if (pulseClock > interval) pulseClock = 0;
       return true;
     } catch (err) {
       return false;
     }
+  }
+
+  /** Distinct milestone chime. seconds is 15, 30, 60, 90, or 120. */
+  function chime(seconds) {
+    const name = "mark" + (seconds | 0);
+    if (SOUNDS[name]) return play(name);
+    return play("level");
+  }
+
+  /**
+   * Timed-mode final 10s tick. dt 0 stops the clock.
+   * remaining is seconds left. Silent until unlock() and while muted.
+   */
+  function finale(dt, remaining) {
+    if (!on || !ctx || !master || !(dt > 0)) {
+      finaleWait = 0;
+      return false;
+    }
+    const left = Number(remaining);
+    if (!(left > 0) || left > 10) {
+      finaleWait = 0;
+      return false;
+    }
+    wake();
+    finaleWait += dt;
+    if (finaleWait < 0.5) return true;
+    finaleWait = 0;
+    const pitch = 1 + (10 - Math.min(10, left)) * 0.035;
+    return play("finale", pitch);
   }
 
   function stopHum() {
@@ -342,6 +497,8 @@ export function createAudio(options) {
     tick,
     hum,
     pulse,
+    chime,
+    finale,
     enabled: function () { return on; },
     setEnabled: function (next) {
       on = !!next;

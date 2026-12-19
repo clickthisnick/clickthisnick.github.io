@@ -38,6 +38,8 @@ function dive() { return pilotTheme() === "diver"; }
 function rex() { return pilotTheme() === "dino"; }
 const HIT_PENALTY = 100;
 const ORB_POINTS = 50;
+const CHAIN_BONUS = 100;
+const CHAIN_SCALE = [523, 587, 659, 698, 784, 880, 988, 1046];
 const GOLD_POINTS = 150;
 const GOLD_LIFE = 4.5;
 const ORB_URGENT = 2.5;
@@ -55,6 +57,7 @@ const MILESTONES = [
   { at: 90, pts: 100, text: "90s! +100" },
   { at: 120, pts: 150, text: "2 MINUTES! +150" }
 ];
+const CHIME_AT = [15, 30, 60, 90, 120];
 const MAGNET_COLOR = "#ff4ec9";
 const COMET_WARN = 0.65;
 const RUSH_S = 8;
@@ -105,6 +108,7 @@ let magnet = 0;
 let sweeps = [];
 let wings = [];
 let milestoneAt = 0;
+let chimeAt = 0;
 let sweepTimer = 2.2;
 let orbsGot = 0;
 let nearCount = 0;
@@ -117,6 +121,7 @@ let pbBeaten = false;
 let bestCallout = 0;
 let pickupFlip = 0;
 let trailSerial = 1;
+let trailChains = {};
 let live = null;
 
 function scaleList(list, sx, sy) {
@@ -283,6 +288,16 @@ function resolveHit(view, body) {
 }
 
 function grantMilestones(view) {
+  while (chimeAt < CHIME_AT.length && age >= CHIME_AT[chimeAt]) {
+    const at = CHIME_AT[chimeAt];
+    chimeAt += 1;
+    if (view.audio && view.audio.chime) view.audio.chime(at);
+    else view.play("level");
+    if (at === 15) {
+      view.fx.burst(ship.x, ship.y, PALETTE.mint, 14);
+      view.fx.pop(ship.x, ship.y - ship.size * 2.4, "15s", PALETTE.mint, 1.1);
+    }
+  }
   while (milestoneAt < MILESTONES.length && age >= MILESTONES[milestoneAt].at) {
     const mark = MILESTONES[milestoneAt];
     milestoneAt += 1;
@@ -290,7 +305,6 @@ function grantMilestones(view) {
     view.fx.burst(ship.x, ship.y, PALETTE.amber, 22);
     view.fx.burst(ship.x, ship.y, PALETTE.cyan, 12);
     view.fx.pop(ship.x, ship.y - ship.size * 2.4, mark.text, PALETTE.amber, 1.25);
-    view.play("level");
   }
 }
 
@@ -404,6 +418,7 @@ function spawnAsteroid(view) {
     vx = side * (1.5 + Math.random() * 2 + h);
     vy = 0.5 + Math.random() * 1.6;
   }
+  if (trailOrbNear(x, y, 52)) x = x < view.w * 0.5 ? Math.min(view.w - 24, x + 70) : Math.max(24, x - 70);
   asteroids.push({
     x: x,
     y: y,
@@ -467,8 +482,18 @@ function makeOrb(x, y, gold, life) {
     life: span,
     maxLife: span,
     gold: !!gold,
-    trail: 0
+    trail: 0,
+    order: 0
   };
+}
+
+function trailStep(chain, order) {
+  if (!chain || !chain.live) return { next: chain ? chain.next : 0, complete: false, broken: false, advanced: false };
+  if (order === chain.next) {
+    const next = chain.next + 1;
+    return { next: next, complete: next >= chain.count, broken: false, advanced: true };
+  }
+  return { next: chain.next, complete: false, broken: true, advanced: false };
 }
 
 function spawnOrb(view) {
@@ -480,25 +505,120 @@ function spawnOrb(view) {
   orbs.push(makeOrb(spot.x, spot.y, false));
 }
 
-function spawnTrail(view) {
-  if (orbs.length > 12) return;
-  const count = Math.random() < 0.5 ? 4 : 3;
-  const id = trailSerial++;
-  const margin = Math.max(32, ship.size + 8);
+function trailOrbNear(x, y, pad) {
+  const reach = pad > 0 ? pad : 36;
+  for (let i = 0; i < orbs.length; i++) {
+    const orb = orbs[i];
+    if (orb.trail && Math.hypot(orb.x - x, orb.y - y) < orb.size + reach) return true;
+  }
+  return false;
+}
+
+function hazardNear(x, y, pad) {
+  const reach = pad > 0 ? pad : 34;
+  for (let i = 0; i < asteroids.length; i++) {
+    const rock = asteroids[i];
+    if (Math.hypot(rock.x - x, rock.y - y) < rock.size + reach) return true;
+  }
+  for (let c = 0; c < comets.length; c++) {
+    const comet = comets[c];
+    if (Math.hypot(comet.x - x, comet.y - y) < comet.size + reach) return true;
+  }
+  return false;
+}
+
+function trailPoints(view, count, yMid, amp, dir, fromRight) {
+  const margin = Math.max(36, ship.size + 10);
   const span = Math.max(1, view.w - margin * 2);
-  const yMid = clampPlayY(view, view.safe + 48 + Math.random() * Math.max(8, (view.h - view.safe) * 0.34));
-  const amp = Math.min(48, Math.max(18, view.h * 0.08));
-  const dir = Math.random() < 0.5 ? 1 : -1;
+  const pts = [];
   for (let i = 0; i < count; i++) {
     const u = count === 1 ? 0.5 : i / (count - 1);
-    const orb = makeOrb(
-      margin + u * span,
-      clampPlayY(view, yMid + Math.sin(u * Math.PI) * amp * dir),
-      false,
-      7.4
-    );
+    const x = fromRight ? margin + (1 - u) * span : margin + u * span;
+    const y = clampPlayY(view, yMid + Math.sin(u * Math.PI) * amp * dir);
+    pts.push({ x: x, y: y });
+  }
+  return pts;
+}
+
+function trailClear(pts) {
+  for (let i = 0; i < pts.length; i++) {
+    if (hazardNear(pts[i].x, pts[i].y, 38)) return false;
+  }
+  return true;
+}
+
+function spawnTrail(view) {
+  if (orbs.length > 10) return;
+  const count = 5 + (Math.random() < 0.55 ? 1 : 0) + (Math.random() < 0.35 ? 1 : 0);
+  const amp = view.h >= view.w
+    ? Math.min(72, Math.max(32, view.h * 0.1))
+    : Math.min(68, Math.max(42, view.h * 0.18));
+  const dir = Math.random() < 0.5 ? 1 : -1;
+  const fromRight = Math.random() < 0.5;
+  let pts = null;
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const yMid = clampPlayY(view, view.safe + 56 + ((attempt * 37) % Math.max(12, (view.h - view.safe) * 0.38)));
+    const trial = trailPoints(view, count, yMid, amp, dir, fromRight);
+    if (trailClear(trial)) {
+      pts = trial;
+      break;
+    }
+  }
+  if (!pts) pts = trailPoints(view, count, clampPlayY(view, view.h * 0.46), amp * 0.7, dir, fromRight);
+  const id = trailSerial++;
+  trailChains[id] = { next: 0, count: pts.length, live: true, fade: 1 };
+  for (let i = 0; i < pts.length; i++) {
+    const orb = makeOrb(pts[i].x, pts[i].y, false, 8.2);
     orb.trail = id;
+    orb.order = i;
     orbs.push(orb);
+  }
+}
+
+function fadeTrailChain(id) {
+  const chain = trailChains[id];
+  if (!chain) return;
+  chain.live = false;
+}
+
+function noteTrailCollect(view, orb) {
+  if (!orb.trail) return;
+  const chain = trailChains[orb.trail];
+  const step = trailStep(chain, orb.order);
+  if (!chain) return;
+  if (step.broken) {
+    fadeTrailChain(orb.trail);
+    return;
+  }
+  if (!step.advanced) return;
+  chain.next = step.next;
+  const hz = CHAIN_SCALE[Math.min(CHAIN_SCALE.length - 1, orb.order)];
+  if (view.play) view.play("catch", hz / 660);
+  if (!step.complete) return;
+  chain.live = false;
+  chain.fade = 0;
+  view.set(view.score + CHAIN_BONUS);
+  view.fx.burst(orb.x, orb.y, PALETTE.amber, 22);
+  view.fx.burst(orb.x, orb.y, PALETTE.mint, 12);
+  view.fx.pop(orb.x, orb.y - 28, "CHAIN! +" + CHAIN_BONUS, PALETTE.amber, 1.3);
+  if (view.play) view.play("chain");
+}
+
+function stepTrailChains(dt) {
+  for (const id of Object.keys(trailChains)) {
+    const chain = trailChains[id];
+    if (!chain.live && chain.fade > 0) chain.fade = Math.max(0, chain.fade - dt * 2.4);
+    let alive = 0;
+    for (let i = 0; i < orbs.length; i++) if (orbs[i].trail === Number(id) || orbs[i].trail === id) alive += 1;
+    if (!alive && chain.fade <= 0) delete trailChains[id];
+  }
+}
+
+function easeTrailOrbs() {
+  for (let i = 0; i < orbs.length; i++) {
+    const orb = orbs[i];
+    if (!orb.trail || !hazardNear(orb.x, orb.y, 44)) continue;
+    orb.y = clampPlayY({ safe: 88, h: world.h || 400 }, orb.y + (orb.y < (world.h || 400) * 0.5 ? 26 : -26));
   }
 }
 
@@ -567,6 +687,7 @@ function collectOrb(view, orb) {
   spawnCollectFx(orb.x, orb.y, color, ship.vx, ship.vy);
   orbsGot += 1;
   rememberCombo(view);
+  noteTrailCollect(view, orb);
   if (!orb.gold) return;
   view.fx.burst(orb.x, orb.y, PALETTE.amber, 22);
   view.fx.burst(orb.x, orb.y, PALETTE.ink, 8);
@@ -1206,7 +1327,7 @@ function celebratePersonalBest(view) {
   bestCallout = BEST_CALLOUT_S;
   if (!reducedMotion && view.fx && view.fx.burst) {
     view.fx.burst(ship.x, ship.y - ship.size * 1.8, PALETTE.amber, 18);
-    view.fx.burst(x, y, PALETTE.mint, 10);
+    view.fx.burst(ship.x, ship.y, PALETTE.mint, 10);
   }
   if (view.play) view.play("level", 1.15);
 }
@@ -1466,12 +1587,61 @@ function drawTrailLinks(ctx) {
   ctx.lineWidth = 2;
   groups.forEach(function (list) {
     if (list.length < 2) return;
-    list.sort(function (a, b) { return a.x - b.x; });
+    list.sort(function (a, b) { return (a.order || 0) - (b.order || 0); });
+    const chain = trailChains[list[0].trail];
+    const fade = chain ? chain.fade : 0;
+    ctx.strokeStyle = sea() ? rgba("#f0c14a", 0.45) : rgba(PALETTE.mint, 0.38);
+    ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.moveTo(list[0].x, list[0].y);
-    for (let i = 1; i < list.length; i++) ctx.lineTo(list[i].x, list[i].y);
+    for (let i = 1; i < list.length; i++) {
+      const prev = list[i - 1];
+      const cur = list[i];
+      ctx.quadraticCurveTo(prev.x, prev.y, (prev.x + cur.x) * 0.5, (prev.y + cur.y) * 0.5);
+    }
+    ctx.lineTo(list[list.length - 1].x, list[list.length - 1].y);
     ctx.stroke();
+    if (!chain || fade <= 0) return;
+    const remain = list.filter(function (orb) { return orb.order >= chain.next; });
+    if (remain.length < 2) return;
+    const travel = reducedMotion ? 0.35 : ((age * 0.85) % 1);
+    const slot = travel * (remain.length - 1);
+    const i0 = Math.floor(slot);
+    const i1 = Math.min(remain.length - 1, i0 + 1);
+    const u = slot - i0;
+    const px = remain[i0].x + (remain[i1].x - remain[i0].x) * u;
+    const py = remain[i0].y + (remain[i1].y - remain[i0].y) * u;
+    ctx.save();
+    ctx.globalAlpha = 0.9 * fade;
+    halo(ctx, px, py, 16, PALETTE.amber, 0.7);
+    ctx.fillStyle = "#fff6d0";
+    ctx.beginPath();
+    ctx.arc(px, py, 4.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
   });
+}
+
+function drawTrailTarget(ctx, orb) {
+  if (!orb.trail) return;
+  const chain = trailChains[orb.trail];
+  if (!chain || chain.fade <= 0 || orb.order !== chain.next) return;
+  const pulse = reducedMotion ? 1 : 1 + Math.sin(age * 8) * 0.08;
+  const r = orb.size * 1.85 * pulse;
+  ctx.save();
+  ctx.globalAlpha = chain.fade;
+  halo(ctx, orb.x, orb.y, r * 1.7, PALETTE.amber, 0.55);
+  ctx.lineWidth = 3.2;
+  ctx.strokeStyle = PALETTE.amber;
+  ctx.beginPath();
+  ctx.arc(orb.x, orb.y, r, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.lineWidth = 1.6;
+  ctx.strokeStyle = "#fff6d0";
+  ctx.beginPath();
+  ctx.arc(orb.x, orb.y, r * 0.78, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
 }
 
 function drawDoubloon(ctx, orb, r, spin) {
@@ -1892,7 +2062,10 @@ function draw(view) {
   ctx.globalAlpha = 1;
   for (let w = 0; w < warnings.length; w++) drawWarning(ctx, warnings[w], view);
   drawTrailLinks(ctx);
-  for (let o = 0; o < orbs.length; o++) drawOrb(ctx, orbs[o]);
+  for (let o = 0; o < orbs.length; o++) {
+    drawOrb(ctx, orbs[o]);
+    drawTrailTarget(ctx, orbs[o]);
+  }
   for (let p = 0; p < pickups.length; p++) drawPickup(ctx, pickups[p]);
   for (let a = 0; a < asteroids.length; a++) drawAsteroid(ctx, asteroids[a]);
   for (let c = 0; c < comets.length; c++) drawComet(ctx, comets[c]);
@@ -1939,6 +2112,7 @@ const game = {
     rushChapter = 0;
     pickupFlip = 0;
     milestoneAt = 0;
+    chimeAt = 0;
     sweepTimer = 2.2;
     orbsGot = 0;
     nearCount = 0;
@@ -1949,6 +2123,7 @@ const game = {
     comets = [];
     warnings = [];
     orbs = [];
+    trailChains = {};
     pickups = [];
     debris = [];
     exhaust = [];
@@ -1962,7 +2137,7 @@ const game = {
     ship.y = Math.min(view.h * 0.72, view.h - ship.size - 16);
     spawnTimer = 0.6;
     orbTimer = 1.2;
-    trailTimer = 5.5;
+    trailTimer = 4.2;
     goldTimer = 10;
     pickupTimer = 7.5;
     cometTimer = 3.2;
@@ -2014,7 +2189,7 @@ const game = {
     }
     awardSurvival(view);
     grantMilestones(view);
-    if (dt > 0 && view.audio && view.audio.pulse) view.audio.pulse(dt, rush > 0 ? 1 : 0);
+    if (dt > 0 && view.audio && view.audio.pulse) view.audio.pulse(dt, rush > 0 ? 1 : 0, pilotTheme());
     const speed = 420 * tune.boost;
     ship.vx = rampSpeed(ship.vx, view.stick.x, dt, speed, tune);
     ship.vy = rampSpeed(ship.vy, view.stick.y, dt, speed, tune);
@@ -2065,7 +2240,7 @@ const game = {
     trailTimer -= dt;
     if (trailTimer <= 0) {
       spawnTrail(view);
-      trailTimer = 13 + Math.random() * 5;
+      trailTimer = 9 + Math.random() * 3;
     }
     goldTimer -= dt;
     if (goldTimer <= 0) {
@@ -2130,6 +2305,8 @@ const game = {
         grantNearMiss(view, (comet.x + ship.x) / 2, (comet.y + ship.y) / 2);
       }
     }
+    easeTrailOrbs();
+    stepTrailChains(dt);
     pullOrbs(dt, view);
     for (let j = orbs.length - 1; j >= 0; j--) {
       const orb = orbs[j];
@@ -2138,6 +2315,7 @@ const game = {
       orb.pulse += dt * rate;
       orb.life -= dt;
       if (orb.life <= 0) {
+        if (orb.trail) fadeTrailChain(orb.trail);
         orbs.splice(j, 1);
         continue;
       }

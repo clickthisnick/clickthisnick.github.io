@@ -334,7 +334,7 @@ test("playfield tap pauses and end game uses the summary", async function () {
 
 test("rounds recenter after the 3-2-1 countdown", function () {
   const shell = read("games/shared/shell.js");
-  const playStart = shell.indexOf('getElementById("startBtn").addEventListener("click"');
+  const playStart = shell.indexOf("function startRound(");
   const againStart = shell.indexOf('getElementById("againBtn").addEventListener("click"');
   assert.ok(playStart !== -1 && againStart > playStart);
   const play = shell.slice(playStart, againStart);
@@ -344,6 +344,8 @@ test("rounds recenter after the 3-2-1 countdown", function () {
   assert.ok(engageFn.includes("if (recenter) tilt.recenter()"));
   assert.ok(play.includes("engage(false)"), "Play starts sensors without capturing the baseline yet");
   assert.equal(play.includes("engage(true)"), false);
+  assert.ok(shell.includes('getElementById("startBtn").addEventListener("click"'));
+  assert.ok(shell.includes("startRound();"));
 
   const countdown = play.indexOf("runCountdown(");
   const beep = play.indexOf('audio.play("beep")', countdown);
@@ -356,7 +358,8 @@ test("rounds recenter after the 3-2-1 countdown", function () {
   assert.equal(play.slice(0, countdown).includes("tilt.recenter()"), false, "recenter does not run before the countdown");
 
   assert.ok(shell.includes('bindSheet(document.getElementById("recenterBtn"), function () { tilt.recenter(); })'));
-  assert.ok(shell.includes('getElementById("againBtn").addEventListener("click", showStart)'), "Play again returns to Play, which recenters after the countdown");
+  assert.ok(shell.includes('if (slug === "core-pilot") startRound("same");'), "Core Pilot Play again replays the theme just flown");
+  assert.ok(shell.includes("else showStart();"), "other games still return to Play, which recenters after the countdown");
   const recenterFn = read("games/shared/tilt.js");
   const bodyStart = recenterFn.indexOf("function recenter()");
   const body = recenterFn.slice(bodyStart, recenterFn.indexOf("function onDevice(", bodyStart));
@@ -1339,6 +1342,8 @@ test("tilt speed builds, then stops without overshoot", async function () {
 function memoryStorage() {
   const data = new Map();
   return {
+    get length() { return data.size; },
+    key(i) { return Array.from(data.keys())[i] || null; },
     getItem(key) { return data.has(key) ? data.get(key) : null; },
     setItem(key, value) { data.set(key, String(value)); },
     removeItem(key) { data.delete(key); },
@@ -1759,22 +1764,22 @@ test("the arcade pulse stays under the effects, follows mute, and lifts in a rus
   audio.unlock();
   assert.equal(audio.pulse(0.1, 0), true, "armed, waiting for the next beat");
   assert.equal(heard.length, 0);
-  assert.equal(audio.pulse(0.4, 0), true);
-  assert.equal(heard.length, 2, "bass plus a quiet fifth");
-  assert.ok(heard[0] < 70);
-  assert.ok(heard[1] > heard[0]);
+  assert.equal(audio.pulse(0.4, 0, "space"), true);
+  assert.ok(heard.length >= 2, "theme music plays bass and groove");
+  assert.ok(heard[0] < 90);
   audio.pulse(0, 0);
   assert.ok(stopped >= 2, "pause stops the voices");
   const afterStop = heard.length;
-  assert.equal(audio.pulse(1, 1), true);
-  assert.ok(heard[afterStop] > heard[0], "rush lifts the bass");
+  const restBass = heard[0];
+  assert.equal(audio.pulse(1, 1, "space"), true);
+  assert.ok(heard[afterStop] > restBass, "rush lifts the bass");
   audio.setEnabled(false);
   assert.equal(storage.getItem("games.settings.sound"), "off");
   const muted = heard.length;
   assert.equal(audio.pulse(1, 1), false);
   assert.equal(heard.length, muted);
   audio.setEnabled(true);
-  assert.equal(audio.pulse(1, 0), true);
+  assert.equal(audio.pulse(1, 0, "pirate"), true);
   assert.ok(heard.length > muted);
 });
 
@@ -1948,7 +1953,9 @@ test("core pilot arcade upgrades stay tilt-only", function () {
   assert.ok(game.includes('{ label: "Near", value: nearCount }'));
   assert.ok(game.includes("const SWEEP_WARN = 1.1"));
   assert.ok(game.includes("const STREAK_AURA = 4"));
-  assert.ok(game.includes("view.audio.pulse(dt, rush > 0 ? 1 : 0)"));
+  assert.ok(game.includes("view.audio.pulse(dt, rush > 0 ? 1 : 0, pilotTheme())"));
+  assert.ok(game.includes("view.audio.chime"));
+  assert.ok(game.includes("const CHIME_AT = [15, 30, 60, 90, 120]"));
   const resize = fnBody(game, "onResize");
   assert.ok(resize.includes("stars"));
   assert.ok(resize.includes("scaleSweeps"));
@@ -1986,10 +1993,11 @@ test("a shield absorbs one hazard and the next still costs 100", function () {
   const run = new Function(
     "const PALETTE = { cyan: '#00f0ff', ink: '#ffffff', amber: '#ffb020', red: '#ff3b4e', violet: '#7b68ee' };\n" +
     "let invuln = 0;\nlet shield = 0;\nlet debris = [];\nlet live = null;\n" +
-    "let age = 0;\nlet milestoneAt = 0;\n" +
+    "let age = 0;\nlet milestoneAt = 0;\nlet chimeAt = 0;\n" +
     "const ship = { x: 80, y: 120, size: 28 };\n" +
     "const HIT_PENALTY = 100;\nconst INVULN_S = 1.6;\n" +
     constDecl(game, "MILESTONES") + "\n" +
+    constDecl(game, "CHIME_AT") + "\n" +
     fnBody(game, "penalize") + "\n" +
     fnBody(game, "shatter") + "\n" +
     fnBody(game, "absorbOrPenalize") + "\n" +
@@ -2086,7 +2094,8 @@ test("core pilot shifts biomes and paces the saved personal best", async functio
 
   assert.ok(game.includes('import { bestKey, readBest } from "/games/shared/best.js"'));
   assert.ok(game.includes('import { readGameSettings } from "/games/shared/menu.js"'));
-  assert.ok(shell.includes('import { bestKey, readBest, recordScore } from "./best.js"'));
+  assert.ok(shell.includes('from "./best.js"'));
+  assert.ok(shell.includes("recordScore"));
   assert.ok(game.includes('snapshotPersonalBest(readBest(personalBestKey(readGameSettings("core-pilot"))))'));
   assert.ok(game.includes("biomeMix(age, reducedMotion)"));
   assert.ok(game.indexOf("drawBiome(ctx, view, mix)") < game.indexOf("drawStars(ctx, view, mix)"));
@@ -2631,7 +2640,9 @@ test("core pilot theme picker lives on the play screen", function () {
   assert.ok(shell.includes('new Option("Random", "random")'));
   assert.ok(shell.includes('"Cyberpunk Neon"'));
   assert.ok(shell.includes('"Midnight Express"'));
-  assert.ok(shell.includes("applyRoundTheme()"));
+  assert.ok(shell.includes("applyRoundTheme(themePick)"));
+  assert.ok(shell.includes('id="randomAgainBtn"'));
+  assert.ok(shell.includes('startRound("random")'));
   assert.ok(shell.includes("lastPlayTheme"));
   assert.equal(shell.includes("hudThemeBtn"), false);
   assert.equal(css.includes("#hudThemeBtn"), false);
@@ -2656,3 +2667,141 @@ test("core pilot theme picker lives on the play screen", function () {
   assert.equal(game.includes("const ORB_POINTS = 50"), true);
   assert.ok(game.includes("420 * tune.boost"));
 });
+
+test("countdown zero waits for the first orientation sample", async function () {
+  const tiltMod = await import(pathToFileURL(path.join(root, "games/shared/tilt.js")).href);
+  const listeners = {};
+  const clock = { t: 0 };
+  const win = {
+    screen: { orientation: { angle: 0, addEventListener() {} } },
+    addEventListener(type, fn) { (listeners[type] = listeners[type] || []).push(fn); },
+    DeviceOrientationEvent: function DeviceOrientationEvent() {},
+  };
+  const tilt = tiltMod.createTilt({ storage: memoryStorage(), win, now: () => clock.t });
+  tilt.start();
+  tilt.recenter();
+  clock.t += 16;
+  const before = tilt.read();
+  assert.ok(Math.abs(before.x) < 0.02 && Math.abs(before.y) < 0.02);
+  listeners.deviceorientation.forEach((fn) => fn({ beta: 8, gamma: 6 }));
+  clock.t += 16;
+  const zeroed = tilt.read();
+  assert.ok(Math.abs(zeroed.x) < 0.08 && Math.abs(zeroed.y) < 0.08, JSON.stringify(zeroed));
+  const shell = read("games/shared/shell.js");
+  assert.ok(shell.includes("tilt.recenter()"));
+  assert.ok(shell.includes('bindSheet(document.getElementById("recenterBtn"), function () { tilt.recenter(); })'));
+});
+
+test("plank history tracks a daily streak and rolling weekly time", async function () {
+  const streak = await import(pathToFileURL(path.join(root, "games/shared/streak.js")).href);
+  const storage = memoryStorage();
+  const day = (iso) => new Date(iso + "T12:00:00");
+  streak.recordPlank(45, storage, day("2026-12-17"));
+  streak.recordPlank(70, storage, day("2026-12-18"));
+  streak.recordPlank(20, storage, day("2026-12-19"));
+  const today = streak.plankSummary(storage, day("2026-12-19"));
+  assert.equal(today.streak, 3);
+  assert.equal(today.streakLabel, "3-day streak");
+  assert.equal(today.week, 135);
+  assert.equal(today.weekLabel, "2m 15s this week");
+  streak.recordPlank(0.4, storage, day("2026-12-19"));
+  assert.equal(streak.plankSummary(storage, day("2026-12-19")).week, 135);
+  const gap = streak.plankSummary(storage, day("2026-12-21"));
+  assert.equal(gap.streak, 0);
+  assert.equal(streak.formatWeek(45), "45s this week");
+  assert.equal(streak.formatWeek(360), "6m this week");
+  assert.equal(streak.formatStreak(1), "1-day streak");
+  const shell = read("games/shared/shell.js");
+  assert.ok(shell.includes('from "./streak.js"'));
+  assert.ok(shell.includes("recordPlank"));
+  assert.ok(shell.includes('id="plankStreakStat"'));
+  assert.ok(shell.includes('id="weekTimeStat"'));
+  assert.ok(shell.includes("audio.finale"));
+});
+
+test("core pilot themes each have a compact music score", async function () {
+  const audioMod = await import(pathToFileURL(path.join(root, "games/shared/audio.js")).href);
+  const themes = await import(pathToFileURL(path.join(root, "games/core-pilot/themes.js")).href);
+  const ids = themes.PILOT_THEMES.map(function (row) { return row[0]; });
+  assert.equal(ids.length, 30);
+  const seen = new Set();
+  for (const id of ids) {
+    const score = audioMod.THEME_SCORES[id];
+    assert.ok(score, id);
+    assert.equal(score.length, 6, id);
+    seen.add(score.join(","));
+  }
+  assert.equal(seen.size, 30, "every theme score is unique");
+  assert.ok(audioMod.SOUNDS.mark15 && audioMod.SOUNDS.mark120 && audioMod.SOUNDS.finale);
+  const game = read("games/core-pilot/index.html");
+  assert.ok(game.includes("function spawnTrail("));
+  assert.ok(game.includes("count = 5 +"));
+  assert.ok(game.includes("trailClear"));
+  assert.ok(game.includes("hazardNear"));
+});
+
+test("oblique trail chains reward in-order collects and never block a grab", function () {
+  const game = read("games/core-pilot/index.html");
+  assert.ok(game.includes("function trailStep("));
+  assert.ok(game.includes("CHAIN! +"));
+  assert.ok(game.includes("drawTrailTarget"));
+  assert.ok(game.includes("noteTrailCollect"));
+
+  function fnBody(source, name) {
+    const marker = "function " + name + "(";
+    const start = source.indexOf(marker);
+    assert.ok(start !== -1, marker);
+    const brace = source.indexOf("{", start);
+    let depth = 0;
+    for (let i = brace; i < source.length; i++) {
+      if (source[i] === "{") depth += 1;
+      else if (source[i] === "}") {
+        depth -= 1;
+        if (depth === 0) return source.slice(start, i + 1);
+      }
+    }
+    assert.fail("no end for " + name);
+  }
+
+  const trailStep = new Function(fnBody(game, "trailStep") + "\nreturn trailStep;")();
+  const chain = { next: 0, count: 3, live: true };
+  assert.deepEqual(trailStep(chain, 0), { next: 1, complete: false, broken: false, advanced: true });
+  chain.next = 1;
+  assert.deepEqual(trailStep(chain, 2), { next: 1, complete: false, broken: true, advanced: false });
+  chain.next = 2;
+  assert.deepEqual(trailStep(chain, 2), { next: 3, complete: true, broken: false, advanced: true });
+  assert.equal(game.includes("view.add(pts, orb.x, orb.y, color)"), true);
+});
+
+test("discarding a run and resetting stats restore saved bests and plank history", async function () {
+  const bestMod = await import(pathToFileURL(path.join(root, "games/shared/best.js")).href);
+  const streak = await import(pathToFileURL(path.join(root, "games/shared/streak.js")).href);
+  const storage = memoryStorage();
+  const day = (iso) => new Date(iso + "T12:00:00");
+  bestMod.recordScore("core-pilot", "free", 60, 40, storage);
+  streak.recordPlank(30, storage, day("2026-12-18"));
+  const snapBest = bestMod.readBest("games.core-pilot.best.free", storage);
+  const snapPlank = streak.snapshotPlank(storage);
+  bestMod.recordScore("core-pilot", "free", 60, 90, storage);
+  streak.recordPlank(25, storage, day("2026-12-19"));
+  assert.equal(bestMod.readBest("games.core-pilot.best.free", storage), 90);
+  bestMod.restoreBest("games.core-pilot.best.free", snapBest, storage);
+  streak.restorePlank(snapPlank, storage);
+  assert.equal(bestMod.readBest("games.core-pilot.best.free", storage), 40);
+  assert.equal(streak.plankSummary(storage, day("2026-12-19")).week, 30);
+  bestMod.recordScore("marble-maze", "free", 60, 12, storage);
+  bestMod.clearGameBests("core-pilot", storage);
+  streak.clearPlank(storage);
+  assert.equal(bestMod.readBest("games.core-pilot.best.free", storage), null);
+  assert.equal(bestMod.readBest("games.marble-maze.best.free", storage), 12);
+  assert.equal(streak.plankSummary(storage, day("2026-12-19")).week, 0);
+  const shell = read("games/shared/shell.js");
+  assert.ok(shell.includes('id="discardRunBtn"'));
+  assert.ok(shell.includes('id="resetStatsBtn"'));
+  assert.ok(shell.includes("Tap again to reset"));
+  assert.ok(shell.includes("Run discarded"));
+  assert.ok(shell.includes("snapshotPlank"));
+  assert.ok(shell.includes("restoreBest"));
+});
+
+

@@ -1,7 +1,8 @@
 import { createTilt, applyStage } from "./tilt.js";
 import { tuningFor } from "./tuning.js";
 import { clockParts, modeName } from "./modes.js";
-import { bestKey, readBest, recordScore } from "./best.js";
+import { bestKey, readBest, recordScore, restoreBest, clearGameBests } from "./best.js";
+import { recordPlank, plankSummary, snapshotPlank, restorePlank, clearPlank } from "./streak.js";
 import { createFx, HITSTOP_SECONDS, prefersReducedMotion } from "./fx.js";
 import { createAudio, SOUND_ICONS, comboPitch, comboScale } from "./audio.js";
 import { createHaptics, HAPTIC_ICONS } from "./haptics.js";
@@ -169,12 +170,19 @@ export function mountGame(opts) {
     '<span id="bestNote" class="best-note" hidden><span id="newBest" class="best-badge" hidden>NEW BEST!</span><span id="bestDelta" class="stat-delta" hidden></span></span></p>' +
     '<p id="streakStat" class="stat" hidden><span class="stat-label">Combo</span><span class="stat-value" id="bestStreak">\u00d70</span></p>' +
     '<p id="hitsStat" class="stat" hidden><span class="stat-label">Hits</span><span class="stat-value" id="hitCount">0</span></p>' +
-    '<p id="missStat" class="stat" hidden><span class="stat-label">Misses</span><span class="stat-value" id="missCount">0</span></p></div>' +
+    '<p id="missStat" class="stat" hidden><span class="stat-label">Misses</span><span class="stat-value" id="missCount">0</span></p>' +
+    '<p id="plankStreakStat" class="stat" hidden><span class="stat-label">Streak</span><span class="stat-value" id="plankStreak">1-day streak</span></p>' +
+    '<p id="weekTimeStat" class="stat" hidden><span class="stat-label">Week</span><span class="stat-value" id="weekTime">0s this week</span></p></div>' +
     '<p id="finalTime" class="sr-only">Time held 0:00</p>' +
     '<div id="runStats" hidden class="stat-strip"></div></div>' +
     '<div class="summary-actions">' +
+    '<div class="summary-replay">' +
     '<button type="button" id="againBtn" class="primary">Play again</button>' +
-    '<a class="back-link" href="/games/">Back</a></div></div></div>'
+    '<button type="button" id="randomAgainBtn" hidden>Random</button></div>' +
+    '<a class="back-link" href="/games/">Back</a>' +
+    '<div class="summary-tools">' +
+    '<button type="button" id="discardRunBtn" class="stat-link">Discard run</button>' +
+    '<button type="button" id="resetStatsBtn" class="stat-link">Reset stats</button></div></div></div></div>'
   );
   document.getElementById("pauseRotate").insertAdjacentHTML("afterbegin", ROTATE_ICON);
 
@@ -223,15 +231,17 @@ export function mountGame(opts) {
       }
       document.documentElement.setAttribute("data-pilot-theme", shown);
     }
-    applyRoundTheme = function () {
+    applyRoundTheme = function (pick) {
       let play = themeNow;
-      if (themeNow === "random") {
+      if (pick === "same" && lastPlayTheme) play = lastPlayTheme;
+      else if (pick === "random" || themeNow === "random") {
         const pool = lastPlayTheme ? playThemes.filter(function (name) { return name !== lastPlayTheme; }) : playThemes;
         play = pool[Math.floor(Math.random() * pool.length)];
       }
       lastPlayTheme = play;
       document.documentElement.setAttribute("data-pilot-theme", play);
     };
+    document.getElementById("randomAgainBtn").hidden = false;
     paintTheme();
     themeSelect.addEventListener("change", function () {
       themeNow = knownTheme(themeSelect.value);
@@ -258,7 +268,12 @@ export function mountGame(opts) {
   let hudClass = null;
   let hudAria = null;
   let hudTime = null;
+  let finaleOn = false;
   let previewAge = 0;
+  let runSnap = null;
+  let runDiscarded = false;
+  let resetArmedUntil = 0;
+  let resetTimer = 0;
   let w = 1;
   let h = 1;
   let dpr = 1;
@@ -552,8 +567,12 @@ export function mountGame(opts) {
     scoreToken += 1;
     audio.hum(0, 0);
     audio.pulse(0, 0);
+    if (audio.finale) audio.finale(0, 0);
+    finaleOn = false;
     clearConfetti();
     const statsEl = document.getElementById("runStats");
+    document.getElementById("plankStreakStat").hidden = true;
+    document.getElementById("weekTimeStat").hidden = true;
     statsEl.replaceChildren();
     statsEl.hidden = true;
     document.getElementById("streakStat").hidden = true;
@@ -563,6 +582,7 @@ export function mountGame(opts) {
     document.getElementById("bestDelta").hidden = true;
     document.getElementById("bestNote").hidden = true;
     document.getElementById("finalBestLine").classList.remove("is-new");
+    paintStatTools(false);
     pauseSheet.hidden = true;
     summaryScreen.hidden = true;
     setPlay(false);
@@ -578,6 +598,9 @@ export function mountGame(opts) {
     setPlay(false);
     startScreen.hidden = true;
     if (mode === "timed") elapsedMs = Math.min(elapsedMs, duration * 1000);
+    const bestId = bestKey(slug, mode, duration, extra());
+    runSnap = { key: bestId, prevBest: readBest(bestId), plank: snapshotPlank() };
+    runDiscarded = false;
     const result = recordScore(slug, mode, duration, view.score, undefined, extra());
     cachedBest = result.best;
     const title = document.getElementById("summaryTitle");
@@ -608,12 +631,23 @@ export function mountGame(opts) {
     missEl.hidden = showCombo || misses < 1;
     if (!hitsEl.hidden) document.getElementById("hitCount").textContent = String(hits);
     if (!missEl.hidden) document.getElementById("missCount").textContent = String(misses);
+    recordPlank(elapsedMs / 1000);
+    const plank = plankSummary();
+    const streakCard = document.getElementById("plankStreakStat");
+    const weekCard = document.getElementById("weekTimeStat");
+    streakCard.hidden = !plank.streakLabel;
+    weekCard.hidden = !(plank.week > 0);
+    if (!streakCard.hidden) document.getElementById("plankStreak").textContent = plank.streakLabel;
+    if (!weekCard.hidden) document.getElementById("weekTime").textContent = plank.weekLabel;
     const statsEl = document.getElementById("runStats");
     const raw = typeof opts.summary === "function" ? opts.summary() : "";
     paintStatStrip(statsEl, summaryStats(raw));
+    paintStatTools(true);
     summaryScreen.hidden = false;
     audio.hum(0, 0);
     audio.pulse(0, 0);
+    if (audio.finale) audio.finale(0, 0);
+    finaleOn = false;
     hitstop = 0;
     if (result.isNew) {
       audio.play("level");
@@ -642,6 +676,9 @@ export function mountGame(opts) {
     scoreToken += 1;
     clearConfetti();
     audio.hum(0, 0);
+    audio.pulse(0, 0);
+    if (audio.finale) audio.finale(0, 0);
+    finaleOn = false;
     fx.reset();
     elapsedMs = 0;
     last = 0;
@@ -660,6 +697,8 @@ export function mountGame(opts) {
     hitstop = 0;
     audio.hum(0, 0);
     audio.pulse(0, 0);
+    if (audio.finale) audio.finale(0, 0);
+    finaleOn = false;
     blockSheetClick = true;
     paintSummary();
     pauseSheet.hidden = false;
@@ -684,6 +723,13 @@ export function mountGame(opts) {
       else elapsedMs += dt * 1000;
       const parts = clockParts(mode, elapsedMs / 1000, duration);
       paintHud(parts);
+      if (mode === "timed" && parts.urgent && !parts.done && audio.finale) {
+        audio.finale(frozen ? 0 : dt, duration - elapsedMs / 1000);
+        finaleOn = true;
+      } else if (finaleOn && audio.finale) {
+        audio.finale(0, 0);
+        finaleOn = false;
+      }
       if (parts.done && !frozen) {
         finish();
       } else {
@@ -702,6 +748,7 @@ export function mountGame(opts) {
     } else {
       audio.hum(0, 0);
       audio.pulse(0, 0);
+      if (audio.finale) audio.finale(0, 0);
       if (!document.hidden && !running && summaryScreen.hidden && (!startScreen.hidden || countingDown())) {
         paintPreview(dt);
       }
@@ -774,14 +821,15 @@ export function mountGame(opts) {
     if (haptics.enabled()) haptics.good();
   });
   paintHaptic();
-  document.getElementById("startBtn").addEventListener("click", function () {
+  function startRound(themePick) {
     audio.unlock();
     suppressTapPause = true;
     const locked = writeGameSettings(slug, {});
     mode = locked.mode;
     duration = locked.duration;
     startScreen.hidden = true;
-    applyRoundTheme();
+    summaryScreen.hidden = true;
+    applyRoundTheme(themePick);
     engage(false).then(function () {
       audio.unlock();
       resize();
@@ -796,6 +844,9 @@ export function mountGame(opts) {
     }, function () {
       suppressTapPause = false;
     });
+  }
+  document.getElementById("startBtn").addEventListener("click", function () {
+    startRound();
   });
   stage.addEventListener("pointerdown", function (e) {
     if (e.button != null && e.button !== 0) return;
@@ -823,7 +874,79 @@ export function mountGame(opts) {
   }
   stage.addEventListener("pointerup", releaseSheetBlock, true);
   stage.addEventListener("pointercancel", releaseSheetBlock, true);
-  document.getElementById("againBtn").addEventListener("click", showStart);
+  document.getElementById("againBtn").addEventListener("click", function () {
+    if (slug === "core-pilot") startRound("same");
+    else showStart();
+  });
+  document.getElementById("randomAgainBtn").addEventListener("click", function () {
+    if (slug === "core-pilot") startRound("random");
+  });
+  function paintPlankCards() {
+    const plank = plankSummary();
+    const streakCard = document.getElementById("plankStreakStat");
+    const weekCard = document.getElementById("weekTimeStat");
+    streakCard.hidden = !plank.streakLabel;
+    weekCard.hidden = !(plank.week > 0);
+    if (!streakCard.hidden) document.getElementById("plankStreak").textContent = plank.streakLabel;
+    if (!weekCard.hidden) document.getElementById("weekTime").textContent = plank.weekLabel;
+  }
+  function paintBestLine(best, isNew) {
+    document.getElementById("finalBest").textContent = best == null ? "None yet" : String(best);
+    document.getElementById("newBest").hidden = !isNew;
+    document.getElementById("bestDelta").hidden = true;
+    document.getElementById("bestNote").hidden = !isNew;
+    document.getElementById("finalBestLine").classList.toggle("is-new", !!isNew);
+    const title = document.getElementById("summaryTitle");
+    title.classList.toggle("celebrate", !!isNew);
+    title.textContent = isNew ? "New best!" : "Plank complete";
+  }
+  function paintStatTools(fresh) {
+    const discardBtn = document.getElementById("discardRunBtn");
+    const resetBtn = document.getElementById("resetStatsBtn");
+    discardBtn.disabled = !fresh;
+    discardBtn.textContent = fresh ? "Discard run" : "Run discarded";
+    resetBtn.disabled = false;
+    resetBtn.textContent = "Reset stats";
+    resetArmedUntil = 0;
+    if (resetTimer) {
+      clearTimeout(resetTimer);
+      resetTimer = 0;
+    }
+  }
+  document.getElementById("discardRunBtn").addEventListener("click", function () {
+    if (!runSnap || runDiscarded) return;
+    restoreBest(runSnap.key, runSnap.prevBest);
+    restorePlank(runSnap.plank);
+    cachedBest = runSnap.prevBest;
+    runDiscarded = true;
+    paintBestLine(runSnap.prevBest, false);
+    paintPlankCards();
+    paintStatTools(false);
+  });
+  document.getElementById("resetStatsBtn").addEventListener("click", function () {
+    const btn = document.getElementById("resetStatsBtn");
+    const now = Date.now();
+    if (now > resetArmedUntil) {
+      resetArmedUntil = now + 4000;
+      btn.textContent = "Tap again to reset";
+      if (resetTimer) clearTimeout(resetTimer);
+      resetTimer = setTimeout(function () {
+        resetArmedUntil = 0;
+        resetTimer = 0;
+        btn.textContent = "Reset stats";
+      }, 4000);
+      return;
+    }
+    clearGameBests(slug);
+    clearPlank();
+    cachedBest = null;
+    runSnap = null;
+    runDiscarded = true;
+    paintBestLine(null, false);
+    paintPlankCards();
+    paintStatTools(false);
+    document.getElementById("resetStatsBtn").textContent = "Reset stats";
+  });
   window.addEventListener("pagehide", function () {
     if (running) cachedBest = recordScore(slug, mode, duration, view.score, undefined, extra()).best;
   });

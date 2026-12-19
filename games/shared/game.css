@@ -46,7 +46,7 @@ html, body {
   z-index: 10;
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: stretch;
   gap: 8px;
   padding: max(8px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) 10px max(10px, env(safe-area-inset-left));
   pointer-events: none;
@@ -131,8 +131,10 @@ html, body {
 .clock-up, .clock-down {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   margin: 0;
   padding: 6px 12px;
+  min-height: 44px;
   border-radius: 16px;
   font-size: 18px;
   font-weight: 800;
@@ -163,13 +165,13 @@ button {
   cursor: pointer;
 }
 button:focus-visible, a:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
-.theme-pick { display: inline-flex; align-items: center; gap: 8px; color: #c9e7ff; font-size: 16px; font-weight: 700; }
+.theme-pick { display: inline-flex; align-items: center; gap: 8px; color: #f4fbff; font-size: 16px; font-weight: 800; }
 #themeSelect {
   min-height: 44px;
   min-width: 190px;
   max-width: min(100%, 280px);
   padding: 8px 12px;
-  border: 0;
+  border: 2px solid rgba(255, 255, 255, 0.55);
   border-radius: 999px;
   font: 700 16px/1.2 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   color: #04241f;
@@ -177,7 +179,13 @@ button:focus-visible, a:focus-visible { outline: 3px solid #fff; outline-offset:
 }
 .choices { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 .choices button { margin: 0; }
-.choices button[aria-pressed="false"] { opacity: 0.5; }
+.choices button[aria-pressed="false"] {
+  opacity: 1;
+  color: #f4f7ff;
+  background: rgba(10, 14, 28, 0.82);
+  box-shadow: none;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+}
 .choices button[aria-pressed="true"] { opacity: 1; box-shadow: 0 0 0 3px #fff, var(--g-glow); }
 .screen {
   position: absolute;
@@ -279,18 +287,34 @@ button:focus-visible, a:focus-visible { outline: 3px solid #fff; outline-offset:
 .settings-summary { margin: 0; color: #c9e7ff; font-size: 16px; font-weight: 700; }
 #startScreen {
   overflow: hidden;
-  gap: 6px;
+  gap: 8px;
   padding: 8px 10px;
   justify-content: center;
   background:
-    radial-gradient(ellipse at center, rgba(7, 8, 18, 0.22) 0%, rgba(7, 8, 18, 0.52) 58%, rgba(7, 8, 18, 0.74) 100%);
-  backdrop-filter: blur(3px);
-  -webkit-backdrop-filter: blur(3px);
+    radial-gradient(ellipse at center, rgba(7, 8, 18, 0.46) 0%, rgba(7, 8, 18, 0.7) 58%, rgba(7, 8, 18, 0.86) 100%);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
 }
 #startScreen h1,
 #startScreen .theme-pick,
-#startScreen .choices { text-shadow: 0 2px 10px rgba(0, 0, 0, 0.65); }
-#startScreen h1 { font-size: 32px; }
+#startScreen .choices { text-shadow: 0 2px 10px rgba(0, 0, 0, 0.75); }
+#startScreen h1 {
+  font-size: 32px;
+  background: none;
+  color: #f7fbff;
+  -webkit-text-fill-color: #f7fbff;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.55), 0 8px 22px rgba(0, 0, 0, 0.72);
+}
+#startScreen .start-options {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px 10px;
+  border-radius: 18px;
+  background: rgba(8, 10, 22, 0.58);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+}
 #startScreen .play-btn { min-height: 64px; min-width: 42%; font-size: 28px; }
 #startScreen .rotate-btn { min-width: 64px; min-height: 64px; }
 .play-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; width: min(100%, 440px); }
@@ -397,6 +421,47 @@ button:focus-visible, a:focus-visible { outline: 3px solid #fff; outline-offset:
   min-width: 0;
   max-width: 100%;
 }
+.summary-replay {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+.summary-replay button {
+  flex: 0 0 auto;
+  min-width: 132px;
+  min-height: 48px;
+  white-space: nowrap;
+}
+#randomAgainBtn {
+  color: #f4f7ff;
+  background: rgba(12, 16, 32, 0.88);
+  box-shadow: none;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+}
+.summary-tools {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 4px 14px;
+}
+.stat-link {
+  min-width: 0;
+  min-height: 44px;
+  padding: 6px 8px;
+  color: #9ad7ff;
+  background: transparent;
+  box-shadow: none;
+  font-size: 16px;
+  font-weight: 700;
+}
+.stat-link:disabled {
+  color: #8aa0b8;
+  opacity: 0.8;
+}
 .summary-card { width: min(100%, 40rem); }
 #summaryScreen .summary-copy { gap: 8px; }
 #summaryScreen .stat-strip {
@@ -406,7 +471,7 @@ button:focus-visible, a:focus-visible { outline: 3px solid #fff; outline-offset:
   align-items: stretch;
   gap: 8px;
   width: 100%;
-  max-width: 36rem;
+  max-width: 38rem;
   margin: 0;
 }
 #summaryScreen .stat {
@@ -567,12 +632,14 @@ button:focus-visible, a:focus-visible { outline: 3px solid #fff; outline-offset:
   #summaryScreen .clock-up,
   #summaryScreen .clock-down { padding: 2px 8px; }
   #summaryScreen .primary,
-  #summaryScreen .back-link {
+  #summaryScreen .back-link,
+  #summaryScreen #randomAgainBtn {
     min-height: 48px;
-    min-width: 148px;
+    min-width: 132px;
     padding: 8px 16px;
     font-size: 17px;
   }
+  #summaryScreen .summary-replay { flex-direction: row; width: auto; }
 }
 #stage[data-layout="90"] #summaryScreen,
 #stage[data-layout="270"] #summaryScreen {
@@ -615,9 +682,15 @@ button:focus-visible, a:focus-visible { outline: 3px solid #fff; outline-offset:
 #stage[data-layout="90"] #summaryScreen .primary,
 #stage[data-layout="270"] #summaryScreen .primary,
 #stage[data-layout="90"] #summaryScreen .back-link,
-#stage[data-layout="270"] #summaryScreen .back-link {
+#stage[data-layout="270"] #summaryScreen .back-link,
+#stage[data-layout="90"] #summaryScreen #randomAgainBtn,
+#stage[data-layout="270"] #summaryScreen #randomAgainBtn {
   min-height: 48px;
-  min-width: 148px;
+  min-width: 132px;
   padding: 8px 16px;
   font-size: 17px;
 }
+#stage[data-layout="90"] #summaryScreen .summary-replay,
+#stage[data-layout="270"] #summaryScreen .summary-replay { flex-direction: column; width: auto; }
+#stage[data-layout="90"] #summaryScreen .summary-replay button,
+#stage[data-layout="270"] #summaryScreen .summary-replay button { width: 148px; }
