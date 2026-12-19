@@ -21,11 +21,6 @@ export function shouldPauseOnTap(state) {
 /** Taps that start on these controls or screens never pause the round. */
 export const TAP_PAUSE_IGNORE = "button, a, input, select, textarea, label, [role='button'], #startScreen, #countOverlay, #pauseSheet, #summaryScreen";
 
-function showBest(el, slug, mode, duration, extra) {
-  const best = readBest(bestKey(slug, mode, duration, extra));
-  el.textContent = best == null ? "None yet" : String(best);
-}
-
 /** Time held on the summary: m:ss, with no leading zero on the minutes. */
 export function formatHeld(totalSeconds) {
   const n = Number(totalSeconds);
@@ -234,6 +229,12 @@ export function mountGame(opts) {
   let blockSheetClick = false;
   let elapsedMs = 0;
   let last = 0;
+  let cachedBest = null;
+  let hudBest = null;
+  let hudClass = null;
+  let hudLabel = null;
+  let hudArrow = null;
+  let hudTime = null;
   let w = 1;
   let h = 1;
   let dpr = 1;
@@ -396,12 +397,26 @@ export function mountGame(opts) {
   });
   paintSummary();
 
-  function paintClock(parts, el, label, arrow, time) {
-    el.className = parts.className;
-    if (label) label.textContent = parts.label;
-    if (arrow) arrow.textContent = parts.arrow;
-    if (time) time.textContent = parts.time;
-    else el.textContent = parts.text;
+  function cacheBest() {
+    cachedBest = readBest(bestKey(slug, mode, duration, extra()));
+  }
+
+  function paintHud(parts) {
+    if (hudClass !== parts.className) clockEl.className = hudClass = parts.className;
+    if (hudLabel !== parts.label) clockLabel.textContent = hudLabel = parts.label;
+    if (hudArrow !== parts.arrow) clockArrow.textContent = hudArrow = parts.arrow;
+    if (hudTime !== parts.time) clockTime.textContent = hudTime = parts.time;
+    if (view.score !== hudScore) {
+      scoreEl.textContent = String(view.score);
+      if (view.score > hudScore && !prefersReducedMotion()) {
+        scoreEl.classList.remove("score-pop");
+        void scoreEl.offsetWidth;
+        scoreEl.classList.add("score-pop");
+      }
+      hudScore = view.score;
+    }
+    const best = cachedBest == null ? "None yet" : String(cachedBest);
+    if (hudBest !== best) bestEl.textContent = hudBest = best;
   }
 
   function resize() {
@@ -492,6 +507,7 @@ export function mountGame(opts) {
     startScreen.hidden = true;
     if (mode === "timed") elapsedMs = Math.min(elapsedMs, duration * 1000);
     const result = recordScore(slug, mode, duration, view.score, undefined, extra());
+    cachedBest = result.best;
     const title = document.getElementById("summaryTitle");
     title.classList.toggle("celebrate", result.isNew);
     title.textContent = result.isNew ? "New best!" : "Plank complete";
@@ -557,6 +573,7 @@ export function mountGame(opts) {
     summaryScreen.hidden = true;
     startScreen.hidden = true;
     if (opts.game.begin) opts.game.begin(view);
+    cacheBest();
     setPlay(true);
   }
 
@@ -589,17 +606,7 @@ export function mountGame(opts) {
       if (frozen) hitstop = Math.max(0, hitstop - dt);
       else elapsedMs += dt * 1000;
       const parts = clockParts(mode, elapsedMs / 1000, duration);
-      paintClock(parts, clockEl, clockLabel, clockArrow, clockTime);
-      if (view.score !== hudScore) {
-        scoreEl.textContent = String(view.score);
-        if (view.score > hudScore && !prefersReducedMotion()) {
-          scoreEl.classList.remove("score-pop");
-          void scoreEl.offsetWidth;
-          scoreEl.classList.add("score-pop");
-        }
-        hudScore = view.score;
-      }
-      showBest(bestEl, slug, mode, duration, extra());
+      paintHud(parts);
       if (parts.done && !frozen) {
         finish();
       } else {
@@ -737,7 +744,7 @@ export function mountGame(opts) {
   stage.addEventListener("pointercancel", releaseSheetBlock, true);
   document.getElementById("againBtn").addEventListener("click", showStart);
   window.addEventListener("pagehide", function () {
-    if (running) recordScore(slug, mode, duration, view.score, undefined, extra());
+    if (running) cachedBest = recordScore(slug, mode, duration, view.score, undefined, extra()).best;
   });
   window.addEventListener("keydown", function (e) {
     if (running && e.key.indexOf("Arrow") === 0) e.preventDefault();
