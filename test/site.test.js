@@ -2589,21 +2589,47 @@ test("marble maze gates, floors, portals, bumpers, and the daily board", async f
   assert.ok(read("games/shared/menu.js").includes('choices: [["random", "Random"], ["daily", "Daily"]]'));
 });
 
-test("core pilot hud switches space and pirate skins", function () {
+test("shared hud shows score and best in one pill", function () {
+  const shell = read("games/shared/shell.js");
+  const css = read("games/shared/game.css");
+  assert.ok(shell.includes('id="hudScore"'));
+  assert.ok(shell.includes('id="score"'));
+  assert.ok(shell.includes('id="best"'));
+  assert.equal(shell.includes('<p class="hud-stat">Score <span id="score">0</span></p>'), false);
+  assert.equal(shell.includes('<p class="hud-stat">Best <span id="best">None yet</span></p>'), false);
+  assert.ok(shell.includes("cachedBest"));
+  assert.ok(shell.includes("function paintHud("));
+  assert.ok(css.includes(".hud-now"));
+  assert.ok(css.includes(".hud-best"));
+  assert.ok(css.includes("#score.score-pop"));
+});
+
+test("core pilot theme picker lives on the play screen", function () {
   const shell = read("games/shared/shell.js");
   const game = read("games/core-pilot/index.html");
   const css = read("games/shared/game.css");
-  assert.ok(shell.includes("hudThemeBtn"));
-  assert.ok(shell.includes('themeBtn.type = "button"'));
+  assert.ok(shell.includes('id="themePick"'));
+  assert.ok(shell.includes('data-theme="space"'));
+  assert.ok(shell.includes('data-theme="pirate"'));
+  assert.ok(shell.includes('data-theme="diver"'));
+  assert.ok(shell.includes('data-theme="dino"'));
+  assert.equal(shell.includes("hudThemeBtn"), false);
+  assert.equal(css.includes("#hudThemeBtn"), false);
   assert.ok(shell.includes("games.core-pilot.theme"));
+  assert.ok(shell.includes('themePick.hidden = false'));
   assert.ok(game.includes("games.core-pilot.theme"));
   assert.ok(game.includes("function sea("));
+  assert.ok(game.includes("function dive("));
+  assert.ok(game.includes("function rex("));
   assert.ok(game.includes("drawPirateShip"));
+  assert.ok(game.includes("drawDiver"));
+  assert.ok(game.includes("drawRex"));
   assert.ok(game.includes("drawDoubloon"));
   assert.ok(game.includes("drawLantern"));
   assert.ok(game.includes("drawMine"));
   assert.ok(game.includes("drawOcean"));
-  assert.ok(css.includes("#hudThemeBtn"));
+  assert.ok(game.includes("drawTrench"));
+  assert.ok(game.includes("drawPrehistoric"));
   assert.equal(game.includes("<button"), false);
   assert.equal(game.includes("const ORB_POINTS = 50"), true);
   assert.ok(game.includes("420 * tune.boost"));

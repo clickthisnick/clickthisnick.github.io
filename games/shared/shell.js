@@ -140,11 +140,10 @@ export function mountGame(opts) {
     '<button type="button" id="startBtn" class="play-btn">Play</button>' +
     '<button type="button" id="soundBtn" class="sound-btn" aria-pressed="true" aria-label="Sound on"></button>' +
     '<button type="button" id="hapticBtn" class="haptic-btn" aria-pressed="true" aria-label="Haptics on"></button></div></div>' +
-    '<div class="start-options"><p id="gameBlurb"></p><div id="optionChips"></div></div></div>' +
+    '<div class="start-options"><p id="gameBlurb"></p><div id="themePick" class="choices" role="group" aria-label="Theme" hidden><button type="button" data-theme="space" aria-pressed="true">Space</button><button type="button" data-theme="pirate" aria-pressed="false">Pirate</button><button type="button" data-theme="diver" aria-pressed="false" aria-label="Deep Sea Diver">Deep Sea</button><button type="button" data-theme="dino" aria-pressed="false" aria-label="Dinosaur">Dinosaur</button></div><div id="optionChips"></div></div></div>' +
     '<div id="countOverlay" class="count-overlay" hidden><p id="countNum">3</p></div>' +
     '<div id="hud" hidden aria-hidden="true">' +
-    '<p class="hud-stat">Score <span id="score">0</span></p>' +
-    '<p class="hud-stat">Best <span id="best">None yet</span></p>' +
+    '<p class="hud-stat" id="hudScore"><span class="hud-now"><span class="hud-label">Score</span> <span id="score">0</span></span><span class="hud-best"><span class="hud-label">Best</span> <span id="best">None yet</span></span></p>' +
     '<p id="clock" class="clock-up"><span id="clockLabel">Elapsed</span> <span id="clockArrow">▲</span> <span id="clockTime">00:00</span></p>' +
     '<button type="button" id="hudSoundBtn" class="sound-btn" aria-pressed="true" aria-label="Sound on"></button></div>' +
     '<p id="feelAnnounce" class="sr-only" aria-live="assertive"></p>' +
@@ -193,28 +192,29 @@ export function mountGame(opts) {
   const clockTime = document.getElementById("clockTime");
   const hud = document.getElementById("hud");
   if (slug === "core-pilot") {
-    const themeBtn = document.createElement("button");
-    themeBtn.type = "button";
-    themeBtn.id = "hudThemeBtn";
-    themeBtn.className = "hud-theme";
-    hud.insertBefore(themeBtn, document.getElementById("hudSoundBtn"));
+    const themePick = document.getElementById("themePick");
+    themePick.hidden = false;
     const themeKey = "games.core-pilot.theme";
     function readTheme() {
-      try { return localStorage.getItem(themeKey) === "pirate" ? "pirate" : "space"; }
-      catch (err) { return "space"; }
+      try {
+        const saved = localStorage.getItem(themeKey);
+        return saved === "pirate" || saved === "diver" || saved === "dino" ? saved : "space";
+      } catch (err) { return "space"; }
     }
     let themeNow = readTheme();
     function paintTheme() {
-      const pirate = themeNow === "pirate";
       document.documentElement.setAttribute("data-pilot-theme", themeNow);
-      themeBtn.textContent = pirate ? "Pirate" : "Space";
-      themeBtn.setAttribute("aria-pressed", pirate ? "true" : "false");
-      themeBtn.setAttribute("aria-label", pirate ? "Theme Pirate" : "Theme Space");
-      themeBtn.title = pirate ? "Theme Pirate" : "Theme Space";
+      const buttons = themePick.querySelectorAll("button");
+      for (let i = 0; i < buttons.length; i++) {
+        buttons[i].setAttribute("aria-pressed", buttons[i].getAttribute("data-theme") === themeNow ? "true" : "false");
+      }
     }
     paintTheme();
-    themeBtn.addEventListener("click", function () {
-      themeNow = themeNow === "pirate" ? "space" : "pirate";
+    themePick.addEventListener("click", function (e) {
+      const btn = e.target && e.target.closest && e.target.closest("button");
+      if (!btn) return;
+      const next = btn.getAttribute("data-theme");
+      themeNow = next === "pirate" || next === "diver" || next === "dino" ? next : "space";
       try { localStorage.setItem(themeKey, themeNow); }
       catch (err) { /* keep the in-visit theme even if storage is blocked */ }
       paintTheme();

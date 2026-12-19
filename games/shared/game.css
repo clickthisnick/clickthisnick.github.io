@@ -54,6 +54,9 @@ html, body {
   background: linear-gradient(180deg, rgba(8, 10, 22, 0.42), rgba(8, 10, 22, 0));
 }
 .hud-stat {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 10px;
   margin: 0;
   padding: 6px 12px;
   border-radius: 999px;
@@ -67,6 +70,29 @@ html, body {
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.55);
+  white-space: nowrap;
+}
+.hud-now, .hud-best {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.35em;
+}
+.hud-label {
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  opacity: 0.72;
+}
+.hud-now #score {
+  font-size: 20px;
+  font-weight: 800;
+  color: #fff;
+}
+.hud-best {
+  padding-left: 10px;
+  border-left: 1px solid rgba(255, 255, 255, 0.18);
+  color: #c9d4ea;
+  font-size: 16px;
 }
 #score.score-pop { display: inline-block; animation: score-pop 0.28s ease-out; }
 @keyframes score-pop {
@@ -105,25 +131,6 @@ html, body {
   -webkit-backdrop-filter: blur(12px);
 }
 #hudSoundBtn[aria-pressed="false"] { background: rgba(28, 32, 52, 0.7); color: #fff; }
-#hudThemeBtn {
-  pointer-events: auto;
-  margin: 0;
-  min-width: 72px;
-  min-height: 44px;
-  padding: 6px 12px;
-  font-size: 16px;
-  font-weight: 800;
-  color: #e9fbff;
-  background: rgba(12, 16, 32, 0.62);
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.3);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-}
-#hudThemeBtn[aria-pressed="true"] {
-  color: #2a1600;
-  background: linear-gradient(180deg, #ffd27a, var(--g-amber));
-}
 button {
   min-height: 48px;
   min-width: 48px;
@@ -462,6 +469,11 @@ button:focus-visible, a:focus-visible { outline: 3px solid #fff; outline-offset:
   .screen { justify-content: flex-start; }
   .screen h1 { font-size: 30px; }
   .screen p { font-size: 16px; }
+}
+@media (max-width: 420px) {
+  .hud-stat { gap: 8px; padding: 5px 10px; }
+  .hud-now #score { font-size: 18px; }
+  .hud-best { padding-left: 8px; }
 }
 
 /* Short landscape (iPhone 16 is 852×393, and about 852×320 once Safari chrome
