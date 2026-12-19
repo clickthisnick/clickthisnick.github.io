@@ -140,7 +140,7 @@ export function mountGame(opts) {
     '<button type="button" id="startBtn" class="play-btn">Play</button>' +
     '<button type="button" id="soundBtn" class="sound-btn" aria-pressed="true" aria-label="Sound on"></button>' +
     '<button type="button" id="hapticBtn" class="haptic-btn" aria-pressed="true" aria-label="Haptics on"></button></div></div>' +
-    '<div class="start-options"><p id="gameBlurb"></p><div id="themePick" class="choices" role="group" aria-label="Theme" hidden><button type="button" data-theme="space" aria-pressed="true">Space</button><button type="button" data-theme="pirate" aria-pressed="false">Pirate</button><button type="button" data-theme="diver" aria-pressed="false" aria-label="Deep Sea Diver">Deep Sea</button><button type="button" data-theme="dino" aria-pressed="false" aria-label="Dinosaur">Dinosaur</button><button type="button" data-theme="random" aria-pressed="false">Random</button></div><div id="optionChips"></div></div></div>' +
+    '<div class="start-options"><p id="gameBlurb"></p><label id="themePick" class="theme-pick" hidden>Theme <select id="themeSelect" aria-label="Theme"></select></label><div id="optionChips"></div></div></div>' +
     '<div id="countOverlay" class="count-overlay" hidden><p id="countNum">3</p></div>' +
     '<div id="hud" hidden aria-hidden="true">' +
     '<p class="hud-stat" id="hudScore"><span class="hud-now"><span class="hud-label">Score</span> <span id="score">0</span></span><span class="hud-best"><span class="hud-label">Best</span> <span id="best">None yet</span></span></p>' +
@@ -194,11 +194,15 @@ export function mountGame(opts) {
   let applyRoundTheme = function () {};
   if (slug === "core-pilot") {
     const themePick = document.getElementById("themePick");
+    const themeSelect = document.getElementById("themeSelect");
     themePick.hidden = false;
     const themeKey = "games.core-pilot.theme";
-    const playThemes = ["space", "pirate", "diver", "dino"];
+    const playThemes = ["space", "pirate", "diver", "dino", "neon", "samurai", "synth", "aurora", "caldera", "alpine", "dunes", "biplane", "manta", "airship", "egypt", "viking", "koi", "firefly", "crystal", "abyss", "bamboo", "storm", "observatory", "deco", "canopy", "solar", "manor", "paper", "savanna", "express"];
+    const themeNames = ["Space", "Pirate", "Deep Sea", "Dinosaur", "Cyberpunk Neon", "Moonlit Samurai", "Synthwave Highway", "Arctic Aurora", "Volcanic Caldera", "Alpine Downhill", "Desert Dunes", "Sky Ace Biplane", "Coral Reef Manta", "Steampunk Airship", "Ancient Egypt", "Viking Fjord", "Zen Koi Pond", "Firefly Meadow", "Crystal Cavern", "Bioluminescent Abyss", "Bamboo Mist", "Storm Chaser", "Astral Observatory", "Art Deco Midnight", "Rainforest Canopy", "Solar Flare", "Haunted Manor", "Paper Glider", "Savanna Dusk", "Midnight Express"];
+    themeSelect.appendChild(new Option("Random", "random"));
+    for (let i = 0; i < playThemes.length; i++) themeSelect.appendChild(new Option(themeNames[i], playThemes[i]));
     function knownTheme(value) {
-      return value === "pirate" || value === "diver" || value === "dino" || value === "random" ? value : "space";
+      return value === "random" || playThemes.indexOf(value) !== -1 ? value : "space";
     }
     function readTheme() {
       try { return knownTheme(localStorage.getItem(themeKey)); }
@@ -207,11 +211,8 @@ export function mountGame(opts) {
     let themeNow = readTheme();
     let lastPlayTheme = "";
     function paintTheme() {
+      themeSelect.value = themeNow;
       if (themeNow !== "random") document.documentElement.setAttribute("data-pilot-theme", themeNow);
-      const buttons = themePick.querySelectorAll("button");
-      for (let i = 0; i < buttons.length; i++) {
-        buttons[i].setAttribute("aria-pressed", buttons[i].getAttribute("data-theme") === themeNow ? "true" : "false");
-      }
     }
     applyRoundTheme = function () {
       let play = themeNow;
@@ -223,10 +224,8 @@ export function mountGame(opts) {
       document.documentElement.setAttribute("data-pilot-theme", play);
     };
     paintTheme();
-    themePick.addEventListener("click", function (e) {
-      const btn = e.target && e.target.closest && e.target.closest("button");
-      if (!btn) return;
-      themeNow = knownTheme(btn.getAttribute("data-theme"));
+    themeSelect.addEventListener("change", function () {
+      themeNow = knownTheme(themeSelect.value);
       try { localStorage.setItem(themeKey, themeNow); }
       catch (err) { /* keep the in-visit theme even if storage is blocked */ }
       paintTheme();

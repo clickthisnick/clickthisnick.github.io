@@ -19,16 +19,17 @@ import { trackNearMiss } from "/games/shared/near.js";
 import { prefersReducedMotion } from "/games/shared/fx.js";
 import { bestKey, readBest } from "/games/shared/best.js";
 import { readGameSettings } from "/games/shared/menu.js";
+import { isPilotTheme, drawThemeWorld, drawThemeCraft, drawThemeHazard, drawThemeOrb, themeTrail } from "./themes.js";
 
 const tune = tuningFor("core-pilot");
 const reducedMotion = prefersReducedMotion();
 const THEME_KEY = "games.core-pilot.theme";
 function pilotTheme() {
   const attr = document.documentElement.getAttribute("data-pilot-theme");
-  if (attr === "pirate" || attr === "space" || attr === "diver" || attr === "dino") return attr;
+  if (isPilotTheme(attr)) return attr;
   try {
     const saved = localStorage.getItem(THEME_KEY);
-    if (saved === "pirate" || saved === "diver" || saved === "dino" || saved === "space") return saved;
+    if (isPilotTheme(saved)) return saved;
   } catch (err) { /* private mode */ }
   return "space";
 }
@@ -768,16 +769,8 @@ function drawRex(ctx) {
 }
 
 function drawShip(ctx) {
-  if (sea()) {
-    drawPirateShip(ctx);
-    return;
-  }
-  if (dive()) {
-    drawDiver(ctx);
-    return;
-  }
-  if (rex()) {
-    drawRex(ctx);
+  if (pilotTheme() !== "space") {
+    drawThemeCraft(ctx, ship, pilotTheme(), invuln, age, reducedMotion);
     return;
   }
   const hot = !!(live && live.streak >= STREAK_AURA);
@@ -789,6 +782,7 @@ function drawShip(ctx) {
   ctx.rotate(ship.bank);
   ctx.transform(1, 0, lean * 0.18, 1, 0, 0);
   if (invuln > 0 && Math.floor(invuln * 14) % 2 === 0) ctx.globalAlpha = 0.35;
+  halo(ctx, 0, ship.size * 0.55, ship.size * 1.7, hot ? "#ffe56a" : PALETTE.cyan, 0.28);
   for (let side = -1; side <= 1; side += 2) {
     const ox = side * ship.size * 0.16;
     ctx.fillStyle = hot ? "#ffe56a" : (ship.thrust > 0.35 ? "#ffb020" : "#ff7a3a");
@@ -819,7 +813,10 @@ function drawShip(ctx) {
   ctx.fillStyle = hull;
   ctx.fill();
   ctx.strokeStyle = "#ffffff";
-  ctx.lineWidth = 2;
+  ctx.lineWidth = 2.4;
+  ctx.stroke();
+  ctx.strokeStyle = "rgba(125, 255, 232, 0.55)";
+  ctx.lineWidth = 1.2;
   ctx.stroke();
   ctx.beginPath();
   ctx.moveTo(-ship.size * 0.18, ship.size * 0.08);
@@ -999,16 +996,8 @@ function drawPrehistoric(ctx, view) {
 }
 
 function drawBiome(ctx, view, mix) {
-  if (sea()) {
-    drawOcean(ctx, view);
-    return;
-  }
-  if (dive()) {
-    drawTrench(ctx, view);
-    return;
-  }
-  if (rex()) {
-    drawPrehistoric(ctx, view);
+  if (pilotTheme() !== "space") {
+    drawThemeWorld(ctx, view, pilotTheme(), age, reducedMotion);
     return;
   }
   const g = ctx.createLinearGradient(0, 0, 0, Math.max(1, view.h));
@@ -1039,6 +1028,58 @@ function drawBiome(ctx, view, mix) {
     ctx.fill();
   }
   ctx.restore();
+  ctx.save();
+  ctx.globalCompositeOperation = "lighter";
+  const rayX = view.w * 0.5;
+  const rayY = view.h * 0.18;
+  for (let i = 0; i < 7; i++) {
+    const ang = -0.9 + i * 0.28;
+    ctx.fillStyle = rgba(mix.glow, 0.045);
+    ctx.beginPath();
+    ctx.moveTo(rayX, rayY);
+    ctx.lineTo(rayX + Math.cos(ang) * view.w, rayY + Math.sin(ang) * view.h * 1.2);
+    ctx.lineTo(rayX + Math.cos(ang + 0.08) * view.w, rayY + Math.sin(ang + 0.08) * view.h * 1.2);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.restore();
+  const px = view.w * 0.82;
+  const py = view.h * 0.78;
+  const pr = Math.max(42, view.w * 0.11);
+  const bloomPlanet = ctx.createRadialGradient(px, py, pr * 0.4, px, py, pr * 1.7);
+  bloomPlanet.addColorStop(0, rgba(mix.glow, 0.28));
+  bloomPlanet.addColorStop(1, rgba(mix.glow, 0));
+  ctx.fillStyle = bloomPlanet;
+  ctx.beginPath();
+  ctx.arc(px, py, pr * 1.7, 0, Math.PI * 2);
+  ctx.fill();
+  const planet = ctx.createRadialGradient(px - pr * 0.28, py - pr * 0.32, pr * 0.08, px, py, pr);
+  planet.addColorStop(0, mix.star);
+  planet.addColorStop(0.42, mixHex(mix.star, mix.glow, 0.35));
+  planet.addColorStop(1, mixHex(mix.glow, mix.bottom, 0.45));
+  ctx.fillStyle = planet;
+  ctx.beginPath();
+  ctx.arc(px, py, pr, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = rgba("#ffffff", 0.42);
+  ctx.lineWidth = 1.8;
+  ctx.stroke();
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(px, py, pr, 0, Math.PI * 2);
+  ctx.clip();
+  ctx.fillStyle = rgba(mix.bottom, 0.42);
+  ctx.beginPath();
+  ctx.arc(px + pr * 0.42, py + pr * 0.1, pr * 0.92, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+  const moon = ctx.createRadialGradient(view.w * 0.16, view.h * 0.22, 1, view.w * 0.16, view.h * 0.22, Math.max(10, view.w * 0.025));
+  moon.addColorStop(0, rgba(mix.star, 0.85));
+  moon.addColorStop(1, rgba(mix.glow, 0));
+  ctx.fillStyle = moon;
+  ctx.beginPath();
+  ctx.arc(view.w * 0.16, view.h * 0.22, Math.max(10, view.w * 0.025), 0, Math.PI * 2);
+  ctx.fill();
 }
 
 function personalBestKey(settings) {
@@ -1180,7 +1221,7 @@ function noteBest(view) {
 }
 
 function drawStars(ctx, view, mix) {
-  if (sea() || dive() || rex()) return;
+  if (pilotTheme() !== "space") return;
   const warp = Math.max(warpAmount(), reducedMotion ? 0 : ship.thrust * 0.55);
   const tint = starTint(mix, rush > 0);
   for (let layer = 0; layer < stars.length; layer++) {
@@ -1282,16 +1323,8 @@ function drawBigDino(ctx, rock) {
 }
 
 function drawAsteroid(ctx, rock) {
-  if (sea()) {
-    drawMine(ctx, rock);
-    return;
-  }
-  if (dive()) {
-    drawJelly(ctx, rock);
-    return;
-  }
-  if (rex()) {
-    drawBigDino(ctx, rock);
+  if (pilotTheme() !== "space") {
+    drawThemeHazard(ctx, rock, pilotTheme());
     return;
   }
   const seed = rock.seed || rock.size;
@@ -1351,8 +1384,11 @@ function drawAsteroid(ctx, rock) {
     ctx.stroke();
   }
   ctx.restore();
-  ctx.strokeStyle = "rgba(232, 214, 186, 0.7)";
-  ctx.lineWidth = 1.6;
+  ctx.strokeStyle = "rgba(255, 236, 210, 0.92)";
+  ctx.lineWidth = 2.1;
+  ctx.stroke();
+  ctx.strokeStyle = "rgba(255, 196, 92, 0.35)";
+  ctx.lineWidth = 1.1;
   ctx.stroke();
   ctx.restore();
 }
@@ -1497,24 +1533,8 @@ function drawOrb(ctx, orb) {
   const pulse = 1 + Math.sin(orb.pulse) * (reducedMotion ? pulseAmp * 0.35 : pulseAmp);
   const color = gold ? PALETTE.amber : PALETTE.mint;
   const r = orb.size * pulse;
-  if (sea()) {
-    if (orb.trail) drawLantern(ctx, orb, r);
-    else drawDoubloon(ctx, orb, r * (gold ? 1.12 : 1), orb.pulse);
-  } else if (dive() || rex()) {
-    const glow = dive() ? (gold ? "#f4efe2" : "#9af0ff") : (gold ? PALETTE.amber : "#e0a14a");
-    halo(ctx, orb.x, orb.y, r * 2.6, glow, 0.5);
-    ctx.save();
-    ctx.translate(orb.x, orb.y);
-    ctx.fillStyle = glow;
-    ctx.beginPath();
-    if (rex() && !gold) ctx.ellipse(0, 0, r * 0.78, r, 0, 0, Math.PI * 2);
-    else ctx.arc(0, 0, r, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = "rgba(255,255,255,0.55)";
-    ctx.beginPath();
-    ctx.arc(-r * 0.25, -r * 0.28, r * 0.22, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
+  if (pilotTheme() !== "space") {
+    drawThemeOrb(ctx, orb, pilotTheme(), age, reducedMotion);
   } else {
     const spin = reducedMotion ? orb.pulse * 0.15 : orb.pulse * (gold ? 0.62 : 0.9);
     const shimmer = reducedMotion ? 0.55 : 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(age * 6 + orb.x * 0.03));
@@ -1924,7 +1944,7 @@ function draw(view) {
     const bit = exhaust[e];
     const t = Math.max(0, bit.life / 0.4);
     ctx.globalAlpha = t;
-    ctx.fillStyle = sea() || dive() ? (bit.hot ? "#f4feff" : "#bfefff") : rex() ? (bit.hot ? "#ffb020" : "#c9843a") : (bit.hot ? "#ffb020" : PALETTE.cyan);
+    ctx.fillStyle = pilotTheme() === "space" ? (bit.hot ? "#ffb020" : PALETTE.cyan) : themeTrail(pilotTheme());
     ctx.beginPath();
     ctx.arc(bit.x, bit.y, bit.size * t, 0, Math.PI * 2);
     ctx.fill();
@@ -1942,12 +1962,12 @@ function draw(view) {
     ctx.translate(bit.x, bit.y);
     ctx.rotate(bit.rot);
     ctx.globalAlpha = Math.max(0, bit.life);
-    ctx.fillStyle = sea() || rex() ? "#6b4a2a" : dive() ? "#1d4e63" : "#8899aa";
+    ctx.fillStyle = pilotTheme() === "space" ? "#8899aa" : themeTrail(pilotTheme());
     ctx.fillRect(-bit.size * 0.5, -bit.size * 0.35, bit.size, bit.size * 0.7);
     ctx.restore();
   }
   ctx.globalAlpha = 1;
-  halo(ctx, ship.x, ship.y, ship.size * 2.6, sea() || dive() ? "#d8f6ff" : rex() ? "#e0a14a" : PALETTE.cyan, 0.28);
+  halo(ctx, ship.x, ship.y, ship.size * 2.6, pilotTheme() === "space" ? PALETTE.cyan : themeTrail(pilotTheme()), 0.32);
   drawStreakAura(ctx);
   drawShieldAura(ctx);
   drawShip(ctx);
