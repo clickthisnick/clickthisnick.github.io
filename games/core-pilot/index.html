@@ -65,7 +65,10 @@ const MAGNET_COLOR = "#ff4ec9";
 const TURRET_S = 10;
 const TURRET_GRACE_S = 1.5;
 const TURRET_FIRE_S = 0.18;
-const TURRET_SPIN = 3.8;
+const TURRET_FORWARD = -Math.PI / 2;
+const TURRET_ARC = Math.PI / 2;
+const TURRET_AIM_GAIN = 3.4;
+const TURRET_AIM_FOLLOW = 0.04;
 const TURRET_BOLT = 540;
 const TURRET_POINTS = 25;
 const TURRET_COLOR = "#c8ff3d";
@@ -119,7 +122,7 @@ let whoosh = 0;
 let shield = 0;
 let magnet = 0;
 let turret = 0;
-let turretAim = -Math.PI / 2;
+let turretAim = TURRET_FORWARD;
 let turretFire = 0;
 let turretStreak = 0;
 let turretBanner = 0;
@@ -749,10 +752,26 @@ function wrapAngle(angle) {
   return ((angle % tau) + tau) % tau;
 }
 
-function aimFromStick(angle, stickX, dt, rate) {
-  const spin = rate == null ? TURRET_SPIN : rate;
-  const turn = Math.max(-1, Math.min(1, stickX || 0));
-  return wrapAngle((angle || 0) + turn * spin * (dt || 0));
+function clampTurretAim(angle) {
+  let off = (Number(angle) || 0) - TURRET_FORWARD;
+  const tau = Math.PI * 2;
+  off = ((off + Math.PI) % tau + tau) % tau - Math.PI;
+  if (off > TURRET_ARC) off = TURRET_ARC;
+  if (off < -TURRET_ARC) off = -TURRET_ARC;
+  return TURRET_FORWARD + off;
+}
+
+function aimFromStick(stickX, gain) {
+  const g = gain == null ? TURRET_AIM_GAIN : gain;
+  const turn = Math.max(-1, Math.min(1, (stickX || 0) * g));
+  return clampTurretAim(TURRET_FORWARD + turn * TURRET_ARC);
+}
+
+function followTurretAim(current, target, dt) {
+  const from = clampTurretAim(current);
+  const to = clampTurretAim(target);
+  const follow = 1 - Math.exp(-(dt || 0) / TURRET_AIM_FOLLOW);
+  return clampTurretAim(from + (to - from) * follow);
 }
 
 function boltHazardHit(bolt, hazard) {
@@ -850,7 +869,7 @@ function aimHazardAtShip(body) {
 
 function beginTurret(view) {
   turret = TURRET_S;
-  turretAim = -Math.PI / 2;
+  turretAim = TURRET_FORWARD;
   turretFire = 0;
   turretStreak = 0;
   turretBanner = 2.1;
@@ -858,21 +877,33 @@ function beginTurret(view) {
   invuln = Math.max(invuln, TURRET_S);
   ship.vx = 0;
   ship.vy = 0;
-  for (let i = 0; i < asteroids.length; i++) aimHazardAtShip(asteroids[i]);
-  for (let c = 0; c < comets.length; c++) aimHazardAtShip(comets[c]);
+  ship.bank = 0;
+  bringHazardsForward(asteroids);
+  bringHazardsForward(comets);
   if (view && view.play) view.play("level");
   if (view && view.fx) view.fx.pop(ship.x, ship.y - ship.size * 2.6, TURRET_LABEL, TURRET_COLOR, 1.25);
 }
 
+function bringHazardsForward(list) {
+  for (let i = 0; i < list.length; i++) {
+    const body = list[i];
+    if (body.y > ship.y - 8) {
+      body.x = body.x < ship.x ? -36 : (world.w || 360) + 36;
+      body.y = Math.max(24, ship.y - 40 - Math.random() * Math.max(40, ship.y * 0.45));
+    }
+    aimHazardAtShip(body);
+  }
+}
+
 function spawnTurretHazard(view) {
   if (asteroids.length > 18) return;
-  const edge = (Math.random() * 4) | 0;
+  const edge = (Math.random() * 3) | 0;
   let x = 0;
   let y = 0;
+  const reachY = Math.max(48, ship.y - 12);
   if (edge === 0) { x = Math.random() * view.w; y = -42; }
-  else if (edge === 1) { x = view.w + 42; y = Math.random() * view.h; }
-  else if (edge === 2) { x = Math.random() * view.w; y = view.h + 42; }
-  else { x = -42; y = Math.random() * view.h; }
+  else if (edge === 1) { x = view.w + 42; y = Math.random() * reachY; }
+  else { x = -42; y = Math.random() * reachY; }
   x = clearTrailCorridor(x, view);
   const dx = ship.x - x;
   const dy = ship.y - y;
@@ -967,8 +998,8 @@ function stepTurret(dt, view) {
   ship.y += (home.y - ship.y) * glide;
   ship.vx = 0;
   ship.vy = 0;
-  turretAim = aimFromStick(turretAim, view.stick.x, dt);
-  ship.bank = turretAim + Math.PI / 2;
+  turretAim = followTurretAim(turretAim, aimFromStick(view.stick.x), dt);
+  ship.bank = turretAim - TURRET_FORWARD;
   ship.thrust = 0.55;
   invuln = Math.max(invuln, 0.08);
   turret = Math.max(0, turret - dt);
@@ -2535,7 +2566,7 @@ const game = {
     shield = 0;
     magnet = 0;
     turret = 0;
-    turretAim = -Math.PI / 2;
+    turretAim = TURRET_FORWARD;
     turretFire = 0;
     turretStreak = 0;
     turretBanner = 0;
@@ -2706,7 +2737,7 @@ const game = {
       warnings[w].life -= dt;
       if (warnings[w].life <= 0) {
         launchComet(warnings[w]);
-        if (turret > 0) aimHazardAtShip(comets[comets.length - 1]);
+        if (turret > 0) bringHazardsForward([comets[comets.length - 1]]);
         warnings.splice(w, 1);
       }
     }
