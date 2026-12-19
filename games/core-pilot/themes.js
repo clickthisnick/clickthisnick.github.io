@@ -161,7 +161,7 @@ function foamWaves(ctx, view, age, rows) {
 
 function rim(ctx, color) {
   ctx.strokeStyle = color || "rgba(255,255,255,0.92)";
-  ctx.lineWidth = 2.2;
+  ctx.lineWidth = 2.5;
   ctx.stroke();
 }
 

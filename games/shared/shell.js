@@ -2,6 +2,7 @@ import { createTilt, applyStage } from "./tilt.js";
 import { tuningFor } from "./tuning.js";
 import { clockParts, modeName } from "./modes.js";
 import { bestKey, readBest, recordScore } from "./best.js";
+import { recordPlank, plankSummary } from "./streak.js";
 import { createFx, HITSTOP_SECONDS, prefersReducedMotion } from "./fx.js";
 import { createAudio, SOUND_ICONS, comboPitch, comboScale } from "./audio.js";
 import { createHaptics, HAPTIC_ICONS } from "./haptics.js";
@@ -169,7 +170,9 @@ export function mountGame(opts) {
     '<span id="bestNote" class="best-note" hidden><span id="newBest" class="best-badge" hidden>NEW BEST!</span><span id="bestDelta" class="stat-delta" hidden></span></span></p>' +
     '<p id="streakStat" class="stat" hidden><span class="stat-label">Combo</span><span class="stat-value" id="bestStreak">\u00d70</span></p>' +
     '<p id="hitsStat" class="stat" hidden><span class="stat-label">Hits</span><span class="stat-value" id="hitCount">0</span></p>' +
-    '<p id="missStat" class="stat" hidden><span class="stat-label">Misses</span><span class="stat-value" id="missCount">0</span></p></div>' +
+    '<p id="missStat" class="stat" hidden><span class="stat-label">Misses</span><span class="stat-value" id="missCount">0</span></p>' +
+    '<p id="plankStreakStat" class="stat" hidden><span class="stat-label">Streak</span><span class="stat-value" id="plankStreak">1-day streak</span></p>' +
+    '<p id="weekTimeStat" class="stat" hidden><span class="stat-label">Week</span><span class="stat-value" id="weekTime">0s this week</span></p></div>' +
     '<p id="finalTime" class="sr-only">Time held 0:00</p>' +
     '<div id="runStats" hidden class="stat-strip"></div></div>' +
     '<div class="summary-actions">' +
@@ -258,6 +261,7 @@ export function mountGame(opts) {
   let hudClass = null;
   let hudAria = null;
   let hudTime = null;
+  let finaleOn = false;
   let previewAge = 0;
   let w = 1;
   let h = 1;
@@ -552,8 +556,12 @@ export function mountGame(opts) {
     scoreToken += 1;
     audio.hum(0, 0);
     audio.pulse(0, 0);
+    if (audio.finale) audio.finale(0, 0);
+    finaleOn = false;
     clearConfetti();
     const statsEl = document.getElementById("runStats");
+    document.getElementById("plankStreakStat").hidden = true;
+    document.getElementById("weekTimeStat").hidden = true;
     statsEl.replaceChildren();
     statsEl.hidden = true;
     document.getElementById("streakStat").hidden = true;
@@ -608,12 +616,22 @@ export function mountGame(opts) {
     missEl.hidden = showCombo || misses < 1;
     if (!hitsEl.hidden) document.getElementById("hitCount").textContent = String(hits);
     if (!missEl.hidden) document.getElementById("missCount").textContent = String(misses);
+    recordPlank(elapsedMs / 1000);
+    const plank = plankSummary();
+    const streakCard = document.getElementById("plankStreakStat");
+    const weekCard = document.getElementById("weekTimeStat");
+    streakCard.hidden = !plank.streakLabel;
+    weekCard.hidden = !(plank.week > 0);
+    if (!streakCard.hidden) document.getElementById("plankStreak").textContent = plank.streakLabel;
+    if (!weekCard.hidden) document.getElementById("weekTime").textContent = plank.weekLabel;
     const statsEl = document.getElementById("runStats");
     const raw = typeof opts.summary === "function" ? opts.summary() : "";
     paintStatStrip(statsEl, summaryStats(raw));
     summaryScreen.hidden = false;
     audio.hum(0, 0);
     audio.pulse(0, 0);
+    if (audio.finale) audio.finale(0, 0);
+    finaleOn = false;
     hitstop = 0;
     if (result.isNew) {
       audio.play("level");
@@ -642,6 +660,9 @@ export function mountGame(opts) {
     scoreToken += 1;
     clearConfetti();
     audio.hum(0, 0);
+    audio.pulse(0, 0);
+    if (audio.finale) audio.finale(0, 0);
+    finaleOn = false;
     fx.reset();
     elapsedMs = 0;
     last = 0;
@@ -660,6 +681,8 @@ export function mountGame(opts) {
     hitstop = 0;
     audio.hum(0, 0);
     audio.pulse(0, 0);
+    if (audio.finale) audio.finale(0, 0);
+    finaleOn = false;
     blockSheetClick = true;
     paintSummary();
     pauseSheet.hidden = false;
@@ -684,6 +707,13 @@ export function mountGame(opts) {
       else elapsedMs += dt * 1000;
       const parts = clockParts(mode, elapsedMs / 1000, duration);
       paintHud(parts);
+      if (mode === "timed" && parts.urgent && !parts.done && audio.finale) {
+        audio.finale(frozen ? 0 : dt, duration - elapsedMs / 1000);
+        finaleOn = true;
+      } else if (finaleOn && audio.finale) {
+        audio.finale(0, 0);
+        finaleOn = false;
+      }
       if (parts.done && !frozen) {
         finish();
       } else {
@@ -702,6 +732,7 @@ export function mountGame(opts) {
     } else {
       audio.hum(0, 0);
       audio.pulse(0, 0);
+      if (audio.finale) audio.finale(0, 0);
       if (!document.hidden && !running && summaryScreen.hidden && (!startScreen.hidden || countingDown())) {
         paintPreview(dt);
       }
