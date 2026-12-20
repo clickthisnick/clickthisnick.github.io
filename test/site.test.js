@@ -2809,6 +2809,69 @@ test("oblique trail chains reward in-order collects and never block a grab", fun
   assert.ok(game.includes("orb.y > view.h + 40"));
 });
 
+test("orb strings warn ahead of time and mark where they will enter", function () {
+  const game = read("games/core-pilot/index.html");
+  assert.ok(game.includes("const TRAIL_WARN = 2.4"));
+  assert.ok(game.includes("function planTrail("));
+  assert.ok(game.includes("function stepTrailWarn("));
+  assert.ok(game.includes("function drawTrailWarn("));
+  assert.ok(game.includes("view.play(\"beep\")"));
+  assert.ok(game.includes("drawTrailWarn(ctx, view)"));
+  assert.ok(game.includes("trailTimer = planTrail(view)"));
+  assert.equal(game.includes("trailTimer = spawnTrail(view) ?"), false);
+  assert.ok(game.includes("CHAIN! +"));
+  assert.ok(game.includes("const TRAIL_SPEED = 146"));
+
+  function fnBody(source, name) {
+    const marker = "function " + name + "(";
+    const start = source.indexOf(marker);
+    assert.ok(start !== -1, marker);
+    const brace = source.indexOf("{", start);
+    let depth = 0;
+    for (let i = brace; i < source.length; i++) {
+      if (source[i] === "{") depth += 1;
+      else if (source[i] === "}") {
+        depth -= 1;
+        if (depth === 0) return source.slice(start, i + 1);
+      }
+    }
+    assert.fail("no end for " + name);
+  }
+
+  const stream = new Function(
+    "const ship = { size: 28 };\n" +
+    fnBody(game, "trailStreamPoints") + "\n" +
+    "return trailStreamPoints;"
+  )();
+  const pts = stream({ w: 390, h: 844 }, 6, false, true, 82);
+  const trailWarnLane = new Function(fnBody(game, "trailWarnLane") + "\nreturn trailWarnLane;")();
+  const lane = trailWarnLane({ pts: pts, x: pts[0].x });
+  assert.equal(lane.x, pts[0].x, "warning sits on the first orb's entry x");
+  assert.ok(lane.minX <= lane.x && lane.maxX >= lane.x);
+  for (let i = 0; i < pts.length; i++) {
+    assert.ok(pts[i].x >= lane.minX && pts[i].x <= lane.maxX);
+  }
+
+  const stepTrailWarn = new Function(
+    "let trailWarn = { pts: [{ x: 80, y: -36 }], x: 80, life: 2.4, max: 2.4, heard: false };\n" +
+    "let spawned = 0;\n" +
+    "function spawnTrail(view, planned) { spawned += 1; return !!(planned && planned.x === 80); }\n" +
+    fnBody(game, "stepTrailWarn") + "\n" +
+    "return function (dt, view) { return { done: stepTrailWarn(dt, view), warn: trailWarn, spawned: spawned }; };"
+  )();
+  const heard = [];
+  const view = { play: function (name) { heard.push(name); } };
+  const mid = stepTrailWarn(1.1, view);
+  assert.equal(mid.done, false);
+  assert.ok(mid.warn && mid.warn.life > 1.2);
+  assert.deepEqual(heard, ["beep"]);
+  const later = stepTrailWarn(1.4, view);
+  assert.equal(later.done, true);
+  assert.equal(later.warn, null);
+  assert.equal(later.spawned, 1);
+  assert.deepEqual(heard, ["beep"]);
+});
+
 test("discarding a run and resetting stats restore saved bests and plank history", async function () {
   const bestMod = await import(pathToFileURL(path.join(root, "games/shared/best.js")).href);
   const streak = await import(pathToFileURL(path.join(root, "games/shared/streak.js")).href);
