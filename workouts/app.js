@@ -31,7 +31,10 @@ const els = {
   settingsSheet: document.getElementById("settingsSheet"),
   pauseBtn: document.getElementById("pauseBtn"),
   setupStats: document.getElementById("setupStats"),
-  copyStatus: document.getElementById("copyStatus")
+  copyStatus: document.getElementById("copyStatus"),
+  phaseCue: document.getElementById("phaseCue"),
+  musclePill: document.getElementById("musclePill"),
+  muteBtn: document.getElementById("muteBtn")
 };
 
 const figure = createFigurePlayer(els.figure);
@@ -56,7 +59,8 @@ const state = {
   completedMoves: 0,
   lastRun: null,
   tickId: 0,
-  lastBeep: -1
+  lastBeep: -1,
+  muted: false
 };
 
 function readJson(key, fallback) {
@@ -148,6 +152,8 @@ function showScreen(name) {
   els.preview.hidden = name !== "preview";
   els.player.hidden = name !== "player";
   els.complete.hidden = name !== "complete";
+  els.stage.setAttribute("data-screen", name);
+  if (name === "player") els.stage.scrollTop = 0;
 }
 
 function resolvedOrientation() {
@@ -155,10 +161,19 @@ function resolvedOrientation() {
   return window.innerWidth > window.innerHeight ? "landscape" : "portrait";
 }
 
+function viewportSize() {
+  const vv = window.visualViewport;
+  return {
+    w: Math.round((vv && vv.width) || window.innerWidth),
+    h: Math.round((vv && vv.height) || window.innerHeight)
+  };
+}
+
 function applyOrientation() {
   const wanted = resolvedOrientation();
-  const vw = window.innerWidth;
-  const vh = window.innerHeight;
+  const view = viewportSize();
+  const vw = view.w;
+  const vh = view.h;
   const viewportLandscape = vw > vh;
   let turn = 0;
   if (wanted === "landscape" && !viewportLandscape) turn = 90;
@@ -195,7 +210,7 @@ function unlockAudio() {
 }
 
 function beep(freq, dur, type) {
-  if (!audioCtx) return;
+  if (!audioCtx || state.muted) return;
   const osc = audioCtx.createOscillator();
   const gain = audioCtx.createGain();
   osc.type = type || "sine";
@@ -264,6 +279,7 @@ function showExerciseVisual(slot, mode) {
   els.phaseBadge.className = "badge " + (mode === "rest" ? "rest" : mode === "ready" ? "ready" : "work");
   els.roundBadge.textContent = (state.index + 1) + " / " + state.workout.exercises.length;
   figure.show(info.anim, info.muscles, info.period);
+  els.musclePill.textContent = (info.muscles && info.muscles[0] ? info.muscles[0] : info.group || "Full body");
   if (mode === "rest" || state.paused) figure.pause();
   else figure.play();
 
@@ -278,14 +294,16 @@ function showExerciseVisual(slot, mode) {
     const roundBreak = slot.phase === "main" && upcoming.phase === "main" && (state.index + 1) % 4 === 0;
     els.hydrateNote.hidden = !roundBreak;
   } else {
-    els.upNext.hidden = mode !== "ready";
-    if (mode === "ready") {
-      els.nextName.textContent = info.name;
-      nextFigure.show(info.anim, info.muscles, info.period);
+    const upcomingWork = state.workout.exercises[state.index + 1];
+    if (upcomingWork) {
+      const nextInfo = hydrateExercise(upcomingWork);
+      els.upNext.hidden = false;
+      els.nextName.textContent = nextInfo.name;
+      nextFigure.show(nextInfo.anim, nextInfo.muscles, nextInfo.period);
       nextFigure.play();
       els.hydrateNote.hidden = true;
-      els.upNext.hidden = false;
     } else {
+      els.upNext.hidden = true;
       nextFigure.pause();
     }
   }
@@ -524,6 +542,11 @@ function bind() {
   });
   document.getElementById("resumeBtn").addEventListener("click", resumeWorkout);
   document.getElementById("playerSettingsBtn").addEventListener("click", function () { els.settingsSheet.hidden = false; });
+  els.muteBtn.addEventListener("click", function () {
+    state.muted = !state.muted;
+    els.muteBtn.setAttribute("aria-pressed", state.muted ? "true" : "false");
+    els.muteBtn.textContent = state.muted ? "Unmute" : "Mute";
+  });
   document.getElementById("pauseSettingsBtn").addEventListener("click", function () { els.settingsSheet.hidden = false; });
   document.getElementById("closeSettingsBtn").addEventListener("click", function () { els.settingsSheet.hidden = true; });
   document.getElementById("endBtn").addEventListener("click", function () {
@@ -601,6 +624,10 @@ function bind() {
 
   window.addEventListener("resize", applyOrientation);
   window.addEventListener("orientationchange", applyOrientation);
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener("resize", applyOrientation);
+    window.visualViewport.addEventListener("scroll", applyOrientation);
+  }
   document.addEventListener("visibilitychange", function () {
     if (document.visibilityState === "visible" && state.screen === "player") holdScreen();
   });
@@ -620,16 +647,19 @@ function applyQuery() {
     const value = params.get("orientation");
     if (value === "portrait" || value === "landscape" || value === "auto") state.orientation = value;
   }
-  if (params.get("demo") === "push-up") {
-    state.workout = generateWorkout({ duration: 10, focus: "upper", difficulty: "intermediate", quiet: true, seed: 7 });
-    const push = state.workout.exercises.findIndex((item) => item.id === "push-up" || item.id === "knee-push-up" || item.id === "wall-push-up");
-    if (push >= 0) state.workout.exercises[push] = Object.assign({}, state.workout.exercises[push], { id: "push-up", name: "Push-Up", group: "push", work: 40, rest: 15 });
-    else state.workout.exercises.splice(1, 0, { id: "push-up", name: "Push-Up", phase: "main", group: "push", work: 40, rest: 15 });
-    const index = state.workout.exercises.findIndex((item) => item.id === "push-up");
+  const demo = params.get("demo");
+  if (demo === "push-up" || demo === "squat" || demo === "lunge") {
+    const demoId = demo === "squat" ? "squat" : demo === "lunge" ? "reverse-lunge" : "push-up";
+    const demoName = demo === "squat" ? "Bodyweight Squat" : demo === "lunge" ? "Reverse Lunge" : "Push-Up";
+    const demoGroup = demo === "push-up" ? "push" : "lower";
+    state.workout = generateWorkout({ duration: 10, focus: demo === "push-up" ? "upper" : "lower", difficulty: "intermediate", quiet: true, seed: 7 });
+    state.workout.exercises.splice(1, 0, { id: demoId, name: demoName, phase: "main", group: demoGroup, work: 40, rest: 15 });
+    const index = state.workout.exercises.findIndex((item) => item.id === demoId);
     showScreen("player");
     state.index = Math.max(0, index);
     state.startedAt = Date.now();
     enterMode("work", 40);
+    figure.seek(0.46);
     figure.play();
     startTicker();
     state.paused = true;
@@ -647,6 +677,9 @@ syncControls();
 refreshSetupStats();
 bind();
 applyOrientation();
+figure.onFrame(function (frame) {
+  if (els.phaseCue) els.phaseCue.textContent = frame.cue;
+});
 figure.show("stand", ["core"], 1800);
 figure.play();
 applyQuery();
