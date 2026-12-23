@@ -92,8 +92,13 @@
             <span class="badge ready" id="phaseBadge">Get Ready</span>
             <span class="badge" id="roundBadge">1 / 12</span>
           </div>
+          <p class="phase-cue" id="phaseCue">Lower · Hold · Push</p>
         </div>
         <div class="hud panel">
+          <div class="hud-title">
+            <h2 class="exercise-name" id="exerciseName">Push-Up</h2>
+            <span class="muscle-pill" id="musclePill">Chest</span>
+          </div>
           <div class="ring-wrap" id="ringWrap">
             <svg viewBox="0 0 120 120" aria-hidden="true">
               <circle class="ring-bg" cx="60" cy="60" r="52"></circle>
@@ -101,7 +106,6 @@
             </svg>
             <div class="ring-time" id="timerText">8</div>
           </div>
-          <h2 class="exercise-name" id="exerciseName">Push-Up</h2>
           <p class="cue" id="exerciseCue">Hands under shoulders.</p>
           <p class="breath" id="exerciseBreath">Inhale down, exhale up.</p>
           <div class="up-next" id="upNext" hidden>
@@ -113,12 +117,13 @@
             </div>
           </div>
           <div class="controls">
-            <button type="button" id="prevBtn">Previous</button>
+            <button type="button" id="prevBtn">Prev</button>
             <button type="button" id="minusBtn">-15s</button>
             <button type="button" class="primary" id="pauseBtn">Pause</button>
             <button type="button" id="plusBtn">+15s</button>
             <button type="button" id="skipBtn">Skip</button>
-            <button type="button" id="playerSettingsBtn">Settings</button>
+            <button type="button" id="muteBtn" aria-pressed="false">Mute</button>
+            <button type="button" id="playerSettingsBtn">Orient</button>
           </div>
         </div>
       </div>

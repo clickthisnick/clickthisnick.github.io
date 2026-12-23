@@ -3163,6 +3163,10 @@ test("workouts page is a guided bodyweight player", async function () {
   assert.ok(app.includes("speechSynthesis"));
   assert.ok(figure.includes("sampleClip"));
   assert.ok(figure.includes('"push-up"'));
+  assert.ok(figure.includes("drawScene"));
+  assert.ok(html.includes('id="musclePill"'));
+  assert.ok(html.includes('id="muteBtn"'));
+  assert.ok(read("workouts/app.css").includes("100dvh"));
   assert.equal(html.includes("fonts.googleapis.com"), false);
 
   const { EXERCISES } = await import(pathToFileURL(path.join(root, "workouts/exercises.js")).href);

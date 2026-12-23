@@ -8,10 +8,7 @@ html, body {
   color: #f4f7ff;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 }
-button, select {
-  font: inherit;
-  color: inherit;
-}
+button, select { font: inherit; color: inherit; }
 button {
   min-width: 44px;
   min-height: 44px;
@@ -53,16 +50,9 @@ a { color: #9ad7ff; }
   gap: 10px;
   margin-bottom: 12px;
 }
-.brand {
-  margin: 0;
-  font-size: 22px;
-  letter-spacing: 0.02em;
-}
+.brand { margin: 0; font-size: 22px; letter-spacing: 0.02em; }
 .brand span { color: #7ee0c8; }
-.ghost {
-  background: transparent;
-  color: #c9d7ee;
-}
+.ghost { background: transparent; color: #c9d7ee; }
 
 .panel {
   background: rgba(16, 24, 42, 0.88);
@@ -74,7 +64,6 @@ a { color: #9ad7ff; }
 
 h1, h2, h3 { margin: 0 0 8px; }
 .lede { margin: 0 0 14px; color: #b7c6de; font-size: 16px; line-height: 1.4; }
-
 .field { margin: 0 0 14px; }
 .field label, .label {
   display: block;
@@ -86,10 +75,7 @@ h1, h2, h3 { margin: 0 0 8px; }
   text-transform: uppercase;
 }
 .pills { display: flex; flex-wrap: wrap; gap: 8px; }
-.pills button[aria-pressed="true"] {
-  background: #7ee0c8;
-  color: #06241c;
-}
+.pills button[aria-pressed="true"] { background: #7ee0c8; color: #06241c; }
 .toggle {
   display: flex;
   align-items: center;
@@ -99,7 +85,6 @@ h1, h2, h3 { margin: 0 0 8px; }
   background: #121b2e;
 }
 .toggle[aria-pressed="true"] { background: #1d3b36; color: #d9fff4; }
-
 .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .primary { background: #7ee0c8; color: #06241c; flex: 1; }
 #copyWhoopBtn { white-space: nowrap; }
@@ -129,13 +114,10 @@ h1:focus { outline: none; }
 }
 .meta { color: #9fb0c9; font-size: 14px; }
 
-.player {
-  display: grid;
-  gap: 12px;
-}
+.player { display: grid; gap: 12px; }
 .demo-wrap {
   position: relative;
-  min-height: 240px;
+  min-height: 0;
   border-radius: 22px;
   overflow: hidden;
   background: #10182a;
@@ -163,11 +145,30 @@ h1:focus { outline: none; }
 .badge.work { color: #7ee0c8; }
 .badge.rest { color: #ffd27a; }
 .badge.ready { color: #9ad7ff; }
+.phase-cue {
+  position: absolute;
+  left: 12px;
+  bottom: 10px;
+  margin: 0;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(7, 11, 20, 0.72);
+  color: #d9fff4;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
 
-.hud {
-  display: grid;
-  justify-items: center;
-  gap: 8px;
+.hud { display: grid; justify-items: center; gap: 8px; }
+.hud-title { display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap; }
+.muscle-pill {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(126, 224, 200, 0.16);
+  color: #7ee0c8;
+  font-size: 12px;
+  font-weight: 800;
+  text-transform: uppercase;
 }
 .ring-wrap { position: relative; width: 168px; height: 168px; }
 .ring-wrap svg { width: 168px; height: 168px; transform: rotate(-90deg); }
@@ -198,24 +199,17 @@ h1:focus { outline: none; }
   grid-template-columns: 92px 1fr;
   gap: 10px;
   align-items: center;
+  width: 100%;
   background: #121b2e;
   border-radius: 16px;
   padding: 8px;
 }
 #nextCanvas { width: 92px; height: 72px; display: block; border-radius: 12px; }
-.controls { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
-.controls button { flex: 1 1 90px; }
+.controls { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; width: 100%; }
+.controls button { flex: 1 1 72px; }
 
-.stats {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-}
-.stat {
-  background: #121b2e;
-  border-radius: 16px;
-  padding: 12px;
-}
+.stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.stat { background: #121b2e; border-radius: 16px; padding: 12px; }
 .stat strong { display: block; font-size: 22px; }
 .hydrate {
   margin: 12px 0;
@@ -241,52 +235,115 @@ h1:focus { outline: none; }
   padding: 16px;
 }
 
-#stage[data-orient="landscape"] .player {
-  grid-template-columns: 1.15fr 0.85fr;
-  align-items: stretch;
-}
-#stage[data-orient="landscape"] #figureCanvas { height: min(72vh, 520px); }
-#stage[data-orient="landscape"] .setup-grid,
-#stage[data-orient="landscape"] .preview-grid {
+#stage[data-orient="landscape"] .setup-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 12px;
 }
-#stage[data-orient="portrait"] #figureCanvas { height: 240px; }
-
-#stage[data-orient="landscape"] .app { padding: max(6px, env(safe-area-inset-top)) 10px max(6px, env(safe-area-inset-bottom)); }
-#stage[data-orient="landscape"] #setupScreen { padding: 8px 10px; }
-#stage[data-orient="landscape"] #setupScreen .actions { margin-top: 4px; }
-#stage[data-orient="landscape"] .topbar { margin-bottom: 4px; }
-#stage[data-orient="landscape"] .topbar { margin-bottom: 6px; }
-#stage[data-orient="landscape"] .brand { font-size: 18px; }
-#stage[data-orient="landscape"] .ring-wrap,
-#stage[data-orient="landscape"] .ring-wrap svg { width: 112px; height: 112px; }
-#stage[data-orient="landscape"] .ring-time { font-size: 28px; }
-#stage[data-orient="landscape"] .exercise-name { font-size: 22px; }
-#stage[data-orient="landscape"] .hud { padding: 10px; gap: 6px; }
-#stage[data-orient="landscape"] .controls button { min-height: 44px; font-size: 14px; padding: 6px 8px; }
-#completeScreen .actions { display: grid; grid-template-columns: 1fr 1fr; }
-#completeScreen .actions .primary { grid-column: 1 / -1; }
-#setupScreen .actions { position: sticky; bottom: 0; padding-top: 8px; background: linear-gradient(transparent, #10182a 30%); }
+#stage[data-orient="portrait"] #figureCanvas { height: min(42dvh, 340px); }
 #stage[data-orient="portrait"] .panel { padding: 12px; }
 #stage[data-orient="portrait"] .field { margin-bottom: 8px; }
 #stage[data-orient="portrait"] .lede { margin-bottom: 8px; }
 #stage[data-orient="portrait"] h1 { font-size: 26px; }
-#stage[data-orient="landscape"] h1 { font-size: 24px; margin-bottom: 4px; }
+#setupScreen .actions { position: sticky; bottom: 0; padding-top: 8px; background: linear-gradient(transparent, #10182a 30%); }
+
+#stage[data-orient="landscape"] .app {
+  padding: max(6px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) max(6px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+}
+#stage[data-orient="landscape"] #setupScreen { padding: 8px 10px; }
 #stage[data-orient="landscape"] #setupScreen .lede { display: none; }
 #stage[data-orient="landscape"] #setupScreen .actions { position: static; background: none; }
-#stage[data-orient="landscape"] .panel { padding: 10px 12px; }
-#stage[data-orient="landscape"] #completeScreen .hydrate { margin: 8px 0; padding: 8px; }
-#stage[data-orient="landscape"] #completeScreen .stat { padding: 8px; }
-#stage[data-orient="landscape"] #completeScreen .stat strong { font-size: 18px; }
-#stage[data-orient="landscape"] #completeScreen .actions { grid-template-columns: repeat(4, 1fr); }
-#stage[data-orient="landscape"] #completeScreen .actions .primary { grid-column: auto; }
-#stage[data-orient="landscape"] #figureCanvas { height: min(78vh, 340px); }
-#stage[data-orient="landscape"] .lede { margin-bottom: 8px; }
+#stage[data-orient="landscape"] h1 { font-size: 24px; margin-bottom: 4px; }
 #stage[data-orient="landscape"] .field { margin-bottom: 8px; }
 #stage[data-orient="landscape"] .stats { grid-template-columns: repeat(4, 1fr); }
+#completeScreen .actions { display: grid; grid-template-columns: 1fr 1fr; }
+#completeScreen .actions .primary { grid-column: 1 / -1; }
+#stage[data-orient="landscape"] #completeScreen .hydrate { margin: 8px 0; padding: 8px; }
+#stage[data-orient="landscape"] #completeScreen .actions { grid-template-columns: repeat(4, 1fr); }
+#stage[data-orient="landscape"] #completeScreen .actions .primary { grid-column: auto; }
 
-@media (max-width: 720px) {
-  #stage[data-orient="landscape"] .player { grid-template-columns: 1fr 1fr; }
+#stage[data-screen="player"] { overflow: hidden; }
+#stage[data-screen="player"] .app {
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+#stage[data-screen="player"] .topbar { display: none; }
+#stage[data-screen="player"] #playerScreen {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+#stage[data-screen="player"] .player {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+}
+#stage[data-screen="player"] .demo-wrap {
+  min-height: 0;
+  height: 100%;
+}
+#stage[data-screen="player"] #figureCanvas {
+  width: 100%;
+  height: 100%;
+}
+
+#stage[data-orient="landscape"][data-screen="player"] .player {
+  display: grid;
+  grid-template-columns: minmax(0, 54%) minmax(0, 46%);
+  gap: clamp(6px, 1.2vw, 12px);
+  align-items: stretch;
+}
+#stage[data-orient="landscape"][data-screen="player"] .hud {
+  min-height: 0;
+  height: 100%;
+  padding: clamp(6px, 1.4vh, 12px);
+  gap: clamp(4px, 1vh, 8px);
+  grid-template-rows: auto auto auto auto 1fr auto;
+  align-content: stretch;
+}
+#stage[data-orient="landscape"][data-screen="player"] .exercise-name {
+  font-size: clamp(16px, 3.4vh, 24px);
+}
+#stage[data-orient="landscape"][data-screen="player"] .ring-wrap,
+#stage[data-orient="landscape"][data-screen="player"] .ring-wrap svg {
+  width: clamp(72px, 22vh, 112px);
+  height: clamp(72px, 22vh, 112px);
+}
+#stage[data-orient="landscape"][data-screen="player"] .ring-time {
+  font-size: clamp(22px, 6vh, 32px);
+}
+#stage[data-orient="landscape"][data-screen="player"] .cue,
+#stage[data-orient="landscape"][data-screen="player"] .breath {
+  font-size: clamp(12px, 2.4vh, 15px);
+  line-height: 1.25;
+}
+#stage[data-orient="landscape"][data-screen="player"] .up-next {
+  grid-template-columns: 64px 1fr;
+  padding: 6px;
+}
+#stage[data-orient="landscape"][data-screen="player"] #nextCanvas {
+  width: 64px;
+  height: 48px;
+}
+#stage[data-orient="landscape"][data-screen="player"] .controls {
+  align-self: end;
+}
+#stage[data-orient="landscape"][data-screen="player"] .controls button {
+  min-height: 44px;
+  font-size: clamp(12px, 2.2vh, 15px);
+  padding: 6px 8px;
+}
+@media (max-height: 360px) {
+  #stage[data-orient="landscape"][data-screen="player"] .breath { display: none; }
+  #stage[data-orient="landscape"][data-screen="player"] .cue { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  #stage[data-orient="landscape"][data-screen="player"] #prevBtn,
+  #stage[data-orient="landscape"][data-screen="player"] #minusBtn,
+  #stage[data-orient="landscape"][data-screen="player"] #plusBtn { display: none; }
+  #stage[data-orient="landscape"][data-screen="player"] .controls {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
 }
