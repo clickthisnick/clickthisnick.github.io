@@ -47,6 +47,8 @@ test("pages do not call Google Fonts", function () {
     "games/beat-lean/index.html",
     "games/lock-on/index.html",
     "games/spotlight-hunt/index.html",
+    "workouts/index.html",
+    "workouts/app.css",
   ];
   for (const file of files) {
     const text = read(file);
@@ -80,6 +82,7 @@ test("pages keep their urls, names, and one stylesheet", function () {
     "2017/03/14/Pi-Day.html": ["Happy Pi Day", "https://www.clickthisnick.com/2017/03/14/Pi-Day.html", "Back To Blog"],
     "404.html": ["Page not found", 'id="back-home" href="/"', "Page not found"],
     "games/index.html": ["Games", 'href="/games/"', "Core Pilot"],
+    "workouts/index.html": ["Workouts", 'href="/workouts/"', "Generate workout"],
   };
   assert.equal(fs.existsSync(path.join(root, "foo.html")), false);
   for (const [file, bits] of Object.entries(pages)) {
@@ -87,7 +90,7 @@ test("pages keep their urls, names, and one stylesheet", function () {
     for (const bit of bits) assert.ok(html.includes(bit), file + " missing " + bit);
     assert.equal(html.includes("/style.min.css"), false, file);
     assert.equal(html.includes("/lib/css/bootswatch.css"), false, file);
-    if (file !== "games/index.html") assert.ok(html.includes('href="/style.css"'), file);
+    if (file !== "games/index.html" && file !== "workouts/index.html") assert.ok(html.includes('href="/style.css"'), file);
   }
   const home = read("index.html");
   assert.ok(home.includes('id="nav-home" href="/" aria-current="page"'));
@@ -103,6 +106,7 @@ test("project apps and local files resolve", function () {
   assert.ok(projects.includes('href="/dynamic-release-checklist/"'));
   assert.ok(projects.includes('href="/itinerary/">Itinerary</a>'));
   assert.ok(projects.includes('href="/games/"'));
+  assert.ok(projects.includes('href="/workouts/"'));
   assert.equal(projects.includes("Intinerary"), false);
   assert.equal(projects.match(/\/resources\/projects\//g).length, 6);
   const htmlFiles = [
@@ -127,6 +131,7 @@ test("project apps and local files resolve", function () {
     "games/beat-lean/index.html",
     "games/lock-on/index.html",
     "games/spotlight-hunt/index.html",
+    "workouts/index.html",
   ];
   const hostedApps = new Set(["/itinerary/", "/dynamic-release-checklist/"]);
   for (const file of htmlFiles) {
@@ -3139,6 +3144,55 @@ test("screen wake lock acquires during a run and releases on pause or exit", asy
   assert.ok(source.includes('wakeLock.request("screen")'));
   assert.ok(source.includes('document.addEventListener("visibilitychange"'));
   assert.ok(source.includes("countingDown()) holdScreen()"));
+});
+
+test("workouts page is a guided bodyweight player", async function () {
+  const html = read("workouts/index.html");
+  const app = read("workouts/app.js");
+  const figure = read("workouts/figure.js");
+  assert.ok(html.includes('href="/workouts/app.css"'));
+  assert.ok(html.includes('src="/workouts/app.js"'));
+  assert.ok(html.includes('data-orient="portrait"'));
+  assert.ok(html.includes('data-orient="landscape"'));
+  assert.ok(html.includes("Quiet / Low-Impact"));
+  assert.ok(html.includes("Copy WHOOP Log"));
+  assert.ok(html.includes("Discard Run"));
+  assert.ok(html.includes("Reset Stats"));
+  assert.ok(app.includes("workouts.settings"));
+  assert.ok(app.includes("wakeLock.request"));
+  assert.ok(app.includes("speechSynthesis"));
+  assert.ok(figure.includes("sampleClip"));
+  assert.ok(figure.includes('"push-up"'));
+  assert.equal(html.includes("fonts.googleapis.com"), false);
+
+  const { EXERCISES } = await import(pathToFileURL(path.join(root, "workouts/exercises.js")).href);
+  const { CLIPS } = await import(pathToFileURL(path.join(root, "workouts/figure.js")).href);
+  const generator = await import(pathToFileURL(path.join(root, "workouts/generator.js")).href);
+  assert.ok(EXERCISES.length >= 40);
+  for (const exercise of EXERCISES) {
+    assert.ok(CLIPS[exercise.anim], exercise.id + " missing clip " + exercise.anim);
+  }
+
+  const workout = generator.generateWorkout({
+    duration: 15,
+    focus: "full",
+    difficulty: "intermediate",
+    quiet: true,
+    seed: 42
+  });
+  assert.equal(workout.exercises[0].phase, "warmup");
+  assert.equal(workout.exercises[workout.exercises.length - 1].phase, "cooldown");
+  assert.ok(workout.exercises.some((item) => item.phase === "main"));
+  assert.equal(generator.consecutiveGroupClash(workout), false);
+  for (const slot of workout.exercises) {
+    const info = EXERCISES.find((item) => item.id === slot.id);
+    assert.ok(info, slot.id);
+    assert.equal(info.quiet, true, slot.id + " should be quiet");
+  }
+
+  const swapped = generator.swapExercise(workout, 2, { nonce: 9 });
+  assert.equal(swapped.exercises.length, workout.exercises.length);
+  assert.notEqual(swapped.exercises[2].id, workout.exercises[2].id);
 });
 
 
