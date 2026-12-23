@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Workouts</title>
+<meta name="description" content="Randomized bodyweight workouts with animated exercise demos.">
+<link rel="canonical" href="/workouts/">
+<link rel="stylesheet" href="/workouts/app.css">
+</head>
+<body>
+<div id="stage">
+  <div class="app">
+    <header class="topbar">
+      <p class="brand">Nick <span>Workouts</span></p>
+      <a href="/projects/">Projects</a>
+    </header>
+
+    <section id="setupScreen" class="panel">
+      <h1>Build a session</h1>
+      <p class="lede">Apartment-friendly bodyweight training with a warm-up, balanced circuit, and cooldown.</p>
+      <div class="setup-grid">
+        <div>
+          <div class="field">
+            <span class="label" id="durationLabel">Duration</span>
+            <div class="pills" role="group" aria-labelledby="durationLabel">
+              <button type="button" data-duration="10" aria-pressed="false">10 min</button>
+              <button type="button" data-duration="15" aria-pressed="true">15 min</button>
+              <button type="button" data-duration="20" aria-pressed="false">20 min</button>
+              <button type="button" data-duration="30" aria-pressed="false">30 min</button>
+            </div>
+          </div>
+          <div class="field">
+            <span class="label" id="focusLabel">Focus</span>
+            <div class="pills" role="group" aria-labelledby="focusLabel">
+              <button type="button" data-focus="full" aria-pressed="true">Full Body</button>
+              <button type="button" data-focus="upper" aria-pressed="false">Upper Body</button>
+              <button type="button" data-focus="lower" aria-pressed="false">Lower Body</button>
+              <button type="button" data-focus="core" aria-pressed="false">Core</button>
+              <button type="button" data-focus="cardio" aria-pressed="false">Cardio / HIIT</button>
+              <button type="button" data-focus="mobility" aria-pressed="false">Mobility</button>
+            </div>
+          </div>
+          <div class="field">
+            <span class="label" id="levelLabel">Difficulty</span>
+            <div class="pills" role="group" aria-labelledby="levelLabel">
+              <button type="button" data-level="beginner" aria-pressed="false">Beginner</button>
+              <button type="button" data-level="intermediate" aria-pressed="true">Intermediate</button>
+              <button type="button" data-level="advanced" aria-pressed="false">Advanced</button>
+            </div>
+          </div>
+        </div>
+        <div>
+          <div class="field">
+            <span class="label" id="orientLabel">Orientation</span>
+            <div class="pills" role="group" aria-labelledby="orientLabel">
+              <button type="button" data-orient="auto" aria-pressed="true">Auto</button>
+              <button type="button" data-orient="portrait" aria-pressed="false">Portrait</button>
+              <button type="button" data-orient="landscape" aria-pressed="false">Landscape</button>
+            </div>
+          </div>
+          <div class="field">
+            <button type="button" class="toggle" id="quietToggle" aria-pressed="false">Quiet / Low-Impact <span>Off</span></button>
+          </div>
+          <div class="field">
+            <button type="button" class="toggle" id="voiceToggle" aria-pressed="false">Voice coach <span>Off</span></button>
+          </div>
+          <p class="meta" id="setupStats">Streak 0 · 0 sessions</p>
+          <div class="actions">
+            <button type="button" class="primary" id="generateBtn">Generate workout</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="previewScreen" class="panel" hidden>
+      <h1>Today's routine</h1>
+      <p class="lede" id="previewSummary">Warm-up, main circuit, cooldown.</p>
+      <ol class="preview-list" id="previewList"></ol>
+      <div class="actions">
+        <button type="button" id="regenBtn">Regenerate</button>
+        <button type="button" class="primary" id="startBtn">Start workout</button>
+        <button type="button" class="ghost" id="backSetupBtn">Back</button>
+      </div>
+    </section>
+
+    <section id="playerScreen" hidden>
+      <div class="player">
+        <div class="demo-wrap">
+          <canvas id="figureCanvas" width="400" height="280">Exercise demonstration</canvas>
+          <div class="badge-row">
+            <span class="badge ready" id="phaseBadge">Get Ready</span>
+            <span class="badge" id="roundBadge">1 / 12</span>
+          </div>
+        </div>
+        <div class="hud panel">
+          <div class="ring-wrap" id="ringWrap">
+            <svg viewBox="0 0 120 120" aria-hidden="true">
+              <circle class="ring-bg" cx="60" cy="60" r="52"></circle>
+              <circle class="ring-fg" id="ringFg" cx="60" cy="60" r="52"></circle>
+            </svg>
+            <div class="ring-time" id="timerText">8</div>
+          </div>
+          <h2 class="exercise-name" id="exerciseName">Push-Up</h2>
+          <p class="cue" id="exerciseCue">Hands under shoulders.</p>
+          <p class="breath" id="exerciseBreath">Inhale down, exhale up.</p>
+          <div class="up-next" id="upNext" hidden>
+            <canvas id="nextCanvas" width="92" height="72">Up next demonstration</canvas>
+            <div>
+              <p class="label">Up Next</p>
+              <strong id="nextName">Squat</strong>
+              <p class="meta" id="hydrateNote" hidden>Hydration break: take a sip of water.</p>
+            </div>
+          </div>
+          <div class="controls">
+            <button type="button" id="prevBtn">Previous</button>
+            <button type="button" id="minusBtn">-15s</button>
+            <button type="button" class="primary" id="pauseBtn">Pause</button>
+            <button type="button" id="plusBtn">+15s</button>
+            <button type="button" id="skipBtn">Skip</button>
+            <button type="button" id="playerSettingsBtn">Settings</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="completeScreen" class="panel" hidden>
+      <h1 id="completeTitle" tabindex="-1">Workout complete</h1>
+      <p class="lede">Nice work. Log it, hydrate, and recover.</p>
+      <div class="stats">
+        <div class="stat"><span class="meta">Total time</span><strong id="sumTime">0:00</strong></div>
+        <div class="stat"><span class="meta">Exercises</span><strong id="sumMoves">0</strong></div>
+        <div class="stat"><span class="meta">Streak</span><strong id="sumStreak">0</strong></div>
+        <div class="stat"><span class="meta">History</span><strong id="sumHistory">0</strong></div>
+      </div>
+      <p class="hydrate">Hydration reminder: drink a glass of water and walk for a minute before you sit down.</p>
+      <div class="actions">
+        <button type="button" class="primary" id="copyWhoopBtn">Copy WHOOP Log</button>
+        <button type="button" id="againBtn">New workout</button>
+        <button type="button" id="discardBtn">Discard Run</button>
+        <button type="button" class="danger" id="resetStatsBtn">Reset Stats</button>
+      </div>
+      <p class="meta" id="copyStatus" role="status"></p>
+    </section>
+  </div>
+</div>
+
+<div id="pauseSheet" hidden>
+  <div class="sheet" role="dialog" aria-labelledby="pauseTitle">
+    <h2 id="pauseTitle">Paused</h2>
+    <div class="actions">
+      <button type="button" class="primary" id="resumeBtn">Resume</button>
+      <button type="button" id="pauseSettingsBtn">Orientation &amp; sound</button>
+      <button type="button" id="endBtn">End workout</button>
+    </div>
+  </div>
+</div>
+
+<div id="settingsSheet" hidden>
+  <div class="sheet" role="dialog" aria-labelledby="settingsTitle">
+    <h2 id="settingsTitle">Session settings</h2>
+    <div class="field">
+      <span class="label" id="orientLabelLive">Orientation</span>
+      <div class="pills" role="group" aria-labelledby="orientLabelLive">
+        <button type="button" data-orient-live="auto" aria-pressed="true">Auto</button>
+        <button type="button" data-orient-live="portrait" aria-pressed="false">Portrait</button>
+        <button type="button" data-orient-live="landscape" aria-pressed="false">Landscape</button>
+      </div>
+    </div>
+    <div class="field">
+      <button type="button" class="toggle" id="voiceToggleLive" aria-pressed="false">Voice coach <span>Off</span></button>
+    </div>
+    <button type="button" class="primary" id="closeSettingsBtn">Done</button>
+  </div>
+</div>
+
+<script type="module" src="/workouts/app.js"></script>
+</body>
+</html>
