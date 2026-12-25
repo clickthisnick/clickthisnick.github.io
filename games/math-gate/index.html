@@ -1,0 +1,449 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Math Gate Runner</title>
+<meta name="description" content="Steer a squad through math gates and clash with rival armies. A plank game.">
+<link rel="canonical" href="/games/math-gate/">
+<link rel="stylesheet" href="/games/shared/game.css">
+</head>
+<body>
+<canvas id="gameCanvas">Math Gate Runner draws a bridge, math gates, and a blue squad here.</canvas>
+<script type="module">
+import { mountGame } from "/games/shared/shell.js";
+import { PALETTE, halo, rgba } from "/games/shared/theme.js";
+import { rampSpeed, containSpeed } from "/games/shared/tilt.js";
+import { tuningFor } from "/games/shared/tuning.js";
+import { ROAD, drawHighway, placeOnRoad, BRIDGE_THEME } from "/games/shared/road.js";
+
+const tune = tuningFor("math-gate");
+const START_ARMY = 5;
+const MAX_DRAW = 26;
+
+function applyGate(count, gate) {
+  let next = count;
+  if (gate.op === "mul") next = count * gate.n;
+  else if (gate.op === "add") next = count + gate.n;
+  else if (gate.op === "sub") next = count - gate.n;
+  else if (gate.op === "div") next = Math.floor(count / gate.n);
+  return Math.max(0, Math.min(240, next));
+}
+
+function gateLabel(gate) {
+  if (gate.op === "mul") return "\u00d7" + gate.n;
+  if (gate.op === "div") return "\u00f7" + gate.n;
+  if (gate.op === "sub") return "\u2212" + gate.n;
+  return "+" + gate.n;
+}
+
+function goodGate(gate) {
+  return gate.op === "mul" || gate.op === "add" || (gate.op === "div" && gate.n === 1);
+}
+
+function makePair(wave) {
+  const pool = [
+    [{ op: "mul", n: 5 }, { op: "add", n: 12 }],
+    [{ op: "mul", n: 2 }, { op: "add", n: 25 }],
+    [{ op: "add", n: 30 }, { op: "mul", n: 3 }],
+    [{ op: "sub", n: 15 }, { op: "div", n: 2 }],
+    [{ op: "add", n: 8 }, { op: "mul", n: 2 }],
+    [{ op: "mul", n: 3 }, { op: "add", n: 18 }],
+    [{ op: "add", n: 20 }, { op: "add", n: 9 }],
+    [{ op: "mul", n: 2 }, { op: "mul", n: 4 }]
+  ];
+  const pick = pool[Math.floor(Math.random() * pool.length)];
+  const left = Object.assign({}, pick[0]);
+  const right = Object.assign({}, pick[1]);
+  if (Math.random() < 0.5) return { left: right, right: left, wave: wave };
+  return { left: left, right: right, wave: wave };
+}
+
+function drawRunner(ctx, x, y, s, fill, shade, enemy, time, idx) {
+  const bob = Math.sin((time || 0) * 10 + (idx || 0)) * s * 0.08;
+  const stride = Math.sin((time || 0) * 12 + (idx || 0)) * s * 0.18;
+  ctx.fillStyle = "rgba(0,0,0,0.28)";
+  ctx.beginPath();
+  ctx.ellipse(x, y + s * 0.72, s * 0.46, s * 0.14, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = shade;
+  ctx.lineWidth = Math.max(2, s * 0.12);
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.moveTo(x - s * 0.16, y + s * 0.28);
+  ctx.lineTo(x - s * 0.22, y + s * 0.62 + stride);
+  ctx.moveTo(x + s * 0.16, y + s * 0.28);
+  ctx.lineTo(x + s * 0.22, y + s * 0.62 - stride);
+  ctx.stroke();
+  ctx.fillStyle = fill;
+  ctx.beginPath();
+  ctx.ellipse(x, y + bob, s * 0.4, s * 0.58, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = shade;
+  ctx.fillRect(x - s * 0.34, y - s * 0.08 + bob, s * 0.68, s * 0.16);
+  ctx.fillStyle = fill;
+  ctx.beginPath();
+  ctx.arc(x, y - s * 0.62 + bob, s * 0.3, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = enemy ? "#3a0810" : "#0b2a66";
+  ctx.beginPath();
+  ctx.arc(x - s * 0.1, y - s * 0.64 + bob, s * 0.06, 0, Math.PI * 2);
+  ctx.arc(x + s * 0.1, y - s * 0.64 + bob, s * 0.06, 0, Math.PI * 2);
+  ctx.fill();
+  if (enemy) {
+    ctx.fillStyle = shade;
+    ctx.beginPath();
+    ctx.moveTo(x - s * 0.28, y - s * 0.78 + bob);
+    ctx.lineTo(x - s * 0.08, y - s * 1.05 + bob);
+    ctx.lineTo(x, y - s * 0.78 + bob);
+    ctx.lineTo(x + s * 0.08, y - s * 1.05 + bob);
+    ctx.lineTo(x + s * 0.28, y - s * 0.78 + bob);
+    ctx.fill();
+  }
+}
+
+function drawCrowd(ctx, x, y, count, color, dark, time, enemy) {
+  const n = Math.max(1, Math.min(MAX_DRAW, count));
+  const cols = Math.ceil(Math.sqrt(n));
+  for (let i = 0; i < n; i++) {
+    const cx = (i % cols) - (cols - 1) / 2;
+    const cy = Math.floor(i / cols);
+    drawRunner(ctx, x + cx * 15, y + cy * 11, 13, color, dark, enemy, time, i);
+  }
+}
+
+function badge(ctx, x, y, text, fill) {
+  ctx.font = "800 22px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  const w = Math.max(44, ctx.measureText(text).width + 18);
+  ctx.fillStyle = fill;
+  ctx.beginPath();
+  if (ctx.roundRect) ctx.roundRect(x - w / 2, y - 16, w, 32, 10);
+  else ctx.rect(x - w / 2, y - 16, w, 32);
+  ctx.fill();
+  ctx.fillStyle = "#ffffff";
+  ctx.fillText(text, x, y + 1);
+}
+
+function drawMathGate(ctx, p, gate, side, time) {
+  if (!p) return;
+  const good = goodGate(gate);
+  const hex = good ? "#2f8cff" : "#ff3b4e";
+  const hw = Math.min(p.w * 0.48, 210);
+  const hh = Math.max(18, Math.min(p.w * 0.22, 64));
+  const cx = p.x + (side === "left" ? -p.w * 0.5 : p.w * 0.5);
+  ctx.fillStyle = rgba(hex, 0.32);
+  ctx.fillRect(cx - hw, p.y - hh, hw * 2, hh);
+  ctx.strokeStyle = "#dfe7f2";
+  ctx.lineWidth = 4;
+  ctx.strokeRect(cx - hw, p.y - hh, hw * 2, hh);
+  ctx.strokeStyle = hex;
+  ctx.lineWidth = 2;
+  ctx.strokeRect(cx - hw + 3, p.y - hh + 3, hw * 2 - 6, hh - 6);
+  ctx.fillStyle = "rgba(255,255,255," + (0.18 + 0.16 * Math.sin(time * 6 + cx)) + ")";
+  ctx.fillRect(cx - hw + 6, p.y - hh + 5, hw * 0.7, 4);
+  ctx.fillStyle = "#ffffff";
+  ctx.font = "800 " + Math.max(16, Math.min(28, Math.round(p.w * 0.14))) + "px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(gateLabel(gate), cx, p.y - hh * 0.48);
+}
+
+function drawBoss(ctx, x, y, s, hp, max, time, flash) {
+  const body = 28 * s;
+  const bob = Math.sin((time || 0) * 8) * body * 0.04;
+  const headY = y - body * 0.62 + bob;
+  const hornBase = headY - body * 0.22;
+  const hornTip = headY - body * 0.62;
+  halo(ctx, x, y - body * 0.2, body * 2.4, PALETTE.red, 0.45);
+  ctx.fillStyle = "rgba(0,0,0,0.3)";
+  ctx.beginPath();
+  ctx.ellipse(x, y + body * 0.72, body * 0.7, body * 0.16, 0, 0, Math.PI * 2);
+  ctx.fill();
+  const fill = flash ? "#ffffff" : "#ff3b4e";
+  drawRunner(ctx, x, y, body, fill, "#7a1020", false, time, 0);
+  ctx.fillStyle = "#2a0610";
+  ctx.beginPath();
+  ctx.moveTo(x - body * 0.34, hornBase);
+  ctx.lineTo(x - body * 0.18, hornTip);
+  ctx.lineTo(x - body * 0.04, hornBase);
+  ctx.lineTo(x + body * 0.04, hornBase);
+  ctx.lineTo(x + body * 0.18, hornTip);
+  ctx.lineTo(x + body * 0.34, hornBase);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = "#ffe14a";
+  ctx.beginPath();
+  ctx.arc(x - body * 0.12, headY, body * 0.07, 0, Math.PI * 2);
+  ctx.arc(x + body * 0.12, headY, body * 0.07, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = "#3a0810";
+  ctx.beginPath();
+  ctx.arc(x - body * 0.12, headY, body * 0.03, 0, Math.PI * 2);
+  ctx.arc(x + body * 0.12, headY, body * 0.03, 0, Math.PI * 2);
+  ctx.fill();
+  const badgeY = hornTip - 20;
+  badge(ctx, x, badgeY, String(Math.max(0, hp)), "#c81e32");
+  const bw = Math.min(220, body * 4.2);
+  const barY = badgeY - 24;
+  ctx.fillStyle = "rgba(10,12,24,0.55)";
+  ctx.fillRect(x - bw / 2, barY, bw, 10);
+  ctx.fillStyle = PALETTE.red;
+  ctx.fillRect(x - bw / 2, barY, bw * (hp / Math.max(1, max)), 10);
+}
+
+const game = {
+  x: 0,
+  vx: 0,
+  z: 0,
+  speed: 0,
+  army: START_ARMY,
+  peak: START_ARMY,
+  wave: 1,
+  bosses: 0,
+  gatesTaken: 0,
+  pairsInWave: 0,
+  time: 0,
+  nextPair: 0,
+  nextFoe: 0,
+  pairs: [],
+  foes: [],
+  boss: null,
+  clash: null,
+  invuln: 0,
+  celebrate: 0,
+  knock: 0,
+  begin: function () {
+    this.x = 0;
+    this.vx = 0;
+    this.z = 400;
+    this.speed = 2000;
+    this.army = START_ARMY;
+    this.peak = START_ARMY;
+    this.wave = 1;
+    this.bosses = 0;
+    this.gatesTaken = 0;
+    this.pairsInWave = 0;
+    this.time = 0;
+    this.nextPair = 2600;
+    this.nextFoe = 4000;
+    this.pairs = [];
+    this.foes = [];
+    this.boss = null;
+    this.clash = null;
+    this.invuln = 0;
+    this.celebrate = 0;
+    this.knock = 0;
+    this.spawnAhead();
+  },
+  spawnAhead: function () {
+    const horizon = this.z + ROAD.segLen * ROAD.draw;
+    if (this.boss) return;
+    while (this.nextPair < horizon && this.pairsInWave < 5) {
+      this.pairs.push(Object.assign({ z: this.nextPair, hit: false }, makePair(this.wave)));
+      this.pairsInWave += 1;
+      this.nextPair += 2800;
+      if (this.nextFoe < this.nextPair - 400) {
+        this.foes.push({
+          z: this.nextFoe,
+          x: (Math.random() < 0.5 ? -0.4 : 0.4),
+          count: 4 + this.wave * 2 + Math.floor(Math.random() * 5),
+          hit: false
+        });
+        this.nextFoe += 2800;
+      }
+    }
+    if (this.pairsInWave >= 5 && !this.boss) {
+      this.boss = { z: this.nextPair + 400, hp: 18 + this.wave * 10, max: 18 + this.wave * 10, hit: false, flash: 0 };
+    }
+  },
+  refill: function (view, x, y) {
+    this.army = START_ARMY;
+    this.invuln = 1.1;
+    view.add(-20, x, y);
+    view.fx.pop(x, y - 28, "SQUAD DOWN", PALETTE.amber);
+  },
+  step: function (view) {
+    const dt = view.dt;
+    this.time += dt;
+    const heat = Math.min(1, this.time / 90);
+    this.speed = (this.clash ? 420 : 2000 + heat * 1100);
+    if (this.celebrate > 0) {
+      this.celebrate -= dt;
+      this.speed = 900;
+    }
+    this.z += this.speed * dt;
+    this.vx = rampSpeed(this.vx, view.stick.x, dt, 1.5 * tune.boost, tune);
+    const moved = containSpeed(this.x + this.vx * dt, this.vx, -0.82, 0.82);
+    this.x = moved.pos;
+    this.vx = moved.velocity;
+    this.invuln = Math.max(0, this.invuln - dt);
+    this.knock = Math.max(0, this.knock - dt * 3);
+    if (this.boss) this.boss.flash = Math.max(0, (this.boss.flash || 0) - dt);
+    this.spawnAhead();
+    if (view.audio && view.audio.drive) {
+      const bossNear = this.boss && this.boss.z - this.z < 5200;
+      view.audio.drive(dt, "math-gate", bossNear ? 0.9 : 0.25 + heat * 0.3);
+    }
+
+    const highway = drawHighway(view.ctx, view, this.z, this.x, BRIDGE_THEME);
+    const ctx = view.ctx;
+    const px = Math.max(48, Math.min(view.w - 48, view.w / 2 + this.x * view.w * 0.28 + this.knock * 10));
+    const py = view.h - Math.max(96, view.h * 0.16);
+
+    if (this.clash) {
+      this.clash.tick -= dt;
+      if (this.clash.tick <= 0) {
+        this.clash.tick = 0.045;
+        this.knock = 1;
+        if (this.clash.kind === "foe") {
+          if (this.army > 0 && this.clash.foe.count > 0) {
+            this.army -= 1;
+            this.clash.foe.count -= 1;
+            view.fx.burst(px, py - 10, PALETTE.red, 5);
+            view.play("clash");
+          }
+          if (this.army <= 0 || this.clash.foe.count <= 0) {
+            if (this.clash.foe.count <= 0 && this.army > 0) {
+              view.add(12 + this.wave * 2, px, py, PALETTE.cyan);
+            }
+            this.clash.foe.hit = true;
+            this.clash = null;
+            if (this.army <= 0) this.refill(view, px, py);
+          }
+        } else if (this.clash.kind === "boss") {
+          if (this.army > 0 && this.boss && this.boss.hp > 0) {
+            this.army -= 1;
+            this.boss.hp -= 1;
+            this.boss.flash = 0.08;
+            view.fx.burst(view.w / 2, view.h * 0.46, PALETTE.red, 6);
+            view.play("clash");
+          }
+          if (!this.boss || this.boss.hp <= 0 || this.army <= 0) {
+            if (this.boss && this.boss.hp <= 0) {
+              this.bosses += 1;
+              this.army = Math.max(this.army, START_ARMY + this.wave * 2);
+              this.peak = Math.max(this.peak, this.army);
+              view.add(40 + this.wave * 10, view.w / 2, view.h * 0.42, PALETTE.amber);
+              view.play("fanfare");
+              view.fx.burst(view.w / 2, view.h * 0.4, PALETTE.amber, 22);
+              this.celebrate = 1.1;
+              this.wave += 1;
+              this.pairsInWave = 0;
+              this.nextPair = this.z + 1800;
+              this.nextFoe = this.z + 2600;
+              this.boss.hit = true;
+              this.boss = null;
+            }
+            this.clash = null;
+            if (this.army <= 0) this.refill(view, px, py);
+          }
+        }
+      }
+    }
+
+    for (let i = 0; i < this.pairs.length; i++) {
+      const pair = this.pairs[i];
+      if (!pair.hit && this.z >= pair.z - 40) {
+        pair.hit = true;
+        const gate = this.x < 0 ? pair.left : pair.right;
+        const before = this.army;
+        this.army = applyGate(this.army, gate);
+        this.peak = Math.max(this.peak, this.army);
+        this.gatesTaken += 1;
+        view.fx.burst(px, py - 20, goodGate(gate) ? PALETTE.cyan : PALETTE.red, 16);
+        view.fx.pop(px, py - 118, String(this.army), goodGate(gate) ? PALETTE.cyan : PALETTE.red, 1.2);
+        if (this.army > before) {
+          view.play("shatter");
+          view.add(8 + (this.army - before), px, py - 96, PALETTE.cyan);
+        } else if (this.army < before) view.add(-8, px, py - 96);
+        else view.boost(px, py - 96, PALETTE.cyan);
+        if (this.army <= 0) this.refill(view, px, py);
+      }
+      if (!pair.hit && pair.z > this.z + 640) {
+        const p = placeOnRoad(0, pair.z, this.z, highway, view.w, view.h);
+        if (p && p.y < py - 36) {
+          drawMathGate(ctx, p, pair.left, "left", this.time);
+          drawMathGate(ctx, p, pair.right, "right", this.time);
+        }
+      }
+    }
+
+    for (let f = 0; f < this.foes.length; f++) {
+      const foe = this.foes[f];
+      if (!foe.hit && !this.clash && this.z >= foe.z - 70 && Math.abs(this.x - foe.x) < 0.55) {
+        this.clash = { kind: "foe", foe: foe, tick: 0 };
+      }
+      if (!foe.hit && foe.z > this.z + 520) {
+        const p = placeOnRoad(foe.x, foe.z, this.z, highway, view.w, view.h);
+        if (p && p.y < py - 28) {
+          const s = Math.max(0.55, Math.min(1.35, p.w / 180));
+          ctx.save();
+          ctx.translate(p.x, p.y - 8);
+          ctx.scale(s, s);
+          drawCrowd(ctx, 0, 0, foe.count, "#ff4d5e", "#8a1824", this.time, true);
+          badge(ctx, 0, -46, String(foe.count), "#c81e32");
+          ctx.restore();
+        }
+      }
+    }
+
+    if (this.boss && !this.boss.hit) {
+      if (!this.clash && this.z >= this.boss.z - 90) this.clash = { kind: "boss", tick: 0 };
+      const p = placeOnRoad(0, this.boss.z, this.z, highway, view.w, view.h);
+      if (p && this.boss.z > this.z + 480) {
+        const s = Math.max(1.15, Math.min(2.2, p.w / 90));
+        drawBoss(ctx, p.x, p.y - 18, s, this.boss.hp, this.boss.max, this.time, this.boss.flash > 0);
+      }
+    }
+
+    this.pairs = this.pairs.filter(function (pair) { return pair.z > game.z - 200; });
+    this.foes = this.foes.filter(function (foe) { return foe.z > game.z - 200 && !foe.hit; });
+
+    ctx.fillStyle = "rgba(10, 12, 24, 0.45)";
+    ctx.fillRect(view.w / 2 - 70, view.safe + 6, 140, 28);
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "800 16px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    const bossNear = this.boss && this.boss.z - this.z < 5200;
+    ctx.fillText(bossNear ? "BOSS " + this.wave : "WAVE " + this.wave, view.w / 2, view.safe + 20);
+
+    if (this.invuln > 0 && Math.floor(this.invuln * 14) % 2 === 0) ctx.globalAlpha = 0.55;
+    drawCrowd(ctx, px, py, this.army, "#3d8bff", "#163a86", this.time, false);
+    ctx.globalAlpha = 1;
+    badge(ctx, px, py - 58, String(this.army), "#1d5fd1");
+    if (this.celebrate > 0) {
+      ctx.fillStyle = PALETTE.amber;
+      ctx.font = "800 28px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
+      ctx.fillText("BOSS DOWN", view.w / 2, view.h * 0.34);
+    }
+  },
+  preview: function (view) {
+    this.z = (this.z || 400) + (view.dt || 0) * 1500;
+    this.x = Math.sin(this.z * 0.001) * 0.3;
+    drawHighway(view.ctx, view, this.z, this.x, BRIDGE_THEME);
+    const px = Math.max(48, Math.min(view.w - 48, view.w / 2 + this.x * view.w * 0.28));
+    const py = view.h - Math.max(96, view.h * 0.16);
+    drawCrowd(view.ctx, px, py, START_ARMY, "#3d8bff", "#163a86", this.z * 0.01, false);
+    badge(view.ctx, px, py - 58, String(START_ARMY), "#1d5fd1");
+  }
+};
+
+mountGame({
+  slug: "math-gate",
+  title: "Math Gate Runner",
+  blurb: "Steer the blue squad through math gates. Grow the army, clash with red squads, and topple each boss without dropping the plank.",
+  summary: function () {
+    return [
+      { label: "Peak Army", value: game.peak },
+      { label: "Bosses", value: game.bosses },
+      { label: "Gates", value: game.gatesTaken }
+    ];
+  },
+  game: game
+});
+</script>
+</body>
+</html>

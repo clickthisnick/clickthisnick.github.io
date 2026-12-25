@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Color Runner</title>
+<meta name="description" content="Steer a glowing ball and smash the matching orb. A plank game.">
+<link rel="canonical" href="/games/color-runner/">
+<link rel="stylesheet" href="/games/shared/game.css">
+</head>
+<body>
+<canvas id="gameCanvas">Color Runner draws a curving highway, colored orbs, and a glowing ball here.</canvas>
+<script type="module">
+import { mountGame } from "/games/shared/shell.js";
+import { PALETTE, halo, rgba } from "/games/shared/theme.js";
+import { rampSpeed, containSpeed } from "/games/shared/tilt.js";
+import { tuningFor } from "/games/shared/tuning.js";
+import { ROAD, laneOffset, nearestLane, drawHighway, placeOnRoad, COLOR_THEME } from "/games/shared/road.js";
+
+const tune = tuningFor("color-runner");
+const COLORS = [
+  { id: "blue", hex: "#3d7bff", mark: "diamond" },
+  { id: "yellow", hex: "#ffe14a", mark: "star" },
+  { id: "green", hex: "#3dff9a", mark: "plus" },
+  { id: "red", hex: "#ff3b6a", mark: "cross" }
+];
+
+function colorOf(id) {
+  for (let i = 0; i < COLORS.length; i++) if (COLORS[i].id === id) return COLORS[i];
+  return COLORS[0];
+}
+
+function pickColor(except) {
+  const pool = except ? COLORS.filter(function (c) { return c.id !== except; }) : COLORS;
+  return pool[Math.floor(Math.random() * pool.length)].id;
+}
+
+function drawMark(ctx, x, y, r, mark) {
+  ctx.strokeStyle = "rgba(255,255,255,0.92)";
+  ctx.fillStyle = "rgba(255,255,255,0.92)";
+  ctx.lineWidth = Math.max(1.5, r * 0.12);
+  ctx.lineCap = "round";
+  if (mark === "plus") {
+    ctx.beginPath();
+    ctx.moveTo(x - r * 0.38, y);
+    ctx.lineTo(x + r * 0.38, y);
+    ctx.moveTo(x, y - r * 0.38);
+    ctx.lineTo(x, y + r * 0.38);
+    ctx.stroke();
+  } else if (mark === "cross") {
+    ctx.beginPath();
+    ctx.moveTo(x - r * 0.3, y - r * 0.3);
+    ctx.lineTo(x + r * 0.3, y + r * 0.3);
+    ctx.moveTo(x + r * 0.3, y - r * 0.3);
+    ctx.lineTo(x - r * 0.3, y + r * 0.3);
+    ctx.stroke();
+  } else if (mark === "diamond") {
+    ctx.beginPath();
+    ctx.moveTo(x, y - r * 0.4);
+    ctx.lineTo(x + r * 0.32, y);
+    ctx.lineTo(x, y + r * 0.4);
+    ctx.lineTo(x - r * 0.32, y);
+    ctx.closePath();
+    ctx.stroke();
+  } else {
+    ctx.beginPath();
+    for (let i = 0; i < 5; i++) {
+      const a = -Math.PI / 2 + i * Math.PI * 2 / 5;
+      const b = a + Math.PI / 5;
+      ctx.lineTo(x + Math.cos(a) * r * 0.4, y + Math.sin(a) * r * 0.4);
+      ctx.lineTo(x + Math.cos(b) * r * 0.18, y + Math.sin(b) * r * 0.18);
+    }
+    ctx.closePath();
+    ctx.stroke();
+  }
+}
+
+function drawOrb(ctx, x, y, r, spec, glow) {
+  if (r < 2) return;
+  halo(ctx, x, y, r * 2.3, spec.hex, glow == null ? 0.42 : glow);
+  const g = ctx.createRadialGradient(x - r * 0.34, y - r * 0.38, r * 0.08, x, y, r);
+  g.addColorStop(0, "#ffffff");
+  g.addColorStop(0.16, spec.hex);
+  g.addColorStop(0.72, spec.hex);
+  g.addColorStop(1, "#120814");
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = rgba("#ffffff", 0.55);
+  ctx.lineWidth = Math.max(1.5, r * 0.08);
+  ctx.beginPath();
+  ctx.arc(x, y, r * 0.62, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.fillStyle = "rgba(255,255,255,0.7)";
+  ctx.beginPath();
+  ctx.ellipse(x - r * 0.3, y - r * 0.34, r * 0.26, r * 0.14, -0.6, 0, Math.PI * 2);
+  ctx.fill();
+  if (r > 9) drawMark(ctx, x, y, r, spec.mark);
+}
+
+function drawPlayer(ctx, x, y, r, spec, flash) {
+  halo(ctx, x, y, r * 2.8, spec.hex, 0.55);
+  drawOrb(ctx, x, y, r, flash ? { hex: "#ffffff", mark: spec.mark } : spec, 0.6);
+  ctx.strokeStyle = "#ffffff";
+  ctx.lineWidth = Math.max(2, r * 0.12);
+  ctx.beginPath();
+  ctx.moveTo(x - r * 0.78, y);
+  ctx.lineTo(x + r * 0.78, y);
+  ctx.moveTo(x, y - r * 0.78);
+  ctx.lineTo(x, y + r * 0.78);
+  ctx.stroke();
+}
+
+function drawGate(ctx, p, spec, time) {
+  if (!p) return;
+  const hw = Math.min(p.w * 1.08, 280);
+  const hh = Math.max(12, Math.min(p.w * 0.18, 36));
+  const shimmer = 0.45 + 0.35 * Math.sin(time * 8);
+  ctx.fillStyle = rgba(spec.hex, 0.28);
+  ctx.fillRect(p.x - hw, p.y - hh, hw * 2, hh);
+  ctx.strokeStyle = spec.hex;
+  ctx.lineWidth = 3;
+  ctx.strokeRect(p.x - hw, p.y - hh, hw * 2, hh);
+  ctx.strokeStyle = "rgba(255,255,255," + shimmer + ")";
+  ctx.beginPath();
+  ctx.moveTo(p.x - hw, p.y - hh * 0.2);
+  for (let i = 0; i <= 8; i++) {
+    const x = p.x - hw + (hw * 2 * i) / 8;
+    const y = p.y - hh * 0.5 + Math.sin(time * 10 + i) * hh * 0.28;
+    ctx.lineTo(x, y);
+  }
+  ctx.stroke();
+  halo(ctx, p.x, p.y - hh * 0.4, hw * 0.55, spec.hex, 0.3);
+}
+
+const game = {
+  x: 0,
+  vx: 0,
+  z: 0,
+  speed: 0,
+  color: "green",
+  rows: [],
+  gates: [],
+  trail: [],
+  time: 0,
+  nextRow: 0,
+  nextGate: 0,
+  invuln: 0,
+  flash: 0,
+  matches: 0,
+  misses: 0,
+  shifts: 0,
+  begin: function () {
+    this.x = 0;
+    this.vx = 0;
+    this.z = 400;
+    this.speed = 2100;
+    this.color = "green";
+    this.rows = [];
+    this.gates = [];
+    this.trail = [];
+    this.time = 0;
+    this.nextRow = 1800;
+    this.nextGate = 5200;
+    this.invuln = 0;
+    this.flash = 0;
+    this.matches = 0;
+    this.misses = 0;
+    this.shifts = 0;
+    this.spawnAhead();
+  },
+  spawnAhead: function () {
+    while (this.nextRow < this.z + ROAD.segLen * ROAD.draw) {
+      const colors = [pickColor(), pickColor(), pickColor()];
+      if (colors[0] !== this.color && colors[1] !== this.color && colors[2] !== this.color) {
+        colors[Math.floor(Math.random() * 3)] = this.color;
+      }
+      this.rows.push({ z: this.nextRow, colors: colors, hit: false });
+      this.nextRow += 1480 + Math.random() * 280;
+    }
+    while (this.nextGate < this.z + ROAD.segLen * ROAD.draw) {
+      this.gates.push({ z: this.nextGate, color: pickColor(this.color), hit: false });
+      this.nextGate += 6200 + Math.random() * 1600;
+    }
+  },
+  step: function (view) {
+    const dt = view.dt;
+    this.time += dt;
+    const heat = Math.min(1, this.time / 80);
+    this.speed = 2100 + heat * 1400;
+    this.z += this.speed * dt;
+    this.vx = rampSpeed(this.vx, view.stick.x, dt, 1.55 * tune.boost, tune);
+    const moved = containSpeed(this.x + this.vx * dt, this.vx, -0.86, 0.86);
+    this.x = moved.pos;
+    this.vx = moved.velocity;
+    this.invuln = Math.max(0, this.invuln - dt);
+    this.flash = Math.max(0, this.flash - dt);
+    this.spawnAhead();
+    if (view.audio && view.audio.drive) {
+      const energy = Math.min(1, heat * 0.55 + (view.streak || 0) * 0.06);
+      view.audio.drive(dt, "color-runner", energy);
+    }
+
+    const highway = drawHighway(view.ctx, view, this.z, this.x, COLOR_THEME);
+    const ctx = view.ctx;
+    const sprites = [];
+
+    for (let g = 0; g < this.gates.length; g++) {
+      const gate = this.gates[g];
+      if (!gate.hit && this.z >= gate.z - 40) {
+        gate.hit = true;
+        this.color = gate.color;
+        this.flash = 0.28;
+        this.shifts += 1;
+        view.boost(view.w / 2, view.h * 0.62, colorOf(gate.color).hex);
+        view.play("shatter");
+        view.fx.burst(view.w / 2, view.h * 0.58, colorOf(gate.color).hex, 18);
+        view.fx.pop(view.w / 2, view.h * 0.5, colorOf(gate.color).id.toUpperCase(), colorOf(gate.color).hex, 1.2);
+      }
+      if (!gate.hit && gate.z > this.z + 560) {
+        const p = placeOnRoad(0, gate.z, this.z, highway, view.w, view.h);
+        if (p) sprites.push({ z: gate.z, kind: "gate", gate: gate, p: p });
+      }
+    }
+
+    for (let r = 0; r < this.rows.length; r++) {
+      const row = this.rows[r];
+      if (!row.hit && this.z >= row.z - 50) {
+        row.hit = true;
+        const lane = nearestLane(this.x);
+        const orbColor = row.colors[lane];
+        const p = placeOnRoad(laneOffset(lane), row.z, this.z, highway, view.w, view.h);
+        const px = p ? p.x : view.w / 2;
+        const py = p ? p.y : view.h * 0.72;
+        if (orbColor === this.color) {
+          this.matches += 1;
+          const bonus = view.streak >= 4 ? 5 : 0;
+          view.add(10 + bonus, px, py, colorOf(orbColor).hex);
+          if ((view.streak || 0) >= 4) view.fx.pop(px, py - 28, "\u00d7" + view.streak + " STREAK", PALETTE.amber, 1.15);
+        } else if (this.invuln <= 0) {
+          this.misses += 1;
+          this.invuln = 0.7;
+          view.add(-10, px, py);
+        }
+      }
+      if (!row.hit && row.z > this.z + 520) {
+        for (let lane = 0; lane < 3; lane++) {
+          const p = placeOnRoad(laneOffset(lane), row.z, this.z, highway, view.w, view.h);
+          if (p && p.y < view.h - 70) sprites.push({ z: row.z, kind: "orb", color: row.colors[lane], p: p });
+        }
+      }
+    }
+
+    this.rows = this.rows.filter(function (row) { return row.z > game.z - 200; });
+    this.gates = this.gates.filter(function (gate) { return gate.z > game.z - 200; });
+
+    sprites.sort(function (a, b) { return b.z - a.z; });
+    for (let i = 0; i < sprites.length; i++) {
+      const s = sprites[i];
+      if (s.kind === "gate") drawGate(ctx, s.p, colorOf(s.gate.color), this.time);
+      else {
+        const rad = Math.max(5, Math.min(s.p.w * 0.15, Math.min(view.w, view.h) * 0.085));
+        drawOrb(ctx, s.p.x, s.p.y - rad * 0.85, rad, colorOf(s.color));
+      }
+    }
+
+    const pr = Math.max(22, Math.min(view.w, view.h) * 0.062);
+    const px = Math.max(pr + 10, Math.min(view.w - pr - 10, view.w / 2 + this.x * view.w * 0.30));
+    const py = view.h - Math.max(pr + 28, view.h * 0.14);
+    this.trail.push({ x: px, y: py });
+    if (this.trail.length > 20) this.trail.shift();
+    const spec = colorOf(this.color);
+    for (let t = 0; t < this.trail.length; t++) {
+      const bit = this.trail[t];
+      const a = (t + 1) / this.trail.length;
+      ctx.fillStyle = rgba(spec.hex, 0.08 + a * 0.34);
+      ctx.beginPath();
+      ctx.ellipse(bit.x, bit.y + 8 + (1 - a) * 16, pr * (0.22 + a * 0.5), pr * 0.16, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    if (this.invuln > 0 && Math.floor(this.invuln * 16) % 2 === 0) ctx.globalAlpha = 0.72;
+    drawPlayer(ctx, px, py, pr, spec, this.flash > 0);
+    ctx.globalAlpha = 1;
+    if (this.flash > 0) {
+      ctx.fillStyle = rgba(spec.hex, this.flash * 1.2);
+      ctx.fillRect(0, 0, view.w, view.h);
+    }
+  },
+  preview: function (view) {
+    this.z += (view.dt || 0) * 1600;
+    this.x = Math.sin(this.z * 0.0012) * 0.35;
+    drawHighway(view.ctx, view, this.z || 400, this.x, COLOR_THEME);
+    const pr = Math.max(22, Math.min(view.w, view.h) * 0.062);
+    const px = Math.max(pr + 10, Math.min(view.w - pr - 10, view.w / 2 + this.x * view.w * 0.30));
+    const py = view.h - Math.max(pr + 28, view.h * 0.14);
+    drawPlayer(view.ctx, px, py, pr, colorOf(this.color || "green"), false);
+  }
+};
+
+mountGame({
+  slug: "color-runner",
+  title: "Color Runner",
+  blurb: "Steer the glowing ball. Smash the matching orb. Color gates change your ball, and a miss costs points while the plank keeps going.",
+  summary: function () {
+    return [
+      { label: "Matches", value: game.matches },
+      { label: "Misses", value: game.misses },
+      { label: "Gates", value: game.shifts }
+    ];
+  },
+  game: game
+});
+</script>
+</body>
+</html>

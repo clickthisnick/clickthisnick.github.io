@@ -78,6 +78,21 @@ export const SOUNDS = {
   ],
   pop: [
     { at: 0, len: 0.08, hz: 260, type: "triangle", vol: 0.07, to: 90 }
+  ],
+  shatter: [
+    { at: 0, len: 0.06, hz: 1400, type: "square", vol: 0.05, to: 420 },
+    { at: 0.04, len: 0.1, hz: 880, type: "triangle", vol: 0.08 },
+    { at: 0.1, len: 0.16, hz: 1320, type: "sine", vol: 0.07 }
+  ],
+  clash: [
+    { at: 0, len: 0.08, hz: 140, type: "sawtooth", vol: 0.12, to: 70 },
+    { at: 0.02, len: 0.06, hz: 420, type: "square", vol: 0.05 }
+  ],
+  fanfare: [
+    { at: 0, len: 0.1, hz: 523, type: "triangle", vol: 0.12 },
+    { at: 0.09, len: 0.1, hz: 659, type: "triangle", vol: 0.12 },
+    { at: 0.18, len: 0.1, hz: 784, type: "triangle", vol: 0.12 },
+    { at: 0.28, len: 0.22, hz: 1046, type: "sine", vol: 0.13 }
   ]
 };
 
@@ -191,6 +206,9 @@ export function createAudio(options) {
   let pulseVoices = [];
   let pulseTheme = "space";
   let finaleWait = 0;
+  let driveClock = 0;
+  let driveStep = 0;
+  let driveTrack = "";
 
   function Ctor() {
     if (opts.AudioContext) return opts.AudioContext;
@@ -266,8 +284,19 @@ export function createAudio(options) {
         if (!C) return false;
         ctx = new C();
         master = ctx.createGain();
-        master.gain.value = 0.8;
-        master.connect(ctx.destination);
+        master.gain.value = 0.72;
+        if (typeof ctx.createDynamicsCompressor === "function") {
+          const comp = ctx.createDynamicsCompressor();
+          if (comp.threshold) comp.threshold.value = -18;
+          if (comp.knee) comp.knee.value = 12;
+          if (comp.ratio) comp.ratio.value = 6;
+          if (comp.attack) comp.attack.value = 0.004;
+          if (comp.release) comp.release.value = 0.12;
+          master.connect(comp);
+          comp.connect(ctx.destination);
+        } else {
+          master.connect(ctx.destination);
+        }
         watch();
       }
       waking = false;
@@ -315,10 +344,17 @@ export function createAudio(options) {
     }
   }
 
+  function stopDrive() {
+    driveClock = 0;
+    driveStep = 0;
+    driveTrack = "";
+  }
+
   function stopPulse() {
     pulseClock = 0;
     pulseStep = 0;
     finaleWait = 0;
+    stopDrive();
     const list = pulseVoices;
     pulseVoices = [];
     for (let i = 0; i < list.length; i++) {
@@ -374,7 +410,7 @@ export function createAudio(options) {
     else if (groove === 4 && beat === 0) pulseVoice(midiHz(root - 12), "sawtooth", 0.022 * lift, 0.07, t0);
     else if (groove === 7 && beat % 2 === 0) pulseVoice(midiHz(root - 14), "square", 0.02 * lift, 0.05, t0);
     else if (beat === 2) pulseVoice(midiHz(root + 19), "sine", 0.012 * lift, 0.05, t0);
-    if (pulseVoices.length > 18) pulseVoices.splice(0, pulseVoices.length - 18);
+    if (pulseVoices.length > 36) pulseVoices.splice(0, pulseVoices.length - 36);
   }
 
   /**
@@ -401,6 +437,73 @@ export function createAudio(options) {
         pulseStep += 1;
       }
       if (pulseClock > interval) pulseClock = 0;
+      return true;
+    } catch (err) {
+      return false;
+    }
+  }
+
+  const COLOR_CHORDS = [0, 5, 7, 3, 0, 8, 5, 7];
+  const MATH_CHORDS = [0, 7, 5, 3, 0, 5, 8, 7];
+  const COLOR_LEAD = [0, 3, 7, 10, 7, 3, 5, 7, 12, 10, 7, 5, 3, 0, 5, 7];
+  const MATH_LEAD = [0, 4, 7, 12, 7, 4, 5, 9, 7, 4, 2, 0, 4, 7, 11, 12];
+
+  function driveStepPlay(track, step, energy) {
+    const boss = track === "math-gate" && energy > 0.65;
+    const bpm = track === "math-gate" ? (boss ? 146 : 138) : 130;
+    const root = track === "math-gate" ? 43 : 41;
+    const chords = track === "math-gate" ? MATH_CHORDS : COLOR_CHORDS;
+    const lead = track === "math-gate" ? MATH_LEAD : COLOR_LEAD;
+    const bar = Math.floor(step / 16) % 8;
+    const chord = chords[bar];
+    const beat = step % 4;
+    const t0 = ctx.currentTime;
+    const lift = 0.85 + energy * 0.35;
+    if (beat === 0) pulseVoice(midiHz(root - 24), "sine", 0.07 * lift, 0.09, t0);
+    if (beat === 2) pulseVoice(180, "triangle", 0.045 * lift, 0.06, t0);
+    if (step % 2 === 1) pulseVoice(6200, "square", 0.012 * lift, 0.025, t0);
+    if (boss && step % 2 === 0) pulseVoice(4800, "square", 0.01, 0.02, t0);
+    pulseVoice(midiHz(root - 12 + chord + (step % 8 === 6 ? 7 : 0)), "sawtooth", 0.028 * lift, 0.11, t0);
+    if (step % 4 === 0) {
+      pulseVoice(midiHz(root + chord), "triangle", 0.016 * lift, 0.28, t0);
+      pulseVoice(midiHz(root + chord + 7), "triangle", 0.012 * lift, 0.28, t0);
+    }
+    if (energy > 0.25 || step % 2 === 0) {
+      const deg = lead[step % lead.length];
+      pulseVoice(midiHz(root + 12 + chord + deg + (boss ? 12 : 0)), track === "math-gate" ? "square" : "sawtooth", 0.016 * lift, 0.09, t0);
+    }
+    if (boss && beat === 0) pulseVoice(midiHz(root + chord + 4), "sawtooth", 0.02, 0.14, t0);
+    return bpm;
+  }
+
+  /**
+   * Runner soundtrack. dt 0 stops it. Silent until unlock() and while muted.
+   * track is "color-runner" or "math-gate". energy 0..1 lifts layers.
+   */
+  function drive(dt, track, energy) {
+    if (!on || !ctx || !master || !(dt > 0)) {
+      if (!on || !(dt > 0)) stopDrive();
+      return false;
+    }
+    wake();
+    const name = track === "math-gate" ? "math-gate" : "color-runner";
+    if (driveTrack !== name) {
+      driveTrack = name;
+      driveClock = 0;
+      driveStep = 0;
+    }
+    const heat = Math.max(0, Math.min(1, Number(energy) || 0));
+    const bpm = name === "math-gate" ? (heat > 0.65 ? 146 : 138) : 130;
+    const interval = 60 / bpm / 4;
+    driveClock += dt;
+    if (driveClock < interval) return true;
+    try {
+      while (driveClock >= interval) {
+        driveClock -= interval;
+        driveStepPlay(name, driveStep, heat);
+        driveStep += 1;
+      }
+      if (driveClock > interval) driveClock = 0;
       return true;
     } catch (err) {
       return false;
@@ -503,6 +606,7 @@ export function createAudio(options) {
     tick,
     hum,
     pulse,
+    drive,
     chime,
     finale,
     enabled: function () { return on; },
@@ -512,6 +616,7 @@ export function createAudio(options) {
       if (!on) {
         stopHum();
         stopPulse();
+        stopDrive();
       }
     },
     ready: function () { return !!ctx; }

@@ -47,6 +47,8 @@ test("pages do not call Google Fonts", function () {
     "games/beat-lean/index.html",
     "games/lock-on/index.html",
     "games/spotlight-hunt/index.html",
+    "games/color-runner/index.html",
+    "games/math-gate/index.html",
     "workouts/index.html",
     "workouts/app.css",
   ];
@@ -131,6 +133,8 @@ test("project apps and local files resolve", function () {
     "games/beat-lean/index.html",
     "games/lock-on/index.html",
     "games/spotlight-hunt/index.html",
+    "games/color-runner/index.html",
+    "games/math-gate/index.html",
     "workouts/index.html",
   ];
   const hostedApps = new Set(["/itinerary/", "/dynamic-release-checklist/"]);
@@ -254,6 +258,8 @@ test("plank games share the shell", function () {
     ["beat-lean", "Beat Lean", "Arrows arrive on the beat"],
     ["lock-on", "Lock-On", "Lean the crosshair"],
     ["spotlight-hunt", "Spotlight Hunt", "Study the shapes"],
+    ["color-runner", "Color Runner", "Smash the matching orb"],
+    ["math-gate", "Math Gate Runner", "Steer the blue squad"],
     ["core-pilot", "Core Pilot", "Collect orbs. A hit costs points"],
   ];
   const index = read("games/index.html");
@@ -313,8 +319,8 @@ test("playfield tap pauses and end game uses the summary", async function () {
   assert.ok(css.includes("@media (max-height: 360px)"));
   assert.ok(css.includes("env(safe-area-inset-top)"));
   assert.ok(css.includes("env(safe-area-inset-bottom)"));
-  const slugs = ["marble-maze", "tilt-snake", "stacker", "trace", "lean-simon", "basket-catch", "spirit-level", "sky-glide", "beat-lean", "lock-on", "spotlight-hunt", "core-pilot"];
-  assert.equal(slugs.length, 12);
+  const slugs = ["marble-maze", "tilt-snake", "stacker", "trace", "lean-simon", "basket-catch", "spirit-level", "sky-glide", "beat-lean", "lock-on", "spotlight-hunt", "color-runner", "math-gate", "core-pilot"];
+  assert.equal(slugs.length, 14);
   for (const slug of slugs) {
     const html = read("games/" + slug + "/index.html");
     assert.equal(/addEventListener\(\s*["'](?:pointerdown|pointerup|click|touchstart)["']/.test(html), false, slug + " binds its own tap");
@@ -1292,7 +1298,7 @@ test("plank tilt reaches full left-right deflection at 14 degrees", async functi
   assert.equal(tiltMod.rampSpeed(0, steer(14), 5, 100), 100);
 
   const win = { addEventListener() {}, screen: { orientation: { angle: 0, addEventListener() {} } } };
-  const slugs = ["marble-maze", "tilt-snake", "stacker", "lean-simon", "basket-catch", "spirit-level", "sky-glide", "beat-lean", "lock-on", "spotlight-hunt", "core-pilot"];
+  const slugs = ["marble-maze", "tilt-snake", "stacker", "lean-simon", "basket-catch", "spirit-level", "sky-glide", "beat-lean", "lock-on", "spotlight-hunt", "color-runner", "math-gate", "core-pilot"];
   for (const slug of slugs) {
     assert.equal(tuning.tuningFor(slug).sensitivityX, undefined, slug);
     const tilt = tiltMod.createTilt({ tuning: tuning.tuningFor(slug), storage: memoryStorage(), win: win });
@@ -1334,6 +1340,8 @@ test("tilt speed builds, then stops without overshoot", async function () {
     "games/marble-maze/index.html",
     "games/spotlight-hunt/index.html",
     "games/lock-on/index.html",
+    "games/color-runner/index.html",
+    "games/math-gate/index.html",
   ]) {
     assert.ok(read(file).includes("rampSpeed"), file);
   }
@@ -1386,7 +1394,7 @@ test("every game uses the shared look, sound, and feedback", function () {
   const shell = read("games/shared/shell.js");
   assert.ok(shell.includes("createFx") && shell.includes("createAudio") && shell.includes("paintBackdrop"));
   assert.ok(shell.includes('id="soundBtn"'));
-  const slugs = ["marble-maze", "tilt-snake", "stacker", "trace", "lean-simon", "basket-catch", "spirit-level", "sky-glide", "beat-lean", "lock-on", "spotlight-hunt", "core-pilot"];
+  const slugs = ["marble-maze", "tilt-snake", "stacker", "trace", "lean-simon", "basket-catch", "spirit-level", "sky-glide", "beat-lean", "lock-on", "spotlight-hunt", "color-runner", "math-gate", "core-pilot"];
   for (const slug of slugs) {
     const html = read("games/" + slug + "/index.html");
     assert.ok(html.includes('href="/games/shared/game.css"'), slug + " links game.css");
@@ -1434,10 +1442,12 @@ test("every plank game registers an end-of-run summary", function () {
     "beat-lean": ["Perfect", "Good", "Misses"],
     "lock-on": ["Locks", "Clutch", "Lost"],
     "spotlight-hunt": ["Found", "Fast", "Missed"],
+    "color-runner": ["Matches", "Misses", "Gates"],
+    "math-gate": ["Peak Army", "Bosses", "Gates"],
     "core-pilot": ["Orbs", "Best ×", "Near"]
   };
   const slugs = Object.keys(expected);
-  assert.equal(slugs.length, 12);
+  assert.equal(slugs.length, 14);
   for (const slug of slugs) {
     const html = read("games/" + slug + "/index.html");
     assert.match(html, /mountGame\(\{[\s\S]*?\n\s*summary:\s*function/, slug + " registers summary");
@@ -1786,6 +1796,30 @@ test("the arcade pulse stays under the effects, follows mute, and lifts in a rus
   audio.setEnabled(true);
   assert.equal(audio.pulse(1, 0, "pirate"), true);
   assert.ok(heard.length > muted);
+});
+
+test("runner soundtrack stays silent until unlock and respects mute", async function () {
+  const audioMod = await import(pathToFileURL(path.join(root, "games/shared/audio.js")).href);
+  let oscillators = 0;
+  class FakeContext {
+    constructor() { this.currentTime = 0; this.state = "running"; this.destination = {}; }
+    createGain() { return { gain: { value: 1, setValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect() {} }; }
+    createOscillator() {
+      oscillators += 1;
+      return { frequency: { setValueAtTime() {} }, connect() {}, start() {}, stop() {} };
+    }
+  }
+  const storage = memoryStorage();
+  const audio = audioMod.createAudio({ storage, AudioContext: FakeContext });
+  assert.equal(audio.drive(0.2, "color-runner", 0.4), false);
+  audio.unlock();
+  assert.equal(audio.drive(0.2, "color-runner", 0.4), true);
+  assert.ok(oscillators > 0);
+  audio.setEnabled(false);
+  const muted = oscillators;
+  assert.equal(audio.drive(0.2, "math-gate", 0.9), false);
+  assert.equal(oscillators, muted);
+  audio.drive(0, "math-gate", 0);
 });
 
 test("tilt smoothing calms a shaky hold and still answers a real lean", async function () {
@@ -2742,6 +2776,7 @@ test("core pilot themes each have a compact music score", async function () {
   }
   assert.equal(seen.size, 30, "every theme score is unique");
   assert.ok(audioMod.SOUNDS.mark15 && audioMod.SOUNDS.mark120 && audioMod.SOUNDS.finale);
+  assert.ok(audioMod.SOUNDS.shatter && audioMod.SOUNDS.clash && audioMod.SOUNDS.fanfare);
   const game = read("games/core-pilot/index.html");
   assert.ok(game.includes("function spawnTrail("));
   assert.ok(game.includes("count = 5 +"));
@@ -3197,6 +3232,32 @@ test("workouts page is a guided bodyweight player", async function () {
   const swapped = generator.swapExercise(workout, 2, { nonce: 9 });
   assert.equal(swapped.exercises.length, workout.exercises.length);
   assert.notEqual(swapped.exercises[2].id, workout.exercises[2].id);
+});
+
+test("color runner and math gate runner use the shared highway", async function () {
+  const road = await import(pathToFileURL(path.join(root, "games/shared/road.js")).href);
+  assert.equal(road.nearestLane(-0.6), 0);
+  assert.equal(road.nearestLane(0), 1);
+  assert.equal(road.nearestLane(0.6), 2);
+  assert.ok(road.COLOR_THEME.skyTop);
+  assert.ok(road.BRIDGE_THEME.roadDark);
+  const color = read("games/color-runner/index.html");
+  const math = read("games/math-gate/index.html");
+  assert.ok(color.includes('from "/games/shared/road.js"'));
+  assert.ok(math.includes('from "/games/shared/road.js"'));
+  assert.ok(color.includes("Smash the matching orb"));
+  assert.ok(math.includes("math gates"));
+  assert.ok(color.includes("this.invuln"));
+  assert.ok(math.includes("this.refill"));
+  assert.ok(color.includes('view.audio.drive(dt, "color-runner"'));
+  assert.ok(math.includes('view.audio.drive(dt, "math-gate"'));
+  assert.ok(color.includes("STREAK"));
+  assert.ok(math.includes("drawBoss"));
+  assert.equal(color.includes("Game Over"), false);
+  assert.equal(math.includes("Game Over"), false);
+  const index = read("games/index.html");
+  assert.ok(index.includes('src="/games/shots/color-runner.webp"'));
+  assert.ok(index.includes("/games/shots/math-gate-land.webp"));
 });
 
 
