@@ -151,32 +151,46 @@ function drawMathGate(ctx, p, gate, side, time) {
 }
 
 function drawBoss(ctx, x, y, s, hp, max, time, flash) {
-  halo(ctx, x, y - 20, 90, PALETTE.red, 0.45);
+  const body = 28 * s;
+  const bob = Math.sin((time || 0) * 8) * body * 0.04;
+  const headY = y - body * 0.62 + bob;
+  const hornBase = headY - body * 0.22;
+  const hornTip = headY - body * 0.62;
+  halo(ctx, x, y - body * 0.2, body * 2.4, PALETTE.red, 0.45);
   ctx.fillStyle = "rgba(0,0,0,0.3)";
   ctx.beginPath();
-  ctx.ellipse(x, y + 18, 46 * s * 0.35, 12, 0, 0, Math.PI * 2);
+  ctx.ellipse(x, y + body * 0.72, body * 0.7, body * 0.16, 0, 0, Math.PI * 2);
   ctx.fill();
-  const body = flash ? "#ffffff" : "#ff3b4e";
-  drawRunner(ctx, x, y, 26 * s, body, "#7a1020", true, time, 0);
+  const fill = flash ? "#ffffff" : "#ff3b4e";
+  drawRunner(ctx, x, y, body, fill, "#7a1020", false, time, 0);
   ctx.fillStyle = "#2a0610";
   ctx.beginPath();
-  ctx.moveTo(x - 22 * s, y - 48 * s);
-  ctx.lineTo(x - 10 * s, y - 78 * s);
-  ctx.lineTo(x, y - 50 * s);
-  ctx.lineTo(x + 10 * s, y - 78 * s);
-  ctx.lineTo(x + 22 * s, y - 48 * s);
+  ctx.moveTo(x - body * 0.34, hornBase);
+  ctx.lineTo(x - body * 0.18, hornTip);
+  ctx.lineTo(x - body * 0.04, hornBase);
+  ctx.lineTo(x + body * 0.04, hornBase);
+  ctx.lineTo(x + body * 0.18, hornTip);
+  ctx.lineTo(x + body * 0.34, hornBase);
+  ctx.closePath();
   ctx.fill();
   ctx.fillStyle = "#ffe14a";
   ctx.beginPath();
-  ctx.arc(x - 8 * s, y - 42 * s, 4.2 * s, 0, Math.PI * 2);
-  ctx.arc(x + 8 * s, y - 42 * s, 4.2 * s, 0, Math.PI * 2);
+  ctx.arc(x - body * 0.12, headY, body * 0.07, 0, Math.PI * 2);
+  ctx.arc(x + body * 0.12, headY, body * 0.07, 0, Math.PI * 2);
   ctx.fill();
-  badge(ctx, x, y - 86 * s, String(Math.max(0, hp)), "#c81e32");
-  const bw = Math.min(220, 160 * s);
+  ctx.fillStyle = "#3a0810";
+  ctx.beginPath();
+  ctx.arc(x - body * 0.12, headY, body * 0.03, 0, Math.PI * 2);
+  ctx.arc(x + body * 0.12, headY, body * 0.03, 0, Math.PI * 2);
+  ctx.fill();
+  const badgeY = hornTip - 20;
+  badge(ctx, x, badgeY, String(Math.max(0, hp)), "#c81e32");
+  const bw = Math.min(220, body * 4.2);
+  const barY = badgeY - 24;
   ctx.fillStyle = "rgba(10,12,24,0.55)";
-  ctx.fillRect(x - bw / 2, y - 104 * s, bw, 10);
+  ctx.fillRect(x - bw / 2, barY, bw, 10);
   ctx.fillStyle = PALETTE.red;
-  ctx.fillRect(x - bw / 2, y - 104 * s, bw * (hp / max), 10);
+  ctx.fillRect(x - bw / 2, barY, bw * (hp / Math.max(1, max)), 10);
 }
 
 const game = {
@@ -339,12 +353,12 @@ const game = {
         this.peak = Math.max(this.peak, this.army);
         this.gatesTaken += 1;
         view.fx.burst(px, py - 20, goodGate(gate) ? PALETTE.cyan : PALETTE.red, 16);
-        view.fx.pop(px, py - 64, String(this.army), goodGate(gate) ? PALETTE.cyan : PALETTE.red, 1.2);
+        view.fx.pop(px, py - 118, String(this.army), goodGate(gate) ? PALETTE.cyan : PALETTE.red, 1.2);
         if (this.army > before) {
           view.play("shatter");
-          view.add(8 + (this.army - before), px, py, PALETTE.cyan);
-        } else if (this.army < before) view.add(-8, px, py);
-        else view.boost(px, py, PALETTE.cyan);
+          view.add(8 + (this.army - before), px, py - 96, PALETTE.cyan);
+        } else if (this.army < before) view.add(-8, px, py - 96);
+        else view.boost(px, py - 96, PALETTE.cyan);
         if (this.army <= 0) this.refill(view, px, py);
       }
       if (!pair.hit && pair.z > this.z + 640) {
