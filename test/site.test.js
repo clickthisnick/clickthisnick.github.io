@@ -1798,6 +1798,30 @@ test("the arcade pulse stays under the effects, follows mute, and lifts in a rus
   assert.ok(heard.length > muted);
 });
 
+test("runner soundtrack stays silent until unlock and respects mute", async function () {
+  const audioMod = await import(pathToFileURL(path.join(root, "games/shared/audio.js")).href);
+  let oscillators = 0;
+  class FakeContext {
+    constructor() { this.currentTime = 0; this.state = "running"; this.destination = {}; }
+    createGain() { return { gain: { value: 1, setValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect() {} }; }
+    createOscillator() {
+      oscillators += 1;
+      return { frequency: { setValueAtTime() {} }, connect() {}, start() {}, stop() {} };
+    }
+  }
+  const storage = memoryStorage();
+  const audio = audioMod.createAudio({ storage, AudioContext: FakeContext });
+  assert.equal(audio.drive(0.2, "color-runner", 0.4), false);
+  audio.unlock();
+  assert.equal(audio.drive(0.2, "color-runner", 0.4), true);
+  assert.ok(oscillators > 0);
+  audio.setEnabled(false);
+  const muted = oscillators;
+  assert.equal(audio.drive(0.2, "math-gate", 0.9), false);
+  assert.equal(oscillators, muted);
+  audio.drive(0, "math-gate", 0);
+});
+
 test("tilt smoothing calms a shaky hold and still answers a real lean", async function () {
   const tiltMod = await import(pathToFileURL(path.join(root, "games/shared/tilt.js")).href);
   function rig() {
@@ -2752,6 +2776,7 @@ test("core pilot themes each have a compact music score", async function () {
   }
   assert.equal(seen.size, 30, "every theme score is unique");
   assert.ok(audioMod.SOUNDS.mark15 && audioMod.SOUNDS.mark120 && audioMod.SOUNDS.finale);
+  assert.ok(audioMod.SOUNDS.shatter && audioMod.SOUNDS.clash && audioMod.SOUNDS.fanfare);
   const game = read("games/core-pilot/index.html");
   assert.ok(game.includes("function spawnTrail("));
   assert.ok(game.includes("count = 5 +"));
@@ -3224,6 +3249,10 @@ test("color runner and math gate runner use the shared highway", async function 
   assert.ok(math.includes("math gates"));
   assert.ok(color.includes("this.invuln"));
   assert.ok(math.includes("this.refill"));
+  assert.ok(color.includes('view.audio.drive(dt, "color-runner"'));
+  assert.ok(math.includes('view.audio.drive(dt, "math-gate"'));
+  assert.ok(color.includes("STREAK"));
+  assert.ok(math.includes("drawBoss"));
   assert.equal(color.includes("Game Over"), false);
   assert.equal(math.includes("Game Over"), false);
   const index = read("games/index.html");

@@ -19,10 +19,10 @@ import { ROAD, laneOffset, nearestLane, drawHighway, placeOnRoad, COLOR_THEME } 
 
 const tune = tuningFor("color-runner");
 const COLORS = [
-  { id: "blue", hex: "#2f6bff" },
-  { id: "yellow", hex: "#ffe14a" },
-  { id: "green", hex: "#2fd15a" },
-  { id: "red", hex: "#ff3b4e" }
+  { id: "blue", hex: "#3d7bff", mark: "diamond" },
+  { id: "yellow", hex: "#ffe14a", mark: "star" },
+  { id: "green", hex: "#3dff9a", mark: "plus" },
+  { id: "red", hex: "#ff3b6a", mark: "cross" }
 ];
 
 function colorOf(id) {
@@ -35,45 +35,103 @@ function pickColor(except) {
   return pool[Math.floor(Math.random() * pool.length)].id;
 }
 
-function drawOrb(ctx, x, y, r, hex, glow) {
+function drawMark(ctx, x, y, r, mark) {
+  ctx.strokeStyle = "rgba(255,255,255,0.92)";
+  ctx.fillStyle = "rgba(255,255,255,0.92)";
+  ctx.lineWidth = Math.max(1.5, r * 0.12);
+  ctx.lineCap = "round";
+  if (mark === "plus") {
+    ctx.beginPath();
+    ctx.moveTo(x - r * 0.38, y);
+    ctx.lineTo(x + r * 0.38, y);
+    ctx.moveTo(x, y - r * 0.38);
+    ctx.lineTo(x, y + r * 0.38);
+    ctx.stroke();
+  } else if (mark === "cross") {
+    ctx.beginPath();
+    ctx.moveTo(x - r * 0.3, y - r * 0.3);
+    ctx.lineTo(x + r * 0.3, y + r * 0.3);
+    ctx.moveTo(x + r * 0.3, y - r * 0.3);
+    ctx.lineTo(x - r * 0.3, y + r * 0.3);
+    ctx.stroke();
+  } else if (mark === "diamond") {
+    ctx.beginPath();
+    ctx.moveTo(x, y - r * 0.4);
+    ctx.lineTo(x + r * 0.32, y);
+    ctx.lineTo(x, y + r * 0.4);
+    ctx.lineTo(x - r * 0.32, y);
+    ctx.closePath();
+    ctx.stroke();
+  } else {
+    ctx.beginPath();
+    for (let i = 0; i < 5; i++) {
+      const a = -Math.PI / 2 + i * Math.PI * 2 / 5;
+      const b = a + Math.PI / 5;
+      ctx.lineTo(x + Math.cos(a) * r * 0.4, y + Math.sin(a) * r * 0.4);
+      ctx.lineTo(x + Math.cos(b) * r * 0.18, y + Math.sin(b) * r * 0.18);
+    }
+    ctx.closePath();
+    ctx.stroke();
+  }
+}
+
+function drawOrb(ctx, x, y, r, spec, glow) {
   if (r < 2) return;
-  halo(ctx, x, y, r * 2.1, hex, glow == null ? 0.38 : glow);
-  const g = ctx.createRadialGradient(x - r * 0.32, y - r * 0.36, r * 0.1, x, y, r);
+  halo(ctx, x, y, r * 2.3, spec.hex, glow == null ? 0.42 : glow);
+  const g = ctx.createRadialGradient(x - r * 0.34, y - r * 0.38, r * 0.08, x, y, r);
   g.addColorStop(0, "#ffffff");
-  g.addColorStop(0.18, hex);
-  g.addColorStop(1, hex);
+  g.addColorStop(0.16, spec.hex);
+  g.addColorStop(0.72, spec.hex);
+  g.addColorStop(1, "#120814");
   ctx.fillStyle = g;
   ctx.beginPath();
   ctx.arc(x, y, r, 0, Math.PI * 2);
   ctx.fill();
-  ctx.fillStyle = "rgba(255,255,255,0.55)";
+  ctx.strokeStyle = rgba("#ffffff", 0.55);
+  ctx.lineWidth = Math.max(1.5, r * 0.08);
   ctx.beginPath();
-  ctx.ellipse(x - r * 0.28, y - r * 0.32, r * 0.28, r * 0.16, -0.6, 0, Math.PI * 2);
+  ctx.arc(x, y, r * 0.62, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.fillStyle = "rgba(255,255,255,0.7)";
+  ctx.beginPath();
+  ctx.ellipse(x - r * 0.3, y - r * 0.34, r * 0.26, r * 0.14, -0.6, 0, Math.PI * 2);
   ctx.fill();
+  if (r > 9) drawMark(ctx, x, y, r, spec.mark);
 }
 
-function drawPlayer(ctx, x, y, r, hex, flash) {
-  halo(ctx, x, y, r * 2.6, hex, 0.5);
-  drawOrb(ctx, x, y, r, flash ? "#ffffff" : hex, 0.55);
+function drawPlayer(ctx, x, y, r, spec, flash) {
+  halo(ctx, x, y, r * 2.8, spec.hex, 0.55);
+  drawOrb(ctx, x, y, r, flash ? { hex: "#ffffff", mark: spec.mark } : spec, 0.6);
   ctx.strokeStyle = "#ffffff";
   ctx.lineWidth = Math.max(2, r * 0.12);
   ctx.beginPath();
-  ctx.moveTo(x - r * 0.72, y);
-  ctx.lineTo(x + r * 0.72, y);
-  ctx.moveTo(x, y - r * 0.72);
-  ctx.lineTo(x, y + r * 0.72);
+  ctx.moveTo(x - r * 0.78, y);
+  ctx.lineTo(x + r * 0.78, y);
+  ctx.moveTo(x, y - r * 0.78);
+  ctx.lineTo(x, y + r * 0.78);
   ctx.stroke();
 }
 
-function drawGate(ctx, p, hex) {
+function drawGate(ctx, p, spec, time) {
   if (!p) return;
-  const hw = p.w * 1.05;
-  const hh = Math.max(10, p.w * 0.16);
-  ctx.fillStyle = rgba(hex, 0.82);
+  const hw = Math.min(p.w * 1.08, 280);
+  const hh = Math.max(12, Math.min(p.w * 0.18, 36));
+  const shimmer = 0.45 + 0.35 * Math.sin(time * 8);
+  ctx.fillStyle = rgba(spec.hex, 0.28);
   ctx.fillRect(p.x - hw, p.y - hh, hw * 2, hh);
-  ctx.fillStyle = "rgba(255,255,255,0.55)";
-  ctx.fillRect(p.x - hw, p.y - hh, hw * 2, Math.max(2, hh * 0.18));
-  halo(ctx, p.x, p.y - hh * 0.4, hw * 0.7, hex, 0.28);
+  ctx.strokeStyle = spec.hex;
+  ctx.lineWidth = 3;
+  ctx.strokeRect(p.x - hw, p.y - hh, hw * 2, hh);
+  ctx.strokeStyle = "rgba(255,255,255," + shimmer + ")";
+  ctx.beginPath();
+  ctx.moveTo(p.x - hw, p.y - hh * 0.2);
+  for (let i = 0; i <= 8; i++) {
+    const x = p.x - hw + (hw * 2 * i) / 8;
+    const y = p.y - hh * 0.5 + Math.sin(time * 10 + i) * hh * 0.28;
+    ctx.lineTo(x, y);
+  }
+  ctx.stroke();
+  halo(ctx, p.x, p.y - hh * 0.4, hw * 0.55, spec.hex, 0.3);
 }
 
 const game = {
@@ -139,6 +197,10 @@ const game = {
     this.invuln = Math.max(0, this.invuln - dt);
     this.flash = Math.max(0, this.flash - dt);
     this.spawnAhead();
+    if (view.audio && view.audio.drive) {
+      const energy = Math.min(1, heat * 0.55 + (view.streak || 0) * 0.06);
+      view.audio.drive(dt, "color-runner", energy);
+    }
 
     const highway = drawHighway(view.ctx, view, this.z, this.x, COLOR_THEME);
     const ctx = view.ctx;
@@ -152,7 +214,8 @@ const game = {
         this.flash = 0.28;
         this.shifts += 1;
         view.boost(view.w / 2, view.h * 0.62, colorOf(gate.color).hex);
-        view.play("level");
+        view.play("shatter");
+        view.fx.burst(view.w / 2, view.h * 0.58, colorOf(gate.color).hex, 18);
         view.fx.pop(view.w / 2, view.h * 0.5, colorOf(gate.color).id.toUpperCase(), colorOf(gate.color).hex, 1.2);
       }
       if (!gate.hit && gate.z > this.z + 560) {
@@ -174,6 +237,7 @@ const game = {
           this.matches += 1;
           const bonus = view.streak >= 4 ? 5 : 0;
           view.add(10 + bonus, px, py, colorOf(orbColor).hex);
+          if ((view.streak || 0) >= 4) view.fx.pop(px, py - 28, "\u00d7" + view.streak + " STREAK", PALETTE.amber, 1.15);
         } else if (this.invuln <= 0) {
           this.misses += 1;
           this.invuln = 0.7;
@@ -194,32 +258,32 @@ const game = {
     sprites.sort(function (a, b) { return b.z - a.z; });
     for (let i = 0; i < sprites.length; i++) {
       const s = sprites[i];
-      if (s.kind === "gate") drawGate(ctx, s.p, colorOf(s.gate.color).hex);
+      if (s.kind === "gate") drawGate(ctx, s.p, colorOf(s.gate.color), this.time);
       else {
         const rad = Math.max(5, Math.min(s.p.w * 0.15, Math.min(view.w, view.h) * 0.085));
-        drawOrb(ctx, s.p.x, s.p.y - rad * 0.85, rad, colorOf(s.color).hex);
+        drawOrb(ctx, s.p.x, s.p.y - rad * 0.85, rad, colorOf(s.color));
       }
     }
 
     const pr = Math.max(22, Math.min(view.w, view.h) * 0.062);
     const px = Math.max(pr + 10, Math.min(view.w - pr - 10, view.w / 2 + this.x * view.w * 0.30));
     const py = view.h - Math.max(pr + 28, view.h * 0.14);
-    this.trail.push({ x: px, y: py, z: this.z });
-    if (this.trail.length > 18) this.trail.shift();
-    const hex = colorOf(this.color).hex;
+    this.trail.push({ x: px, y: py });
+    if (this.trail.length > 20) this.trail.shift();
+    const spec = colorOf(this.color);
     for (let t = 0; t < this.trail.length; t++) {
       const bit = this.trail[t];
       const a = (t + 1) / this.trail.length;
-      ctx.fillStyle = rgba(hex, 0.08 + a * 0.28);
+      ctx.fillStyle = rgba(spec.hex, 0.08 + a * 0.34);
       ctx.beginPath();
-      ctx.ellipse(bit.x, bit.y + 10 + (1 - a) * 18, pr * (0.25 + a * 0.45), pr * 0.18, 0, 0, Math.PI * 2);
+      ctx.ellipse(bit.x, bit.y + 8 + (1 - a) * 16, pr * (0.22 + a * 0.5), pr * 0.16, 0, 0, Math.PI * 2);
       ctx.fill();
     }
     if (this.invuln > 0 && Math.floor(this.invuln * 16) % 2 === 0) ctx.globalAlpha = 0.72;
-    drawPlayer(ctx, px, py, pr, hex, this.flash > 0);
+    drawPlayer(ctx, px, py, pr, spec, this.flash > 0);
     ctx.globalAlpha = 1;
     if (this.flash > 0) {
-      ctx.fillStyle = rgba(hex, this.flash * 1.4);
+      ctx.fillStyle = rgba(spec.hex, this.flash * 1.2);
       ctx.fillRect(0, 0, view.w, view.h);
     }
   },
@@ -230,7 +294,7 @@ const game = {
     const pr = Math.max(22, Math.min(view.w, view.h) * 0.062);
     const px = Math.max(pr + 10, Math.min(view.w - pr - 10, view.w / 2 + this.x * view.w * 0.30));
     const py = view.h - Math.max(pr + 28, view.h * 0.14);
-    drawPlayer(view.ctx, px, py, pr, colorOf(this.color || "green").hex, false);
+    drawPlayer(view.ctx, px, py, pr, colorOf(this.color || "green"), false);
   }
 };
 
