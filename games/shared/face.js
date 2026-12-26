@@ -1,0 +1,555 @@
+/**
+ * Hands-free Face Mode. The phone lies flat under a floor plank and the
+ * front camera watches the player's face. Steering is the head shift away
+ * from a calibrated pose, mapped to the same -1..1 stick as board tilt.
+ *
+ * The tracker is plain JS: a tiny grayscale frame, a center template, and
+ * a bounded mean-subtracted SAD search. No model download.
+ */
+
+export const INPUT_MODE_KEY = "games.settings.inputMode";
+export const FACE_W = 64;
+export const FACE_H = 48;
+export const FACE_TW = 16;
+export const FACE_TH = 12;
+
+export const FACE_STICK = {
+  deadZone: 0.7,
+  rangeX: 9,
+  rangeY: 8,
+  sensitivityX: 1,
+  sensitivityY: 1
+};
+
+function clamp(n) {
+  return Math.max(-1, Math.min(1, n));
+}
+
+function signed(n) {
+  const value = Number(n);
+  if (!Number.isFinite(value) || value === 0) return 0;
+  return value;
+}
+
+function layoutTurn(name) {
+  if (name === "left" || name === 90 || name === "90") return 90;
+  if (name === "right" || name === 270 || name === "270") return 270;
+  if (name === 180 || name === "180") return 180;
+  return 0;
+}
+
+function applyFaceLayout(mapped, layout) {
+  const x = signed(mapped && mapped.x);
+  const y = signed(mapped && mapped.y);
+  const turn = layoutTurn(layout);
+  if (turn === 90) return { x: y, y: signed(-x) };
+  if (turn === 270) return { x: signed(-y), y: x };
+  if (turn === 180) return { x: signed(-x), y: signed(-y) };
+  return { x: x, y: y };
+}
+
+function storeOf(storage) {
+  if (storage) return storage;
+  try {
+    if (typeof localStorage !== "undefined") return localStorage;
+  } catch (err) { /* private mode */ }
+  return null;
+}
+
+export function readInputMode(storage) {
+  const store = storeOf(storage);
+  if (!store) return "board";
+  try {
+    return store.getItem(INPUT_MODE_KEY) === "face" ? "face" : "board";
+  } catch (err) {
+    return "board";
+  }
+}
+
+export function writeInputMode(name, storage) {
+  const next = name === "face" ? "face" : "board";
+  const store = storeOf(storage);
+  if (!store) return next;
+  try { store.setItem(INPUT_MODE_KEY, next); } catch (err) { /* storage blocked */ }
+  return next;
+}
+
+export function rgbaToGray(rgba, w, h) {
+  const width = w || FACE_W;
+  const height = h || FACE_H;
+  const gray = new Float32Array(width * height);
+  const src = rgba || [];
+  for (let i = 0, p = 0; i < gray.length; i++, p += 4) {
+    gray[i] = 0.299 * (src[p] || 0) + 0.587 * (src[p + 1] || 0) + 0.114 * (src[p + 2] || 0);
+  }
+  return gray;
+}
+
+export function frameStats(gray) {
+  const data = gray || [];
+  const n = data.length || 1;
+  let sum = 0;
+  let sum2 = 0;
+  for (let i = 0; i < data.length; i++) {
+    const v = data[i];
+    sum += v;
+    sum2 += v * v;
+  }
+  const mean = sum / n;
+  return { mean: mean, variance: Math.max(0, sum2 / n - mean * mean) };
+}
+
+export function frameUsable(gray) {
+  const stats = frameStats(gray);
+  return stats.mean >= 14 && stats.variance >= 18;
+}
+
+function patchMean(gray, w, x0, y0, tw, th) {
+  let sum = 0;
+  for (let y = 0; y < th; y++) {
+    const row = (y0 + y) * w + x0;
+    for (let x = 0; x < tw; x++) sum += gray[row + x];
+  }
+  return sum / (tw * th);
+}
+
+function sadAt(gray, w, x0, y0, templ, tw, th, tMean) {
+  const mean = patchMean(gray, w, x0, y0, tw, th);
+  let sad = 0;
+  let i = 0;
+  for (let y = 0; y < th; y++) {
+    const row = (y0 + y) * w + x0;
+    for (let x = 0; x < tw; x++, i++) {
+      sad += Math.abs((gray[row + x] - mean) - templ[i]);
+    }
+  }
+  return sad;
+}
+
+function grabTemplate(gray, w, h, tw, th) {
+  const x0 = Math.max(0, Math.round((w - tw) / 2));
+  const y0 = Math.max(0, Math.round((h - th) / 2));
+  const mean = patchMean(gray, w, x0, y0, tw, th);
+  const templ = new Float32Array(tw * th);
+  let i = 0;
+  for (let y = 0; y < th; y++) {
+    const row = (y0 + y) * w + x0;
+    for (let x = 0; x < tw; x++, i++) templ[i] = gray[row + x] - mean;
+  }
+  return { templ: templ, x0: x0, y0: y0, mean: mean };
+}
+
+/**
+ * Search a bounded window around the last match. Coarse step 2, then a
+ * 1 px refine. Returns the shift of the template origin from calibration.
+ */
+export function matchTemplate(gray, w, h, state) {
+  const tw = state.tw;
+  const th = state.th;
+  const maxX = w - tw;
+  const maxY = h - th;
+  if (maxX < 0 || maxY < 0) return { dx: 0, dy: 0, sad: Infinity, x: state.x0, y: state.y0 };
+  const cx = Math.max(0, Math.min(maxX, Math.round(state.x0 + (state.dx || 0))));
+  const cy = Math.max(0, Math.min(maxY, Math.round(state.y0 + (state.dy || 0))));
+  const radius = state.radius == null ? 10 : state.radius;
+  let bestSad = Infinity;
+  let bestX = cx;
+  let bestY = cy;
+
+  function consider(x, y) {
+    if (x < 0 || y < 0 || x > maxX || y > maxY) return;
+    const sad = sadAt(gray, w, x, y, state.templ, tw, th, state.mean);
+    if (sad < bestSad) {
+      bestSad = sad;
+      bestX = x;
+      bestY = y;
+    }
+  }
+
+  for (let y = cy - radius; y <= cy + radius; y += 2) {
+    for (let x = cx - radius; x <= cx + radius; x += 2) consider(x, y);
+  }
+  const fx = bestX;
+  const fy = bestY;
+  for (let y = fy - 2; y <= fy + 2; y++) {
+    for (let x = fx - 2; x <= fx + 2; x++) consider(x, y);
+  }
+  return { dx: bestX - state.x0, dy: bestY - state.y0, sad: bestSad, x: bestX, y: bestY };
+}
+
+export function createFaceTracker(options) {
+  const opts = options || {};
+  const tw = opts.tw || FACE_TW;
+  const th = opts.th || FACE_TH;
+  let w = opts.width || FACE_W;
+  let h = opts.height || FACE_H;
+  let state = null;
+  let last = { dx: 0, dy: 0, confidence: 0, rawDx: 0, rawDy: 0 };
+  let lost = 0;
+
+  function calibrate(gray, width, height) {
+    w = width || w;
+    h = height || h;
+    if (!gray || !frameUsable(gray)) {
+      state = null;
+      last = { dx: 0, dy: 0, confidence: 0, rawDx: 0, rawDy: 0 };
+      return false;
+    }
+    const grabbed = grabTemplate(gray, w, h, tw, th);
+    state = {
+      templ: grabbed.templ,
+      x0: grabbed.x0,
+      y0: grabbed.y0,
+      mean: grabbed.mean,
+      tw: tw,
+      th: th,
+      dx: 0,
+      dy: 0,
+      radius: 10
+    };
+    last = { dx: 0, dy: 0, confidence: 1, rawDx: 0, rawDy: 0 };
+    lost = 0;
+    return true;
+  }
+
+  function track(gray, width, height) {
+    w = width || w;
+    h = height || h;
+    if (!state) {
+      if (!calibrate(gray, w, h)) return { dx: 0, dy: 0, confidence: 0, rawDx: 0, rawDy: 0 };
+      return last;
+    }
+    if (!gray || !frameUsable(gray)) {
+      lost += 1;
+      const fade = Math.max(0, 1 - lost * 0.08);
+      last = {
+        dx: last.dx * fade,
+        dy: last.dy * fade,
+        rawDx: last.rawDx * fade,
+        rawDy: last.rawDy * fade,
+        confidence: 0
+      };
+      return last;
+    }
+    const hit = matchTemplate(gray, w, h, state);
+    const energy = tw * th * 18;
+    const confidence = hit.sad >= energy ? 0 : Math.max(0, 1 - hit.sad / energy);
+    if (confidence < 0.28) {
+      lost += 1;
+      const fade = Math.max(0, 1 - lost * 0.06);
+      last = {
+        dx: last.dx * fade,
+        dy: last.dy * fade,
+        rawDx: last.rawDx * fade,
+        rawDy: last.rawDy * fade,
+        confidence: confidence
+      };
+      return last;
+    }
+    lost = 0;
+    state.dx = hit.dx;
+    state.dy = hit.dy;
+    // Front camera looking up at a face: the player's right is image-left.
+    // Mirror so a lean to the player's right is +dx.
+    last = { dx: -hit.dx, dy: hit.dy, rawDx: hit.dx, rawDy: hit.dy, confidence: confidence };
+    if (confidence > 0.72 && Math.abs(hit.dx) < 1.2 && Math.abs(hit.dy) < 1.2) {
+      const grabbed = grabTemplate(gray, w, h, tw, th);
+      for (let i = 0; i < state.templ.length; i++) {
+        state.templ[i] += (grabbed.templ[i] - state.templ[i]) * 0.02;
+      }
+    }
+    return last;
+  }
+
+  return {
+    calibrate: calibrate,
+    track: track,
+    pose: function () { return last; },
+    ready: function () { return !!state; }
+  };
+}
+
+function axis(delta, range, sensitivity, dead) {
+  const mag = Math.abs(delta);
+  if (mag <= dead) return 0;
+  return clamp((Math.sign(delta) * (mag - dead) * sensitivity) / range);
+}
+
+/** Pixel shift after layout mapping, to a -1..1 stick. */
+export function faceStick(dx, dy, settings) {
+  const s = Object.assign({}, FACE_STICK, settings || {});
+  return {
+    x: axis(Number(dx) || 0, s.rangeX, s.sensitivityX, s.deadZone),
+    y: axis(Number(dy) || 0, s.rangeY, s.sensitivityY, s.deadZone)
+  };
+}
+
+/**
+ * Camera shift in portrait device space, rotated into the current screen
+ * and then into the player's layout. Right on the rotated stage stays right.
+ */
+export function mapFaceToScreen(dx, dy, angle, layout) {
+  const a = ((Number(angle) || 0) % 360 + 360) % 360;
+  const x = Number(dx) || 0;
+  const y = Number(dy) || 0;
+  let mapped;
+  if (a === 90) mapped = { x: y, y: x === 0 ? 0 : -x };
+  else if (a === 270) mapped = { x: y === 0 ? 0 : -y, y: x };
+  else if (a === 180) mapped = { x: x === 0 ? 0 : -x, y: y === 0 ? 0 : -y };
+  else mapped = { x: x, y: y };
+  return applyFaceLayout(mapped, layout);
+}
+
+function hostNav(nav) {
+  if (nav) return nav;
+  return typeof navigator !== "undefined" ? navigator : null;
+}
+
+function hostDoc(doc) {
+  if (doc) return doc;
+  return typeof document !== "undefined" ? document : null;
+}
+
+function stopStream(stream) {
+  if (!stream || typeof stream.getTracks !== "function") return;
+  const tracks = stream.getTracks();
+  for (let i = 0; i < tracks.length; i++) {
+    try { tracks[i].stop(); } catch (err) { /* already stopped */ }
+  }
+}
+
+/**
+ * Camera session used by createTilt. Safe when mediaDevices is missing.
+ */
+export function createFaceInput(options) {
+  const opts = options || {};
+  const nav = hostNav(opts.navigator);
+  const doc = hostDoc(opts.document);
+  const win = opts.win || (typeof window !== "undefined" ? window : null);
+  const tracker = createFaceTracker(opts.tracker);
+  let stream = null;
+  let video = null;
+  let canvas = null;
+  let ctx = null;
+  let gray = null;
+  let raf = 0;
+  let wanted = false;
+  let live = false;
+  let status = "idle";
+  let pendingCal = false;
+  let lastGray = null;
+  const listeners = [];
+
+  function setStatus(next) {
+    status = next;
+    if (typeof opts.onStatus === "function") opts.onStatus(next);
+  }
+
+  function ensureNodes() {
+    if (!doc || video) return !!video;
+    video = doc.createElement("video");
+    video.setAttribute("playsinline", "");
+    video.setAttribute("muted", "");
+    video.setAttribute("autoplay", "");
+    video.playsInline = true;
+    video.muted = true;
+    video.autoplay = true;
+    video.className = "face-video";
+    video.setAttribute("aria-hidden", "true");
+    canvas = doc.createElement("canvas");
+    canvas.width = FACE_W;
+    canvas.height = FACE_H;
+    ctx = canvas.getContext("2d", { willReadFrequently: true });
+    if (doc.body) doc.body.appendChild(video);
+    return true;
+  }
+
+  function sample() {
+    if (!video || !ctx || video.readyState < 2) return null;
+    ctx.drawImage(video, 0, 0, FACE_W, FACE_H);
+    const pixels = ctx.getImageData(0, 0, FACE_W, FACE_H);
+    gray = rgbaToGray(pixels.data, FACE_W, FACE_H);
+    lastGray = gray;
+    return gray;
+  }
+
+  function tick() {
+    raf = 0;
+    if (!wanted || !live) return;
+    const frame = sample();
+    if (frame) {
+      if (pendingCal) {
+        tracker.calibrate(frame, FACE_W, FACE_H);
+        pendingCal = false;
+      } else {
+        tracker.track(frame, FACE_W, FACE_H);
+      }
+      if (typeof opts.onFrame === "function") opts.onFrame(video, tracker.pose(), frame);
+    }
+    schedule();
+  }
+
+  function schedule() {
+    if (!wanted || !live || raf) return;
+    if (win && typeof win.requestAnimationFrame === "function") {
+      raf = win.requestAnimationFrame(tick);
+    } else if (typeof requestAnimationFrame === "function") {
+      raf = requestAnimationFrame(tick);
+    }
+  }
+
+  function haltLoop() {
+    if (raf && win && typeof win.cancelAnimationFrame === "function") win.cancelAnimationFrame(raf);
+    else if (raf && typeof cancelAnimationFrame === "function") cancelAnimationFrame(raf);
+    raf = 0;
+  }
+
+  function release() {
+    haltLoop();
+    live = false;
+    stopStream(stream);
+    stream = null;
+    if (video) {
+      try { video.pause(); } catch (err) { /* ignore */ }
+      video.srcObject = null;
+    }
+  }
+
+  function onHide() {
+    release();
+    if (wanted) setStatus(status === "denied" || status === "unavailable" ? status : "paused");
+  }
+
+  function onShow() {
+    if (wanted && doc && !doc.hidden) start();
+  }
+
+  function bindLifecycle() {
+    if (!win || listeners.length) return;
+    function add(target, type, fn) {
+      if (!target || !target.addEventListener) return;
+      target.addEventListener(type, fn);
+      listeners.push([target, type, fn]);
+    }
+    add(win, "pagehide", onHide);
+    add(doc, "visibilitychange", function () {
+      if (doc.hidden) onHide();
+      else onShow();
+    });
+  }
+
+  function unbindLifecycle() {
+    for (let i = 0; i < listeners.length; i++) {
+      listeners[i][0].removeEventListener(listeners[i][1], listeners[i][2]);
+    }
+    listeners.length = 0;
+  }
+
+  async function start() {
+    wanted = true;
+    bindLifecycle();
+    if (live && stream) return true;
+    const media = nav && nav.mediaDevices;
+    if (!media || typeof media.getUserMedia !== "function") {
+      setStatus("unavailable");
+      return false;
+    }
+    if (doc && doc.hidden) {
+      setStatus("paused");
+      return false;
+    }
+    ensureNodes();
+    try {
+      stream = await media.getUserMedia({
+        video: { facingMode: "user", width: { ideal: 160 }, height: { ideal: 120 }, frameRate: { ideal: 30 } },
+        audio: false
+      });
+    } catch (err) {
+      stream = null;
+      const denied = err && (err.name === "NotAllowedError" || err.name === "PermissionDeniedError");
+      setStatus(denied ? "denied" : "unavailable");
+      return false;
+    }
+    if (!wanted) {
+      stopStream(stream);
+      stream = null;
+      return false;
+    }
+    if (video) {
+      video.srcObject = stream;
+      try {
+        const play = video.play();
+        if (play && typeof play.catch === "function") play.catch(function () {});
+      } catch (err) { /* autoplay policies */ }
+    }
+    live = true;
+    pendingCal = true;
+    setStatus("live");
+    schedule();
+    return true;
+  }
+
+  function stop() {
+    wanted = false;
+    pendingCal = false;
+    release();
+    unbindLifecycle();
+    setStatus("idle");
+  }
+
+  function calibrate() {
+    pendingCal = true;
+    if (lastGray) {
+      tracker.calibrate(lastGray, FACE_W, FACE_H);
+      pendingCal = false;
+    }
+  }
+
+  return {
+    start: start,
+    stop: stop,
+    calibrate: calibrate,
+    pose: function () { return tracker.pose(); },
+    ready: function () { return tracker.ready(); },
+    live: function () { return live; },
+    status: function () { return status; },
+    video: function () { return video; },
+    gray: function () { return lastGray; },
+    wanted: function () { return wanted; }
+  };
+}
+
+export function paintFaceAlign(canvas, video, pose) {
+  if (!canvas || !video) return;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  const w = canvas.width;
+  const h = canvas.height;
+  ctx.save();
+  ctx.clearRect(0, 0, w, h);
+  ctx.translate(w, 0);
+  ctx.scale(-1, 1);
+  try { ctx.drawImage(video, 0, 0, w, h); } catch (err) { /* video not ready */ }
+  ctx.restore();
+  ctx.strokeStyle = "rgba(125, 255, 232, 0.85)";
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(w / 2 - 5, h / 2);
+  ctx.lineTo(w / 2 + 5, h / 2);
+  ctx.moveTo(w / 2, h / 2 - 5);
+  ctx.lineTo(w / 2, h / 2 + 5);
+  ctx.stroke();
+  const p = pose || { dx: 0, dy: 0 };
+  const x = w / 2 + (Number(p.dx) || 0) * (w / FACE_W);
+  const y = h / 2 + (Number(p.dy) || 0) * (h / FACE_H);
+  ctx.fillStyle = "#7dffe8";
+  ctx.beginPath();
+  ctx.arc(x, y, 2.4, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+export function faceNoticeText(status) {
+  if (status === "denied") return "Camera permission is off. Face Mode needs the front camera. Board tilt, keys, and touch still work.";
+  if (status === "unavailable") return "No front camera is available. Face Mode is idle. Board tilt, keys, and touch still work.";
+  return "";
+}

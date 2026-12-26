@@ -1,4 +1,5 @@
 import { LAYOUT_KEY, normalizeLayout, nextRotation } from "./tilt.js";
+import { readInputMode, writeInputMode } from "./face.js";
 
 const DURATIONS = [60, 120, 180, 300];
 const MIN_DURATION = 5;
@@ -137,7 +138,7 @@ function legacyDefaults(storage, profile) {
   const duration = clampDuration(get(storage, LEGACY_DURATION), 60);
   const rotation = normalizeLayout(get(storage, LAYOUT_KEY));
   const sound = get(storage, LEGACY_SOUND) === "off" ? "off" : "on";
-  const settings = { mode: mode, duration: duration, rotation: rotation, sound: sound };
+  const settings = { mode: mode, duration: duration, rotation: rotation, sound: sound, inputMode: readInputMode(storage) };
   if (profile.speed) settings.speed = choiceOf(profile.speed, get(storage, profile.speed.legacyKey));
   if (profile.board) settings.board = choiceOf(profile.board, null);
   return settings;
@@ -157,7 +158,8 @@ export function readGameSettings(slug, storage, profile) {
     mode: saved.mode === "timed" ? "timed" : saved.mode === "free" ? "free" : fallback.mode,
     duration: clampDuration(saved.duration, fallback.duration),
     rotation: rotation != null ? normalizeLayout(rotation) : fallback.rotation,
-    sound: saved.sound === "off" ? "off" : saved.sound === "on" ? "on" : fallback.sound
+    sound: saved.sound === "off" ? "off" : saved.sound === "on" ? "on" : fallback.sound,
+    inputMode: readInputMode(storage)
   };
   if (options.speed) settings.speed = choiceOf(options.speed, saved.speed || fallback.speed);
   if (options.board) settings.board = choiceOf(options.board, saved.board || fallback.board);
@@ -204,6 +206,7 @@ export function settingsSummary(settings, profile) {
   const board = options.board ? choiceLabel(options.board, s.board) : "";
   if (board) parts.push(board);
   if (options.sound && s.sound === "off") parts.push("Sound off");
+  if (s.inputMode === "face") parts.push("Face");
   return parts.join(" · ");
 }
 
@@ -306,8 +309,35 @@ export function renderOptions(container, hooks) {
   });
   input.addEventListener("blur", commitInput);
 
+  const inputRow = document.createElement("div");
+  inputRow.className = "choices";
+  inputRow.setAttribute("role", "group");
+  inputRow.setAttribute("aria-label", "Input");
+  const boardBtn = choiceButton("Board", true);
+  boardBtn.id = "inputBoard";
+  const faceBtn = choiceButton("Face", false);
+  faceBtn.id = "inputFace";
+  inputRow.appendChild(boardBtn);
+  inputRow.appendChild(faceBtn);
+  function paintInput() {
+    const face = readInputMode(storage) === "face";
+    boardBtn.setAttribute("aria-pressed", face ? "false" : "true");
+    faceBtn.setAttribute("aria-pressed", face ? "true" : "false");
+  }
+  boardBtn.addEventListener("click", function () {
+    writeInputMode("board", storage);
+    paintInput();
+    if (typeof opts.onInputMode === "function") opts.onInputMode("board");
+  });
+  faceBtn.addEventListener("click", function () {
+    writeInputMode("face", storage);
+    paintInput();
+    if (typeof opts.onInputMode === "function") opts.onInputMode("face");
+  });
+
   container.appendChild(modeRow);
   container.appendChild(durationRow);
+  container.appendChild(inputRow);
 
   let soundButtons = null;
   if (profile.sound) {
@@ -399,6 +429,7 @@ export function renderOptions(container, hooks) {
         boardButtons[i].setAttribute("aria-pressed", boardButtons[i].getAttribute("data-board") === s.board ? "true" : "false");
       }
     }
+    paintInput();
   }
   paint();
 }

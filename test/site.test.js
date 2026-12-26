@@ -3446,7 +3446,7 @@ test("games pages install as an offline app scoped to /games/", function () {
   assert.equal(register.includes("<script"), false);
 
   const worker = read("games/sw.js");
-  assert.ok(worker.includes('const CACHE = "games-offline-v1"'));
+  assert.ok(worker.includes('const CACHE = "games-offline-v2"'));
   assert.ok(worker.includes("skipWaiting"));
   assert.ok(worker.includes("clients.claim"));
   assert.ok(worker.includes("caches.delete"));
@@ -3489,6 +3489,182 @@ test("ci pins actions and uses node 26", function () {
   assert.ok(workflow.includes("timeout-minutes: 15"));
   assert.equal(workflow.includes("actions/checkout@v"), false);
   assert.equal(workflow.includes("actions/setup-node@v"), false);
+});
+
+function faceBlob(cx, cy, w, h) {
+  const width = w || 64;
+  const height = h || 48;
+  const gray = new Float32Array(width * height);
+  gray.fill(28);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const dx = x - cx;
+      const dy = y - cy;
+      const blob = Math.exp(-(dx * dx) / 50 - (dy * dy) / 36);
+      gray[y * width + x] = 28 + blob * 170 + ((x * 13 + y * 7) % 9);
+    }
+  }
+  return gray;
+}
+
+test("face tracker recovers a shifted template and ignores a blank frame", async function () {
+  const face = await import(pathToFileURL(path.join(root, "games/shared/face.js")).href);
+  const tracker = face.createFaceTracker();
+  const rest = faceBlob(32, 24);
+  assert.equal(tracker.calibrate(rest, 64, 48), true);
+  const shifted = tracker.track(faceBlob(36, 21), 64, 48);
+  assert.ok(Math.abs(shifted.rawDx - 4) <= 1, JSON.stringify(shifted));
+  assert.ok(Math.abs(shifted.rawDy + 3) <= 1, JSON.stringify(shifted));
+  assert.ok(shifted.dx < 0, "front camera is mirrored so image-right is player-left");
+  const blank = new Float32Array(64 * 48);
+  blank.fill(4);
+  const lost = tracker.track(blank, 64, 48);
+  assert.equal(lost.confidence, 0);
+  assert.ok(Math.abs(lost.dx) < Math.abs(shifted.dx) + 0.01);
+  assert.equal(face.frameUsable(blank), false);
+  assert.equal(face.readInputMode({ getItem() { return null; } }), "board");
+  const stored = memoryStorage();
+  assert.equal(face.writeInputMode("face", stored), "face");
+  assert.equal(stored.getItem("games.settings.inputMode"), "face");
+  assert.equal(face.readInputMode(stored), "face");
+  assert.equal(face.writeInputMode("board", stored), "board");
+});
+
+test("face stick dead zone, clamp, and layout mapping stay plank-correct", async function () {
+  const face = await import(pathToFileURL(path.join(root, "games/shared/face.js")).href);
+  assert.deepEqual(face.faceStick(0.2, -0.2), { x: 0, y: 0 });
+  const mid = face.faceStick(5, 0);
+  assert.ok(mid.x > 0.3 && mid.x < 0.7, JSON.stringify(mid));
+  assert.equal(face.faceStick(20, 0).x, 1);
+  assert.equal(face.faceStick(-20, 0).x, -1);
+  assert.equal(face.faceStick(0, 20).y, 1);
+  assert.equal(face.faceStick(0, -20).y, -1);
+  assert.deepEqual(face.mapFaceToScreen(6, 0, 0, 0), { x: 6, y: 0 });
+  assert.deepEqual(face.mapFaceToScreen(6, 0, 90, 0), { x: 0, y: -6 });
+  assert.deepEqual(face.mapFaceToScreen(6, 0, 270, 0), { x: 0, y: 6 });
+  assert.deepEqual(face.mapFaceToScreen(6, 0, 180, 0), { x: -6, y: 0 });
+  assert.deepEqual(face.mapFaceToScreen(6, 0, 0, 90), { x: 0, y: -6 });
+  assert.deepEqual(face.mapFaceToScreen(6, 0, 0, 270), { x: 0, y: 6 });
+  assert.deepEqual(face.mapFaceToScreen(6, 0, 0, 180), { x: -6, y: 0 });
+  assert.ok(face.faceNoticeText("denied").includes("Camera permission"));
+  assert.ok(face.faceNoticeText("unavailable").includes("No front camera"));
+  assert.equal(face.faceNoticeText("live"), "");
+});
+
+test("face camera fails soft when mediaDevices is missing or permission is denied", async function () {
+  const face = await import(pathToFileURL(path.join(root, "games/shared/face.js")).href);
+  const missing = face.createFaceInput({ navigator: {}, document: null, win: { addEventListener() {}, removeEventListener() {} } });
+  assert.equal(await missing.start(), false);
+  assert.equal(missing.status(), "unavailable");
+  assert.deepEqual(missing.pose(), { dx: 0, dy: 0, confidence: 0, rawDx: 0, rawDy: 0 });
+  missing.stop();
+
+  const denied = face.createFaceInput({
+    navigator: {
+      mediaDevices: {
+        getUserMedia() {
+          const err = new Error("denied");
+          err.name = "NotAllowedError";
+          return Promise.reject(err);
+        }
+      }
+    },
+    document: null,
+    win: { addEventListener() {}, removeEventListener() {} }
+  });
+  assert.equal(await denied.start(), false);
+  assert.equal(denied.status(), "denied");
+  denied.stop();
+
+  const stopped = [];
+  const live = face.createFaceInput({
+    navigator: {
+      mediaDevices: {
+        getUserMedia() {
+          return Promise.resolve({
+            getTracks() {
+              return [{ stop() { stopped.push("track"); } }];
+            }
+          });
+        }
+      }
+    },
+    document: null,
+    win: { addEventListener() {}, removeEventListener() {} }
+  });
+  assert.equal(await live.start(), true);
+  assert.equal(live.status(), "live");
+  live.stop();
+  assert.deepEqual(stopped, ["track"]);
+  assert.equal(live.status(), "idle");
+});
+
+test("createTilt Face Mode keeps the stick contract and Board stays default", async function () {
+  const tiltMod = await import(pathToFileURL(path.join(root, "games/shared/tilt.js")).href);
+  const face = await import(pathToFileURL(path.join(root, "games/shared/face.js")).href);
+  const storage = memoryStorage();
+  const clock = { t: 1000 };
+  const listeners = {};
+  const win = {
+    screen: { orientation: { angle: 0, addEventListener() {} } },
+    addEventListener(type, fn) { (listeners[type] = listeners[type] || []).push(fn); },
+    DeviceOrientationEvent: function DeviceOrientationEvent() {},
+  };
+  const board = tiltMod.createTilt({ storage, win, now: () => clock.t, navigator: {} });
+  assert.equal(board.inputMode(), "board");
+  board.start();
+  listeners.deviceorientation.forEach((fn) => fn({ beta: 2, gamma: 1 }));
+  board.recenter();
+  clock.t += 400;
+  const centered = board.read();
+  assert.ok(Math.abs(centered.x) < 0.05 && Math.abs(centered.y) < 0.05, JSON.stringify(centered));
+
+  const pose = { dx: 0, dy: 0, confidence: 1, rawDx: 0, rawDy: 0 };
+  let live = true;
+  const fake = {
+    start: async function () { live = true; return true; },
+    stop: function () { live = false; },
+    calibrate: function () { pose.dx = 0; pose.dy = 0; },
+    pose: function () { return pose; },
+    live: function () { return live; },
+    status: function () { return live ? "live" : "idle"; },
+    ready: function () { return true; },
+  };
+  storage.setItem(face.INPUT_MODE_KEY, "face");
+  const tilt = tiltMod.createTilt({ storage, win, now: () => clock.t, face: fake });
+  assert.equal(tilt.inputMode(), "face");
+  tilt.start();
+  tilt.recenter();
+  pose.dx = 10;
+  pose.dy = 0;
+  let moved = { x: 0, y: 0 };
+  for (let i = 0; i < 40; i++) {
+    clock.t += 40;
+    moved = tilt.read();
+  }
+  assert.ok(moved.x > 0.5, JSON.stringify(moved));
+  tilt.attachKeyboard();
+  listeners.keydown.forEach((fn) => fn({ key: "ArrowLeft" }));
+  assert.equal(tilt.read().x, -1);
+  listeners.keyup.forEach((fn) => fn({ key: "ArrowLeft" }));
+  tilt.setInputMode("board");
+  assert.equal(tilt.inputMode(), "board");
+  assert.equal(storage.getItem("games.settings.inputMode"), "board");
+  assert.equal(live, false);
+
+  const shell = read("games/shared/shell.js");
+  const menu = read("games/shared/menu.js");
+  const css = read("games/shared/game.css");
+  assert.ok(menu.includes('id = "inputBoard"') || menu.includes('boardBtn.id = "inputBoard"'));
+  assert.ok(menu.includes("inputFace"));
+  assert.ok(menu.includes("Board"));
+  assert.ok(shell.includes('id="faceAlign"'));
+  assert.ok(shell.includes('id="faceNotice"'));
+  assert.ok(shell.includes("tilt.stopFace()"));
+  assert.ok(css.includes(".face-align"));
+  assert.ok(css.includes(".face-video"));
+  assert.ok(read("games/sw.js").includes("/games/shared/face.js"));
+  assert.ok(read("games/core-pilot/index.html").includes("media-src 'self' blob:"));
 });
 
 
