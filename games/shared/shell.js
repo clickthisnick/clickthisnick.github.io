@@ -1,4 +1,5 @@
 import { createTilt, applyStage } from "./tilt.js";
+import { faceNoticeText, paintFaceAlign } from "./face.js";
 import { tuningFor } from "./tuning.js";
 import { clockParts, modeName } from "./modes.js";
 import { bestKey, readBest, recordScore, restoreBest, clearGameBests } from "./best.js";
@@ -193,6 +194,8 @@ export function mountGame(opts) {
     '<button type="button" id="soundBtn" class="sound-btn" aria-pressed="true" aria-label="Sound on"></button>' +
     '<button type="button" id="hapticBtn" class="haptic-btn" aria-pressed="true" aria-label="Haptics on"></button></div></div>' +
     '<div class="start-options"><label id="themePick" class="theme-pick" hidden>Theme <select id="themeSelect" aria-label="Theme"></select></label><div id="optionChips"></div></div></div>' +
+    '<div id="faceAlign" class="face-align" hidden aria-hidden="true"><canvas id="faceThumb" width="64" height="48"></canvas></div>' +
+    '<p id="faceNotice" class="face-notice" hidden role="status"></p>' +
     '<div id="countOverlay" class="count-overlay" hidden><p id="countNum">3</p></div>' +
     '<div id="hud" hidden aria-hidden="true">' +
     '<p class="hud-stat" id="hudScore"><span class="hud-row"><span class="hud-now"><span class="hud-label">Score</span> <span id="score">0</span></span><span class="hud-best" id="hudBest" hidden><span class="hud-label" id="bestLabel">Best</span> <span id="best">0</span></span></span><span class="hud-pb" id="hudPb" hidden aria-hidden="true"><span id="hudPbFill"></span></span></p>' +
@@ -473,13 +476,33 @@ export function mountGame(opts) {
     play: function (name, pitch) { audio.play(name, pitch); }
   };
 
-  const tilt = createTilt({ tuning: tuningFor(slug) });
+  const tilt = createTilt({
+    tuning: tuningFor(slug),
+    onFaceStatus: function () { paintFaceUi(); }
+  });
   tilt.attachKeyboard();
   tilt.attachPointer(canvas);
   view.calibrateWheel = function () { tilt.calibrateWheel(); };
   tilt.setLayout(saved.rotation, false);
   writeConsoleRotation(saved.rotation);
   markGameOpened();
+
+  function paintFaceUi() {
+    const align = document.getElementById("faceAlign");
+    const notice = document.getElementById("faceNotice");
+    const faceOn = tilt.inputMode() === "face";
+    const status = tilt.faceStatus();
+    const text = faceOn ? faceNoticeText(status) : "";
+    if (notice) {
+      notice.hidden = !text;
+      notice.textContent = text;
+    }
+    if (align) align.hidden = !(faceOn && status === "live");
+    if (faceOn && status === "live") {
+      const face = tilt.faceInput();
+      paintFaceAlign(document.getElementById("faceThumb"), face.video(), face.pose());
+    }
+  }
 
   function paintSummary() {
     document.getElementById("pauseSummary").textContent = settingsSummary(readGameSettings(slug), profile);
@@ -490,6 +513,11 @@ export function mountGame(opts) {
     onChange: function (next) {
       mode = next.mode;
       duration = next.duration;
+      paintSummary();
+    },
+    onInputMode: function (next) {
+      tilt.setInputMode(next, false);
+      paintFaceUi();
       paintSummary();
     }
   });
@@ -602,6 +630,7 @@ export function mountGame(opts) {
     running = on;
     hud.hidden = !on;
     hud.setAttribute("aria-hidden", on ? "false" : "true");
+    stage.classList.toggle("is-playing", on);
   }
 
   function countingDown() {
@@ -804,6 +833,7 @@ export function mountGame(opts) {
         view.wheelLive = tilt.wheelLive();
         view.manual = tilt.manual();
         view.motion = tilt.usingMotion();
+        paintFaceUi();
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         paintBackdrop(ctx, w, h);
         fx.step(dt);
@@ -820,6 +850,7 @@ export function mountGame(opts) {
       if (audio.finale) audio.finale(0, 0);
       if (!document.hidden && !running && summaryScreen.hidden && (!startScreen.hidden || countingDown())) {
         paintPreview(dt);
+        paintFaceUi();
       }
     }
     requestAnimationFrame(frame);
@@ -828,6 +859,8 @@ export function mountGame(opts) {
   function engage(recenter) {
     return tilt.requestPermission().then(function () {
       tilt.start();
+      if (tilt.inputMode() === "face") tilt.setInputMode("face", false);
+      paintFaceUi();
       if (recenter) tilt.recenter();
     });
   }
@@ -1020,10 +1053,17 @@ export function mountGame(opts) {
   });
   window.addEventListener("pagehide", function () {
     freeScreen();
+    tilt.stopFace();
     if (running) cachedBest = recordScore(slug, mode, duration, view.score, undefined, extra()).best;
   });
   document.addEventListener("visibilitychange", function () {
-    if (document.hidden) return;
+    if (document.hidden) {
+      tilt.stopFace();
+      paintFaceUi();
+      return;
+    }
+    if (tilt.inputMode() === "face") tilt.setInputMode("face", false);
+    paintFaceUi();
     if ((running && !paused) || countingDown()) holdScreen();
   });
   window.addEventListener("keydown", function (e) {

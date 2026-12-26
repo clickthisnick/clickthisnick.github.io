@@ -391,6 +391,59 @@ button:focus-visible, a:focus-visible { outline: 3px solid #fff; outline-offset:
 }
 .rotate-row { width: 100%; min-height: 56px; font-size: 20px; }
 .rotate-btn svg, .rotate-row svg { display: block; }
+.face-video {
+  position: fixed;
+  width: 2px;
+  height: 2px;
+  opacity: 0;
+  pointer-events: none;
+  left: 0;
+  bottom: 0;
+}
+.face-align {
+  position: absolute;
+  right: max(8px, env(safe-area-inset-right));
+  bottom: max(8px, env(safe-area-inset-bottom));
+  z-index: 22;
+  width: 64px;
+  height: 48px;
+  border-radius: 8px;
+  overflow: hidden;
+  pointer-events: none;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: rgba(8, 10, 22, 0.55);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.28);
+}
+.face-align canvas { display: block; width: 64px; height: 48px; }
+.face-notice {
+  position: absolute;
+  left: max(10px, env(safe-area-inset-left));
+  right: max(10px, env(safe-area-inset-right));
+  bottom: max(10px, env(safe-area-inset-bottom));
+  z-index: 22;
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  pointer-events: none;
+  color: #ffffff;
+  background: rgba(8, 10, 22, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.35;
+  text-align: center;
+}
+#stage.is-playing .face-align {
+  top: max(58px, calc(env(safe-area-inset-top) + 52px));
+  bottom: auto;
+}
+#stage.is-playing .face-notice {
+  top: max(58px, calc(env(safe-area-inset-top) + 52px));
+  right: max(80px, env(safe-area-inset-right));
+  bottom: auto;
+  text-align: left;
+}
+#optionChips .choices + .choices { margin-top: 4px; }
 .sound-btn, .haptic-btn { min-width: 56px; min-height: 56px; padding: 8px; display: inline-flex; align-items: center; justify-content: center; }
 .sound-btn svg, .haptic-btn svg { display: block; }
 .sound-btn[aria-pressed="false"], .haptic-btn[aria-pressed="false"] { background: #3a3f5c; color: #fff; box-shadow: none; }

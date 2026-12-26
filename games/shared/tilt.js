@@ -1,4 +1,11 @@
 import { DEFAULT_TUNING } from "./tuning.js";
+import {
+  createFaceInput,
+  faceStick,
+  mapFaceToScreen,
+  readInputMode,
+  writeInputMode
+} from "./face.js";
 
 /**
  * Plank-board steering. The phone lies roughly flat, so control is the
@@ -417,6 +424,13 @@ export function createTilt(options) {
   let started = false;
   let motion = false;
   let pointer = null;
+  let inputMode = readInputMode(opts.storage);
+  const face = opts.face || createFaceInput({
+    navigator: opts.navigator || win.navigator,
+    document: opts.document,
+    win: win,
+    onStatus: opts.onFaceStatus
+  });
   const keys = Object.create(null);
   const out = { x: 0, y: 0 };
   const smoothX = createOneEuro(opts.smoothing);
@@ -457,6 +471,7 @@ export function createTilt(options) {
     out.x = 0;
     out.y = 0;
     resetSmoothing();
+    if (inputMode === "face") face.calibrate();
     if (haveSample) {
       baseline = sampleMapped();
       pendingBaseline = false;
@@ -475,6 +490,7 @@ export function createTilt(options) {
       baseline = sampleMapped();
       pendingBaseline = false;
     }
+    if (inputMode === "face") face.calibrate();
   }
 
   function calibrateWheel() {
@@ -515,9 +531,21 @@ export function createTilt(options) {
       resetSmoothing();
       if (wheelZero) captureWheel();
     }
+    if (inputMode === "face") {
+      out.x = 0;
+      out.y = 0;
+      resetSmoothing();
+      face.calibrate();
+    }
   }
 
   function requestPermission() {
+    if (inputMode === "face") {
+      return face.start().then(function (ok) {
+        if (ok) face.calibrate();
+        return ok;
+      });
+    }
     const Orientation = win.DeviceOrientationEvent;
     if (Orientation && typeof Orientation.requestPermission === "function") {
       return Orientation.requestPermission().then(function (perm) {
@@ -530,7 +558,10 @@ export function createTilt(options) {
   }
 
   function start() {
-    if (started) return;
+    if (started) {
+      if (inputMode === "face") face.start();
+      return;
+    }
     started = true;
     angle = screenAngle(win);
     win.addEventListener("deviceorientation", onDevice);
@@ -538,6 +569,27 @@ export function createTilt(options) {
       win.screen.orientation.addEventListener("change", onAngle);
     }
     win.addEventListener("orientationchange", onAngle);
+    if (inputMode === "face") face.start();
+  }
+
+  function setInputMode(name, persist) {
+    const next = persist === false
+      ? (name === "face" ? "face" : "board")
+      : writeInputMode(name, opts.storage);
+    if (next === inputMode) {
+      if (next === "face") face.start().then(function () { face.calibrate(); });
+      return next;
+    }
+    inputMode = next;
+    out.x = 0;
+    out.y = 0;
+    resetSmoothing();
+    if (next === "face") {
+      face.start().then(function () { face.calibrate(); });
+    } else {
+      face.stop();
+    }
+    return next;
   }
 
   function keyStick() {
@@ -556,6 +608,7 @@ export function createTilt(options) {
   }
 
   function wheelLive() {
+    if (inputMode === "face") return false;
     if (!haveSample) return false;
     if (haveAlpha) return true;
     const g = deviceGravity(lastBeta, lastGamma);
@@ -578,7 +631,17 @@ export function createTilt(options) {
     return wheelOut * Math.PI / 180;
   }
 
+  function faceTarget(dt) {
+    const pose = face.pose();
+    if (!face.live() || !pose) return { x: 0, y: 0 };
+    const calmX = smoothX.next(pose.dx, dt);
+    const calmY = smoothY.next(pose.dy, dt);
+    const mapped = mapFaceToScreen(calmX, calmY, angle, layout);
+    return faceStick(mapped.x, mapped.y);
+  }
+
   function motionTarget(dt) {
+    if (inputMode === "face") return faceTarget(dt);
     if (!haveSample) return { x: 0, y: 0 };
     if (pendingBaseline) {
       baseline = sampleMapped();
@@ -642,7 +705,12 @@ export function createTilt(options) {
     wheelLive,
     manual,
     read,
-    usingMotion: function () { return motion; },
+    usingMotion: function () { return inputMode === "face" ? face.live() : motion; },
+    inputMode: function () { return inputMode; },
+    setInputMode: setInputMode,
+    faceStatus: function () { return face.status(); },
+    faceInput: function () { return face; },
+    stopFace: function () { face.stop(); },
     settings: function () { return Object.assign({}, settings); },
     updateSettings,
     layout: function () { return layout; },
