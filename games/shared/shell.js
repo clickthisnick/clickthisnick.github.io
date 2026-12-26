@@ -436,6 +436,11 @@ export function mountGame(opts) {
     safe: 88,
     dt: 0,
     stick: { x: 0, y: 0 },
+    wheel: 0,
+    wheelLive: false,
+    manual: false,
+    motion: false,
+    calibrateWheel: function () {},
     score: 0,
     streak: 0,
     fx: fx,
@@ -471,6 +476,7 @@ export function mountGame(opts) {
   const tilt = createTilt({ tuning: tuningFor(slug) });
   tilt.attachKeyboard();
   tilt.attachPointer(canvas);
+  view.calibrateWheel = function () { tilt.calibrateWheel(); };
   tilt.setLayout(saved.rotation, false);
   writeConsoleRotation(saved.rotation);
   markGameOpened();
@@ -794,6 +800,10 @@ export function mountGame(opts) {
       } else {
         view.dt = frozen ? 0 : dt;
         view.stick = tilt.read();
+        view.wheel = tilt.wheel();
+        view.wheelLive = tilt.wheelLive();
+        view.manual = tilt.manual();
+        view.motion = tilt.usingMotion();
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         paintBackdrop(ctx, w, h);
         fx.step(dt);

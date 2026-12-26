@@ -2955,6 +2955,8 @@ test("turret blaster aim, bolt hits, pickup expiry, and exit grace", async funct
     constDecl(game, "TURRET_FORWARD") + "\n" +
     constDecl(game, "TURRET_ARC") + "\n" +
     constDecl(game, "TURRET_AIM_GAIN") + "\n" +
+    constDecl(game, "TURRET_WHEEL_DEG") + "\n" +
+    constDecl(game, "TURRET_WHEEL_DEAD") + "\n" +
     constDecl(game, "TURRET_AIM_FOLLOW") + "\n" +
     constDecl(game, "TURRET_POINTS") + "\n" +
     constDecl(game, "PICKUP_LIFE") + "\n" +
@@ -2963,6 +2965,8 @@ test("turret blaster aim, bolt hits, pickup expiry, and exit grace", async funct
     fnBody(game, "wrapAngle") + "\n" +
     fnBody(game, "clampTurretAim") + "\n" +
     fnBody(game, "aimFromStick") + "\n" +
+    fnBody(game, "aimFromWheel") + "\n" +
+    fnBody(game, "turretSteer") + "\n" +
     fnBody(game, "followTurretAim") + "\n" +
     fnBody(game, "boltHazardHit") + "\n" +
     fnBody(game, "turretBlastPoints") + "\n" +
@@ -2973,10 +2977,13 @@ test("turret blaster aim, bolt hits, pickup expiry, and exit grace", async funct
     "  wrapAngle: wrapAngle,\n" +
     "  clampTurretAim: clampTurretAim,\n" +
     "  aimFromStick: aimFromStick,\n" +
+    "  aimFromWheel: aimFromWheel,\n" +
+    "  turretSteer: turretSteer,\n" +
     "  followTurretAim: followTurretAim,\n" +
     "  TURRET_FORWARD: TURRET_FORWARD,\n" +
     "  TURRET_ARC: TURRET_ARC,\n" +
     "  TURRET_AIM_GAIN: TURRET_AIM_GAIN,\n" +
+    "  TURRET_WHEEL_DEG: TURRET_WHEEL_DEG,\n" +
     "  boltHazardHit: boltHazardHit,\n" +
     "  turretBlastPoints: turretBlastPoints,\n" +
     "  turretGraceLeft: turretGraceLeft,\n" +
@@ -3007,12 +3014,24 @@ test("turret blaster aim, bolt hits, pickup expiry, and exit grace", async funct
   const modest = api.aimFromStick(0.25);
   assert.ok(modest - startAim > Math.PI / 4, "a modest right tilt swings the aim well across the forward arc");
   assert.ok(api.aimFromStick(-0.25) < startAim - Math.PI / 4, "a modest left tilt swings the other way");
+  assert.equal(api.aimFromWheel(0), startAim, "a centered wheel aims forward");
+  assert.equal(api.aimFromWheel(api.TURRET_WHEEL_DEG * Math.PI / 180), 0, "a comfortable clockwise turn reaches the right limit");
+  assert.equal(api.aimFromWheel(-api.TURRET_WHEEL_DEG * Math.PI / 180), -Math.PI, "a comfortable counterclockwise turn reaches the left limit");
+  const wheelModest = api.aimFromWheel(14 * Math.PI / 180);
+  assert.ok(wheelModest - startAim > Math.PI / 5, "a modest clockwise twist swings aim well right of forward");
+  assert.ok(api.aimFromWheel(-14 * Math.PI / 180) < startAim - Math.PI / 5, "a modest counterclockwise twist swings aim left");
+  assert.equal(api.turretSteer({ manual: false, motion: true, wheelLive: true, wheel: 14 * Math.PI / 180, stick: { x: -1 } }), wheelModest);
+  assert.equal(api.turretSteer({ manual: true, motion: true, wheelLive: true, wheel: 14 * Math.PI / 180, stick: { x: 0 } }), startAim);
+  assert.equal(api.turretSteer({ manual: false, motion: false, wheelLive: true, wheel: 14 * Math.PI / 180, stick: { x: 0 } }), startAim);
+  assert.equal(api.turretSteer({ manual: false, motion: true, wheelLive: false, wheel: 14 * Math.PI / 180, stick: { x: 0 } }), startAim);
   const backward = api.clampTurretAim(Math.PI / 2);
   assert.ok(backward === 0 || Math.abs(backward + Math.PI) < 1e-9, "a backward aim clamps to a sideways limit");
   assert.ok(Math.abs(api.clampTurretAim(Math.PI) + Math.PI) < 1e-9 || api.clampTurretAim(Math.PI) === 0);
-  const eased = api.followTurretAim(startAim, api.aimFromStick(1), 0.05);
+  const eased = api.followTurretAim(startAim, api.aimFromWheel(api.TURRET_WHEEL_DEG * Math.PI / 180), 0.05);
   assert.ok(eased > startAim && eased < 0, "aim eases toward the limit without jumping past it");
   assert.ok(fnBody(game, "stepTurret").includes("followTurretAim"));
+  assert.ok(fnBody(game, "stepTurret").includes("turretSteer"));
+  assert.ok(fnBody(game, "beginTurret").includes("calibrateWheel"));
   assert.ok(fnBody(game, "spawnTurretHazard").includes("edge === 2") === false);
   assert.ok(game.includes("bringHazardsForward"));
 
@@ -3033,11 +3052,11 @@ test("turret blaster aim, bolt hits, pickup expiry, and exit grace", async funct
   assert.ok(fnBody(game, "endTurret").includes("pushHazardsFromShip"));
   assert.ok(fnBody(game, "endTurret").includes("invuln = Math.max(invuln, TURRET_GRACE_S)"));
   assert.ok(fnBody(game, "beginTurret").includes("TURRET_S"));
-  assert.ok(fnBody(game, "stepTurret").includes("aimFromStick"));
+  assert.ok(fnBody(game, "stepTurret").includes("turretSteer"));
   assert.ok(game.includes("invuln = Math.max(invuln, turretGrace)"));
 });
 
-test("turret aim follows modest portrait and landscape tilt inside the forward arc", async function () {
+test("turret aim follows steering-wheel rotation in the screen plane", async function () {
   const tiltMod = await import(pathToFileURL(path.join(root, "games/shared/tilt.js")).href);
   const game = read("games/core-pilot/index.html");
 
@@ -3063,37 +3082,126 @@ test("turret aim follows modest portrait and landscape tilt inside the forward a
     return source.slice(start, source.indexOf(";", start) + 1);
   }
 
-  const aimFromStick = new Function(
+  const aimFromWheel = new Function(
     constDecl(game, "TURRET_FORWARD") + "\n" +
     constDecl(game, "TURRET_ARC") + "\n" +
-    constDecl(game, "TURRET_AIM_GAIN") + "\n" +
+    constDecl(game, "TURRET_WHEEL_DEG") + "\n" +
+    constDecl(game, "TURRET_WHEEL_DEAD") + "\n" +
     fnBody(game, "clampTurretAim") + "\n" +
-    fnBody(game, "aimFromStick") + "\n" +
-    "return aimFromStick;"
+    fnBody(game, "aimFromWheel") + "\n" +
+    "return aimFromWheel;"
   )();
 
-  function aimAfter(layoutAngle, layout, beta, gamma) {
-    const mapped = tiltMod.mapToScreen(beta, gamma, layoutAngle, layout);
-    const stick = tiltMod.steer(mapped, { x: 0, y: 0 }, tiltMod.DEFAULT_TILT);
-    return { stick: stick, aim: aimFromStick(stick.x) };
+  function mul(A, B) {
+    const C = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+    for (let i = 0; i < 3; i++) {
+      for (let j = 0; j < 3; j++) C[i][j] = A[i][0] * B[0][j] + A[i][1] * B[1][j] + A[i][2] * B[2][j];
+    }
+    return C;
+  }
+  function Rz(a) {
+    const c = Math.cos(a);
+    const s = Math.sin(a);
+    return [[c, -s, 0], [s, c, 0], [0, 0, 1]];
+  }
+  function Rx(a) {
+    const c = Math.cos(a);
+    const s = Math.sin(a);
+    return [[1, 0, 0], [0, c, -s], [0, s, c]];
+  }
+  function Ry(a) {
+    const c = Math.cos(a);
+    const s = Math.sin(a);
+    return [[c, 0, s], [0, 1, 0], [-s, 0, c]];
+  }
+  function rotation(alpha, beta, gamma) {
+    const d2r = Math.PI / 180;
+    return mul(mul(Rz(alpha * d2r), Rx(beta * d2r)), Ry(gamma * d2r));
+  }
+  function extract(R) {
+    const sb = Math.max(-1, Math.min(1, R[2][1]));
+    const beta = Math.asin(sb);
+    const cb = Math.cos(beta);
+    let alpha;
+    let gamma;
+    if (Math.abs(cb) > 1e-6) {
+      alpha = Math.atan2(-R[0][1], R[1][1]);
+      gamma = Math.atan2(-R[2][0], R[2][2]);
+    } else {
+      alpha = Math.atan2(R[1][0], R[0][0]);
+      gamma = 0;
+    }
+    const r2d = 180 / Math.PI;
+    return { alpha: alpha * r2d, beta: beta * r2d, gamma: gamma * r2d };
+  }
+  function twistPose(pose, clockwiseDeg) {
+    return extract(mul(rotation(pose.alpha, pose.beta, pose.gamma), Rz(-clockwiseDeg * Math.PI / 180)));
   }
 
-  const portraitRight = aimAfter(0, 0, 0, 4);
-  const portraitLeft = aimAfter(0, 0, 0, -4);
-  assert.ok(portraitRight.stick.x > 0.15, "a 4° portrait tilt clears the dead zone");
-  assert.ok(portraitRight.aim - (-Math.PI / 2) > Math.PI / 5, "modest portrait right tilt swings aim well right of forward");
-  assert.ok(portraitLeft.aim < -Math.PI / 2 - Math.PI / 5, "modest portrait left tilt swings aim well left of forward");
-  assert.ok(portraitRight.aim <= 0 && portraitLeft.aim >= -Math.PI, "portrait aim stays in the forward arc");
+  const holds = [
+    ["flat plank", { alpha: 18, beta: 1, gamma: -2 }],
+    ["30° handheld", { alpha: -12, beta: 30, gamma: 4 }],
+    ["45° handheld", { alpha: 25, beta: 45, gamma: -5 }],
+    ["60° handheld", { alpha: 7, beta: 60, gamma: 3 }]
+  ];
 
-  const landRight = aimAfter(90, 0, 4, 0);
-  const landLeft = aimAfter(90, 0, -4, 0);
-  assert.ok(landRight.stick.x > 0.15, "a 4° landscape tilt clears the dead zone");
-  assert.ok(landRight.aim > -Math.PI / 2 + Math.PI / 5, "modest landscape tilt swings aim right");
-  assert.ok(landLeft.aim < -Math.PI / 2 - Math.PI / 5, "modest landscape tilt swings aim left");
-  assert.ok(landRight.aim <= 0 && landLeft.aim >= -Math.PI, "landscape aim stays in the forward arc");
+  for (const [name, pose] of holds) {
+    const rightPose = twistPose(pose, 16);
+    const leftPose = twistPose(pose, -16);
+    const right = tiltMod.screenTwist(pose, rightPose);
+    const left = tiltMod.screenTwist(pose, leftPose);
+    assert.ok(Math.abs(right - 16) < 0.05, name + " clockwise twist " + right);
+    assert.ok(Math.abs(left + 16) < 0.05, name + " counterclockwise twist " + left);
+    const rightAim = aimFromWheel(right * Math.PI / 180);
+    const leftAim = aimFromWheel(left * Math.PI / 180);
+    assert.ok(rightAim > -Math.PI / 2 + Math.PI / 5, name + " clockwise twist aims right");
+    assert.ok(leftAim < -Math.PI / 2 - Math.PI / 5, name + " counterclockwise twist aims left");
+    assert.ok(rightAim <= 0 && leftAim >= -Math.PI, name + " aim stays in the forward arc");
+    const leaned = { alpha: pose.alpha, beta: pose.beta, gamma: pose.gamma + 12 };
+    assert.ok(Math.abs(tiltMod.screenTwist(pose, leaned)) < 0.05, name + " side tilt is not a steering-wheel turn");
+  }
 
-  const hard = aimAfter(0, 0, 0, 20);
-  assert.equal(hard.aim, 0, "a hard tilt clamps at sideways and never faces backward");
+  const handheld = holds[2][1];
+  const gravityRight = tiltMod.gravityTwist(handheld, twistPose(handheld, 16));
+  assert.ok(Math.abs(gravityRight - 16) < 0.05, "tilted gravity fallback still reads a steering-wheel turn");
+  assert.equal(tiltMod.gravityTwist(holds[0][1], twistPose(holds[0][1], 16)), null, "a flat phone needs alpha for in-plane spin");
+  assert.equal(tiltMod.layoutTwist(14, 180), -14);
+  assert.equal(tiltMod.layoutTwist(14, 0), 14);
+
+  const hard = aimFromWheel(80 * Math.PI / 180);
+  assert.equal(hard, 0, "a hard clockwise twist clamps at sideways and never faces backward");
+  assert.equal(aimFromWheel(-80 * Math.PI / 180), -Math.PI, "a hard counterclockwise twist clamps at the left limit");
+
+  const listeners = {};
+  const clock = { t: 1000 };
+  const win = {
+    screen: { orientation: { angle: 0, addEventListener() {} } },
+    addEventListener(type, fn) { (listeners[type] = listeners[type] || []).push(fn); },
+    DeviceOrientationEvent: function DeviceOrientationEvent() {}
+  };
+  const tilt = tiltMod.createTilt({ storage: { getItem() { return null; }, setItem() {}, removeItem() {} }, win, now: () => clock.t });
+  tilt.start();
+  const start = { alpha: 10, beta: 48, gamma: -3 };
+  listeners.deviceorientation.forEach((fn) => fn(start));
+  tilt.calibrateWheel();
+  clock.t += 40;
+  assert.equal(tilt.wheelLive(), true);
+  assert.ok(Math.abs(tilt.wheel()) < 0.02, "turret calibration treats the current hold as straight ahead");
+  const turned = twistPose(start, 18);
+  listeners.deviceorientation.forEach((fn) => fn(turned));
+  let wheel = 0;
+  for (let i = 0; i < 40; i++) {
+    clock.t += 40;
+    wheel = tilt.wheel();
+  }
+  assert.ok(wheel > 12 * Math.PI / 180, "live wheel reading follows an 18° clockwise hold, got " + wheel);
+  const flight = tilt.read();
+  assert.equal(typeof flight.x, "number");
+  listeners.keydown = listeners.keydown || [];
+  tilt.attachKeyboard();
+  listeners.keydown.forEach((fn) => fn({ key: "ArrowRight" }));
+  assert.equal(tilt.manual(), true);
+  assert.equal(tilt.read().x, 1);
 });
 
 

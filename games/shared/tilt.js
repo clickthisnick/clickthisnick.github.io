@@ -48,6 +48,113 @@ function signed(n) {
   return value;
 }
 
+function rad(deg) {
+  return (Number(deg) || 0) * Math.PI / 180;
+}
+
+function deg(radians) {
+  return (Number(radians) || 0) * 180 / Math.PI;
+}
+
+function wrapDeg(n) {
+  return ((n + 180) % 360 + 360) % 360 - 180;
+}
+
+function dot3(a, b) {
+  return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+}
+
+function cross3(a, b) {
+  return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+}
+
+/**
+ * Device axes in world space. Columns of the W3C rotation
+ * Rz(alpha) Rx(beta) Ry(gamma). Z points out of the screen.
+ */
+export function deviceBasis(alpha, beta, gamma) {
+  const a = rad(alpha);
+  const b = rad(beta);
+  const g = rad(gamma);
+  const cA = Math.cos(a);
+  const sA = Math.sin(a);
+  const cB = Math.cos(b);
+  const sB = Math.sin(b);
+  const cG = Math.cos(g);
+  const sG = Math.sin(g);
+  return {
+    x: [cA * cG - sA * sB * sG, sA * cG + cA * sB * sG, -cB * sG],
+    y: [-sA * cB, cA * cB, sB],
+    z: [cA * sG + sA * sB * cG, sA * sG - cA * sB * cG, cB * cG]
+  };
+}
+
+/**
+ * Steering-wheel twist in degrees. Positive is clockwise as seen looking
+ * at the screen: the top of the phone moves right, in the same plane.
+ * Uses the starting screen normal so a 30–60° viewing tilt still reads
+ * as in-plane rotation rather than gamma lean.
+ */
+export function screenTwist(from, to) {
+  if (!from || !to) return 0;
+  const start = deviceBasis(from.alpha, from.beta, from.gamma);
+  const now = deviceBasis(to.alpha, to.beta, to.gamma);
+  const z = start.z;
+  const y0 = [
+    start.y[0] - z[0] * dot3(start.y, z),
+    start.y[1] - z[1] * dot3(start.y, z),
+    start.y[2] - z[2] * dot3(start.y, z)
+  ];
+  const y1 = [
+    now.y[0] - z[0] * dot3(now.y, z),
+    now.y[1] - z[1] * dot3(now.y, z),
+    now.y[2] - z[2] * dot3(now.y, z)
+  ];
+  const n0 = Math.hypot(y0[0], y0[1], y0[2]);
+  const n1 = Math.hypot(y1[0], y1[1], y1[2]);
+  if (n0 < 1e-6 || n1 < 1e-6) return 0;
+  const a = [y0[0] / n0, y0[1] / n0, y0[2] / n0];
+  const b = [y1[0] / n1, y1[1] / n1, y1[2] / n1];
+  return wrapDeg(-deg(Math.atan2(dot3(cross3(a, b), z), dot3(a, b))));
+}
+
+/** Gravity in device axes. Alpha is unused: tilt against gravity is enough. */
+export function deviceGravity(beta, gamma) {
+  const b = rad(beta);
+  const g = rad(gamma);
+  return {
+    x: Math.cos(b) * Math.sin(g),
+    y: -Math.sin(b),
+    z: -Math.cos(b) * Math.cos(g)
+  };
+}
+
+/**
+ * Fallback twist when alpha is missing. Works while the phone is tilted
+ * toward the player; a flat phone has almost no gravity in the screen plane.
+ */
+export function gravityTwist(from, to) {
+  if (!from || !to) return null;
+  const a = deviceGravity(from.beta, from.gamma);
+  const b = deviceGravity(to.beta, to.gamma);
+  if (Math.hypot(a.x, a.y) < 0.35 || Math.hypot(b.x, b.y) < 0.35) return null;
+  return wrapDeg(deg(Math.atan2(b.x, -b.y) - Math.atan2(a.x, -a.y)));
+}
+
+export function poseTwist(from, to) {
+  if (!from || !to) return 0;
+  if (from.alpha != null && to.alpha != null) return screenTwist(from, to);
+  const fallback = gravityTwist(from, to);
+  return fallback == null ? 0 : fallback;
+}
+
+/** Upside-down layout flips clockwise so playfield-right stays right. */
+export function layoutTwist(twist, layout) {
+  const turn = normalizeLayout(layout);
+  const value = Number(twist) || 0;
+  return turn === 180 ? -value : value;
+}
+
 /** 0, 90, 180, or 270. Older names still resolve: left is 90, right is 270. */
 export function normalizeLayout(name) {
   if (name === "left" || name === 90 || name === "90") return 90;
@@ -297,11 +404,16 @@ export function createTilt(options) {
   const settings = Object.assign({}, DEFAULT_TILT, gain(opts.tuning));
   let layout = readLayout(opts.storage);
   let angle = screenAngle(win);
+  let lastAlpha = 0;
   let lastBeta = 0;
   let lastGamma = 0;
+  let haveAlpha = false;
   let haveSample = false;
   let baseline = { x: 0, y: 0 };
   let pendingBaseline = false;
+  let wheelZero = null;
+  let pendingWheel = false;
+  let wheelOut = 0;
   let started = false;
   let motion = false;
   let pointer = null;
@@ -309,7 +421,24 @@ export function createTilt(options) {
   const out = { x: 0, y: 0 };
   const smoothX = createOneEuro(opts.smoothing);
   const smoothY = createOneEuro(opts.smoothing);
+  const smoothWheel = createOneEuro(opts.smoothing);
   let stamp = 0;
+  let wheelStamp = 0;
+
+  function samplePose() {
+    return {
+      alpha: haveAlpha ? lastAlpha : null,
+      beta: lastBeta,
+      gamma: lastGamma
+    };
+  }
+
+  function captureWheel() {
+    wheelZero = samplePose();
+    pendingWheel = false;
+    wheelOut = 0;
+    smoothWheel.reset();
+  }
 
   function resetSmoothing() {
     smoothX.reset();
@@ -331,6 +460,7 @@ export function createTilt(options) {
     if (haveSample) {
       baseline = sampleMapped();
       pendingBaseline = false;
+      if (wheelZero) captureWheel();
     } else {
       pendingBaseline = true;
     }
@@ -347,10 +477,21 @@ export function createTilt(options) {
     }
   }
 
+  function calibrateWheel() {
+    pendingWheel = true;
+    wheelOut = 0;
+    smoothWheel.reset();
+    if (haveSample) captureWheel();
+  }
+
   function onDevice(e) {
-    if (e.beta == null && e.gamma == null) return;
+    if (e.beta == null && e.gamma == null && e.alpha == null) return;
     lastBeta = Number(e.beta) || 0;
     lastGamma = Number(e.gamma) || 0;
+    if (e.alpha != null && Number.isFinite(Number(e.alpha))) {
+      lastAlpha = Number(e.alpha);
+      haveAlpha = true;
+    }
     haveSample = true;
     motion = true;
     if (pendingBaseline) {
@@ -360,6 +501,7 @@ export function createTilt(options) {
       out.y = 0;
       resetSmoothing();
     }
+    if (pendingWheel) captureWheel();
   }
 
   function onAngle() {
@@ -371,6 +513,7 @@ export function createTilt(options) {
       out.x = 0;
       out.y = 0;
       resetSmoothing();
+      if (wheelZero) captureWheel();
     }
   }
 
@@ -406,6 +549,33 @@ export function createTilt(options) {
     const y = down - up;
     if (!x && !y) return null;
     return { x, y };
+  }
+
+  function manual() {
+    return !!(keyStick() || pointer);
+  }
+
+  function wheelLive() {
+    if (!haveSample) return false;
+    if (haveAlpha) return true;
+    const g = deviceGravity(lastBeta, lastGamma);
+    return Math.hypot(g.x, g.y) >= 0.35;
+  }
+
+  function wheel() {
+    if (!haveSample) return 0;
+    if (pendingWheel || !wheelZero) {
+      if (haveSample) captureWheel();
+      return 0;
+    }
+    const raw = layoutTwist(poseTwist(wheelZero, samplePose()), layout);
+    const now = nowMs(opts.now);
+    const dt = wheelStamp ? Math.min(0.05, (now - wheelStamp) / 1000) : 0.016;
+    wheelStamp = now;
+    const calm = smoothWheel.next(raw, dt);
+    const k = 1 - Math.exp(-dt / 0.03);
+    wheelOut += (calm - wheelOut) * k;
+    return wheelOut * Math.PI / 180;
   }
 
   function motionTarget(dt) {
@@ -467,6 +637,10 @@ export function createTilt(options) {
     start,
     calibrate: recenter,
     recenter,
+    calibrateWheel,
+    wheel,
+    wheelLive,
+    manual,
     read,
     usingMotion: function () { return motion; },
     settings: function () { return Object.assign({}, settings); },
