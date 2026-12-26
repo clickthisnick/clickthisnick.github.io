@@ -9,7 +9,7 @@
   },
   "license": "ISC",
   "devDependencies": {
-    "html-validate": "^11.28.0",
+    "html-validate": "^11.29.0",
     "linkinator": "^8.1.0"
   }
 }
