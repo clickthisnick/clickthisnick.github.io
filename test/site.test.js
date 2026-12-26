@@ -3400,6 +3400,85 @@ test("html pages send a compatible content security policy", function () {
   assert.ok(fs.existsSync(path.join(root, "resources/Nicholas.Smith.Resume - Open Office Editable.odt")));
 });
 
+test("games pages install as an offline app scoped to /games/", function () {
+  const manifest = JSON.parse(read("games/manifest.webmanifest"));
+  assert.equal(manifest.name, "ClickThisNick Games");
+  assert.equal(manifest.short_name, "Games");
+  assert.equal(manifest.start_url, "/games/");
+  assert.equal(manifest.scope, "/games/");
+  assert.equal(manifest.display, "standalone");
+  assert.equal(manifest.theme_color, "#070712");
+  assert.equal(manifest.background_color, "#070712");
+  assert.ok(read("games/index.html").includes("background: #070712"));
+  const iconSrcs = manifest.icons.map(function (icon) { return icon.src; });
+  assert.ok(iconSrcs.includes("/games/icon.svg"));
+  assert.ok(iconSrcs.includes("/games/icon-192.png"));
+  assert.ok(iconSrcs.includes("/games/icon-512.png"));
+  for (const src of iconSrcs) {
+    assert.ok(src.startsWith("/games/"), src);
+    assert.ok(fs.existsSync(path.join(root, src.slice(1))), src);
+  }
+  assert.ok(fs.existsSync(path.join(root, "games/apple-touch-icon.png")));
+  const png = fs.readFileSync(path.join(root, "games/icon-192.png"));
+  assert.equal(png[0], 0x89);
+  assert.equal(png.toString("ascii", 1, 4), "PNG");
+
+  const pages = ["games/index.html"];
+  for (const entry of fs.readdirSync(path.join(root, "games"), { withFileTypes: true })) {
+    if (!entry.isDirectory() || entry.name === "shared" || entry.name === "shots") continue;
+    pages.push("games/" + entry.name + "/index.html");
+  }
+  assert.ok(pages.length >= 15);
+  for (const file of pages) {
+    const html = read(file);
+    assert.ok(html.includes('<link rel="manifest" href="/games/manifest.webmanifest">'), file);
+    assert.ok(html.includes('<link rel="apple-touch-icon" href="/games/apple-touch-icon.png"'), file);
+    assert.ok(html.includes('<meta name="apple-mobile-web-app-capable" content="yes">'), file);
+    assert.ok(html.includes('<meta name="theme-color" content="#070712">'), file);
+    assert.ok(html.includes('<script src="/games/shared/pwa.js"></script>'), file);
+    assert.equal(html.includes("serviceWorker.register"), false, file);
+    assert.equal(/on(click|load|error)\s*=/.test(html), false, file);
+  }
+
+  const register = read("games/shared/pwa.js");
+  assert.ok(register.includes('navigator.serviceWorker.register("/games/sw.js"'));
+  assert.ok(register.includes('scope: "/games/"'));
+  assert.equal(register.includes("<script"), false);
+
+  const worker = read("games/sw.js");
+  assert.ok(worker.includes('const CACHE = "games-offline-v1"'));
+  assert.ok(worker.includes("skipWaiting"));
+  assert.ok(worker.includes("clients.claim"));
+  assert.ok(worker.includes("caches.delete"));
+  assert.ok(worker.includes("networkFirst"));
+  assert.ok(worker.includes("staleWhileRevalidate"));
+  const precache = [];
+  const block = worker.split("const PRECACHE = [", 2)[1].split("];", 1)[0];
+  for (const match of block.matchAll(/"([^"]+)"/g)) precache.push(match[1]);
+  for (const url of ["/games/", "/games/index.html", "/games/manifest.webmanifest"]) {
+    assert.ok(precache.includes(url), url);
+  }
+  for (const file of pages) {
+    const url = "/" + file;
+    assert.ok(precache.includes(url), url);
+    if (file !== "games/index.html") {
+      assert.ok(precache.includes(url.replace(/index\.html$/, "")), file);
+    }
+  }
+  for (const entry of fs.readdirSync(path.join(root, "games/shared"))) {
+    if (!/\.(?:js|css)$/.test(entry)) continue;
+    assert.ok(precache.includes("/games/shared/" + entry), entry);
+  }
+  assert.ok(precache.includes("/games/core-pilot/themes.js"));
+  for (const url of precache) {
+    assert.ok(url.startsWith("/games/"), url);
+    const rel = url.slice(1);
+    const full = path.join(root, rel);
+    const index = path.join(full, "index.html");
+    assert.ok(fs.existsSync(full) || fs.existsSync(index), url);
+  }
+});
+
 test("ci pins actions and uses node 26", function () {
   const workflow = read(".github/workflows/ci.yml");
   assert.equal(read(".node-version").trim(), "26");

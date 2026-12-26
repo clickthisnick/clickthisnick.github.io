@@ -1,0 +1,30 @@
+{
+  "name": "ClickThisNick Games",
+  "short_name": "Games",
+  "description": "Exercise games you play on your phone.",
+  "start_url": "/games/",
+  "scope": "/games/",
+  "display": "standalone",
+  "background_color": "#070712",
+  "theme_color": "#070712",
+  "icons": [
+    {
+      "src": "/games/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "/games/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/games/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

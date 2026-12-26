@@ -121,9 +121,25 @@ Do not request fonts from Google or any other CDN. `test/site.test.js` fails if 
 
 No remote script, image, or stylesheet.
 
+## Offline
+
+`/games/` is an installable web app. `games/manifest.webmanifest` scopes it to `/games/`. `games/sw.js` precaches the list, every game page, shared modules, shots, and the icons, then keeps later `/games/` files in that cache. HTML navigations are network-first with a cache fallback. Other same-origin `/games/` assets use stale-while-revalidate. `games/shared/pwa.js` registers the worker with `{ scope: "/games/" }`. Load that file with `<script src="/games/shared/pwa.js"></script>`. Do not register the worker from an inline script.
+
+Each games HTML page includes:
+
+```html
+<meta name="theme-color" content="#070712">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="manifest" href="/games/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/games/apple-touch-icon.png" sizes="180x180">
+```
+
+When you add a game, add its page, directory URL, and shots to the `PRECACHE` list in `games/sw.js`, and bump `CACHE` if the offline set changes.
+
 ## Checklist
 
 - [ ] `games/<slug>/index.html` calls `mountGame` from `/games/shared/shell.js`, or imports tilt, modes, and best itself.
+- [ ] The game page has the offline manifest tags and loads `/games/shared/pwa.js`. Its URLs are in the `games/sw.js` precache list.
 - [ ] The game is a card on `games/index.html` with name, description, exercise, and `data-best-prefix`.
 - [ ] Portrait and landscape both work, and a live resize does not wipe the session.
 - [ ] Free Play counts up and Timed counts down. The HUD shows the time alone on a dark pill.
@@ -149,6 +165,10 @@ Replace `SLUG` and the copy, then fill in the playfield.
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Game name</title>
 <link rel="canonical" href="/games/SLUG/">
+<meta name="theme-color" content="#070712">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="manifest" href="/games/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/games/apple-touch-icon.png" sizes="180x180">
 <style>
   * { box-sizing: border-box; }
   html, body {
@@ -300,6 +320,7 @@ function loop(now) {
 }
 requestAnimationFrame(loop);
 </script>
+<script src="/games/shared/pwa.js"></script>
 </body>
 </html>
 ```
