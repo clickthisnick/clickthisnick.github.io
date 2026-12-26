@@ -69,6 +69,8 @@ const TURRET_FIRE_S = 0.18;
 const TURRET_FORWARD = -Math.PI / 2;
 const TURRET_ARC = Math.PI / 2;
 const TURRET_AIM_GAIN = 3.4;
+const TURRET_WHEEL_DEG = 30;
+const TURRET_WHEEL_DEAD = 1.2;
 const TURRET_AIM_FOLLOW = 0.04;
 const TURRET_BOLT = 540;
 const TURRET_POINTS = 25;
@@ -800,6 +802,21 @@ function aimFromStick(stickX, gain) {
   return clampTurretAim(TURRET_FORWARD + turn * TURRET_ARC);
 }
 
+function aimFromWheel(twistRad, rangeDeg) {
+  const range = rangeDeg == null ? TURRET_WHEEL_DEG : rangeDeg;
+  const deg = ((Number(twistRad) || 0) * 180) / Math.PI;
+  if (Math.abs(deg) <= TURRET_WHEEL_DEAD) return TURRET_FORWARD;
+  const signed = deg - Math.sign(deg) * TURRET_WHEEL_DEAD;
+  const turn = Math.max(-1, Math.min(1, signed / Math.max(1, range - TURRET_WHEEL_DEAD)));
+  return clampTurretAim(TURRET_FORWARD + turn * TURRET_ARC);
+}
+
+function turretSteer(view) {
+  if (!view) return TURRET_FORWARD;
+  if (view.manual || !view.motion || view.wheelLive === false) return aimFromStick(view.stick && view.stick.x);
+  return aimFromWheel(view.wheel);
+}
+
 function followTurretAim(current, target, dt) {
   const from = clampTurretAim(current);
   const to = clampTurretAim(target);
@@ -913,6 +930,7 @@ function beginTurret(view) {
   ship.bank = 0;
   bringHazardsForward(asteroids);
   bringHazardsForward(comets);
+  if (view && typeof view.calibrateWheel === "function") view.calibrateWheel();
   if (view && view.play) view.play("level");
   if (view && view.fx) view.fx.pop(ship.x, ship.y - ship.size * 2.6, TURRET_LABEL, TURRET_COLOR, 1.25);
 }
@@ -1031,7 +1049,7 @@ function stepTurret(dt, view) {
   ship.y += (home.y - ship.y) * glide;
   ship.vx = 0;
   ship.vy = 0;
-  turretAim = followTurretAim(turretAim, aimFromStick(view.stick.x), dt);
+  turretAim = followTurretAim(turretAim, turretSteer(view), dt);
   ship.bank = turretAim - TURRET_FORWARD;
   ship.thrust = 0.55;
   invuln = Math.max(invuln, 0.08);
