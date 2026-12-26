@@ -14,12 +14,17 @@ export const FACE_TW = 16;
 export const FACE_TH = 12;
 
 export const FACE_STICK = {
-  deadZone: 0.7,
-  rangeX: 9,
-  rangeY: 8,
+  deadZone: 0.65,
+  rangeX: 8.5,
+  rangeY: 8.5,
   sensitivityX: 1,
   sensitivityY: 1
 };
+export const FACE_HELP = [
+  "Put the phone flat on the floor under your face.",
+  "Keep your face centered in the preview crosshair before starting. Stay in frame.",
+  "Lean your head and shoulders to steer. Tap Recenter on pause to re-lock neutral."
+];
 
 function clamp(n) {
   return Math.max(-1, Math.min(1, n));
@@ -285,6 +290,31 @@ export function faceStick(dx, dy, settings) {
 }
 
 /**
+ * 0 when the camera frames already match the viewport. Otherwise the screen
+ * angle, for devices that still deliver sensor-oriented frames.
+ */
+export function faceFrameAngle(video, win) {
+  const w = win || (typeof window !== "undefined" ? window : {});
+  const angle = ((Number(w.screen && w.screen.orientation && w.screen.orientation.angle) || Number(w.orientation) || 0) % 360 + 360) % 360;
+  if (!video || !video.videoWidth || !video.videoHeight) return 0;
+  const videoLand = video.videoWidth > video.videoHeight;
+  const viewLand = (Number(w.innerWidth) || 0) > (Number(w.innerHeight) || 0);
+  if (videoLand === viewLand) return 0;
+  if (typeof w.orientation === "number" && !(w.screen && w.screen.orientation)) {
+    return ((-w.orientation % 360) + 360) % 360;
+  }
+  return angle === 180 ? 180 : angle;
+}
+
+/** Scale the shorter camera axis so left/right and forward/back feel even. */
+export function faceAxes(dx, dy) {
+  return {
+    x: Number(dx) || 0,
+    y: (Number(dy) || 0) * (FACE_W / FACE_H)
+  };
+}
+
+/**
  * Camera shift in portrait device space, rotated into the current screen
  * and then into the player's layout. Right on the rotated stage stays right.
  */
@@ -298,6 +328,12 @@ export function mapFaceToScreen(dx, dy, angle, layout) {
   else if (a === 180) mapped = { x: x === 0 ? 0 : -x, y: y === 0 ? 0 : -y };
   else mapped = { x: x, y: y };
   return applyFaceLayout(mapped, layout);
+}
+
+/** Pixel shift to a layout-correct stick, with even axis gain. */
+export function mapFaceStick(dx, dy, angle, layout) {
+  const axes = faceAxes(dx, dy);
+  return mapFaceToScreen(axes.x, axes.y, angle, layout);
 }
 
 function hostNav(nav) {
@@ -519,32 +555,40 @@ export function createFaceInput(options) {
   };
 }
 
-export function paintFaceAlign(canvas, video, pose) {
+export function paintFaceAlign(canvas, video, pose, angle, layout) {
   if (!canvas || !video) return;
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
   const w = canvas.width;
   const h = canvas.height;
+  const frameAngle = angle == null ? faceFrameAngle(video) : angle;
+  const turn = ((((Number(frameAngle) || 0) + layoutTurn(layout)) % 360) + 360) % 360;
   ctx.save();
   ctx.clearRect(0, 0, w, h);
-  ctx.translate(w, 0);
+  ctx.translate(w / 2, h / 2);
+  ctx.rotate(-turn * Math.PI / 180);
   ctx.scale(-1, 1);
-  try { ctx.drawImage(video, 0, 0, w, h); } catch (err) { /* video not ready */ }
+  try { ctx.drawImage(video, -w / 2, -h / 2, w, h); } catch (err) { /* video not ready */ }
   ctx.restore();
-  ctx.strokeStyle = "rgba(125, 255, 232, 0.85)";
-  ctx.lineWidth = 1;
+  const ring = Math.max(10, Math.min(w, h) * 0.28);
+  ctx.strokeStyle = "rgba(125, 255, 232, 0.9)";
+  ctx.lineWidth = Math.max(1.2, Math.min(w, h) * 0.018);
   ctx.beginPath();
-  ctx.moveTo(w / 2 - 5, h / 2);
-  ctx.lineTo(w / 2 + 5, h / 2);
-  ctx.moveTo(w / 2, h / 2 - 5);
-  ctx.lineTo(w / 2, h / 2 + 5);
+  ctx.arc(w / 2, h / 2, ring, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(w / 2 - ring * 0.45, h / 2);
+  ctx.lineTo(w / 2 + ring * 0.45, h / 2);
+  ctx.moveTo(w / 2, h / 2 - ring * 0.45);
+  ctx.lineTo(w / 2, h / 2 + ring * 0.45);
   ctx.stroke();
   const p = pose || { dx: 0, dy: 0 };
-  const x = w / 2 + (Number(p.dx) || 0) * (w / FACE_W);
-  const y = h / 2 + (Number(p.dy) || 0) * (h / FACE_H);
+  const mapped = mapFaceStick(p.dx, p.dy, angle, layout);
+  const x = w / 2 + mapped.x * (w / FACE_W);
+  const y = h / 2 + mapped.y * (h / FACE_H);
   ctx.fillStyle = "#7dffe8";
   ctx.beginPath();
-  ctx.arc(x, y, 2.4, 0, Math.PI * 2);
+  ctx.arc(x, y, Math.max(2.4, Math.min(w, h) * 0.035), 0, Math.PI * 2);
   ctx.fill();
 }
 

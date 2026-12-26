@@ -381,6 +381,28 @@ button:focus-visible, a:focus-visible { outline: 3px solid #fff; outline-offset:
 #stage[data-layout="270"] #startScreen .choices { gap: 6px; }
 #stage[data-layout="90"] #startScreen .choices button,
 #stage[data-layout="270"] #startScreen .choices button { padding: 8px 10px; font-size: 16px; }
+#stage[data-layout="90"] .face-help,
+#stage[data-layout="270"] .face-help { width: 100%; padding: 6px 8px 6px 10px; }
+#stage[data-layout="90"] .face-help ol,
+#stage[data-layout="270"] .face-help ol { font-size: 12px; }
+#stage[data-layout="90"].face-calibrating .face-align,
+#stage[data-layout="270"].face-calibrating .face-align {
+  width: min(46vh, 260px);
+  height: min(34vh, 196px);
+}
+#stage[data-layout="90"].is-playing .face-align,
+#stage[data-layout="270"].is-playing .face-align {
+  top: auto;
+  bottom: max(10px, env(safe-area-inset-bottom));
+  right: max(10px, env(safe-area-inset-right));
+  width: 56px;
+  height: 42px;
+}
+#stage[data-layout="90"].face-calibrating .face-cal-prompt,
+#stage[data-layout="270"].face-calibrating .face-cal-prompt {
+  top: calc(100% + 8px);
+  bottom: auto;
+}
 .rotate-btn, .rotate-row {
   min-width: 84px;
   min-height: 84px;
@@ -400,6 +422,31 @@ button:focus-visible, a:focus-visible { outline: 3px solid #fff; outline-offset:
   left: 0;
   bottom: 0;
 }
+.face-help {
+  width: min(100%, 360px);
+  margin: 2px 0 0;
+  padding: 8px 10px 8px 12px;
+  border-radius: 14px;
+  text-align: left;
+  color: #f4f7ff;
+  background: rgba(8, 10, 22, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+}
+.face-help-title {
+  margin: 0 0 4px;
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  color: var(--g-mint);
+}
+.face-help ol {
+  margin: 0;
+  padding: 0 0 0 1.15em;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+.face-help li + li { margin-top: 3px; }
 .face-align {
   position: absolute;
   right: max(8px, env(safe-area-inset-right));
@@ -413,8 +460,17 @@ button:focus-visible, a:focus-visible { outline: 3px solid #fff; outline-offset:
   border: 1px solid rgba(255, 255, 255, 0.28);
   background: rgba(8, 10, 22, 0.55);
   box-shadow: 0 6px 16px rgba(0, 0, 0, 0.28);
+  transition: width 0.38s ease, height 0.38s ease, top 0.38s ease, right 0.38s ease, bottom 0.38s ease, left 0.38s ease, border-radius 0.38s ease, transform 0.38s ease;
 }
-.face-align canvas { display: block; width: 64px; height: 48px; }
+.face-align canvas { display: block; width: 100%; height: 100%; }
+.face-cal-prompt {
+  display: none;
+  margin: 0;
+  font-size: 18px;
+  font-weight: 800;
+  color: #f7fbff;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.7);
+}
 .face-notice {
   position: absolute;
   left: max(10px, env(safe-area-inset-left));
@@ -435,7 +491,11 @@ button:focus-visible, a:focus-visible { outline: 3px solid #fff; outline-offset:
 }
 #stage.is-playing .face-align {
   top: max(58px, calc(env(safe-area-inset-top) + 52px));
+  right: max(8px, env(safe-area-inset-right));
   bottom: auto;
+  left: auto;
+  width: 64px;
+  height: 48px;
 }
 #stage.is-playing .face-notice {
   top: max(58px, calc(env(safe-area-inset-top) + 52px));
@@ -443,7 +503,48 @@ button:focus-visible, a:focus-visible { outline: 3px solid #fff; outline-offset:
   bottom: auto;
   text-align: left;
 }
+#stage.face-calibrating .face-align {
+  top: 50%;
+  left: 50%;
+  right: auto;
+  bottom: auto;
+  width: min(72vw, 280px);
+  height: min(54vw, 210px);
+  border-radius: 22px;
+  transform: translate(-50%, -42%);
+  z-index: 26;
+  border-width: 2px;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45), 0 0 0 3px rgba(125, 255, 232, 0.28);
+}
+#stage.face-calibrating .face-align {
+  overflow: visible;
+}
+#stage.face-calibrating .face-align canvas {
+  border-radius: 20px;
+}
+#stage.face-calibrating .face-cal-prompt {
+  display: block;
+  position: absolute;
+  left: 50%;
+  top: calc(100% + 8px);
+  width: max-content;
+  max-width: 80vw;
+  transform: translateX(-50%);
+  text-align: center;
+}
+#stage.face-calibrating .count-overlay {
+  background: rgba(7, 7, 18, 0.28);
+  z-index: 27;
+}
+#stage.face-calibrating .count-overlay p {
+  position: absolute;
+  top: max(18px, env(safe-area-inset-top));
+  font-size: min(16vh, 84px);
+}
 #optionChips .choices + .choices { margin-top: 4px; }
+@media (prefers-reduced-motion: reduce) {
+  .face-align { transition: none; }
+}
 .sound-btn, .haptic-btn { min-width: 56px; min-height: 56px; padding: 8px; display: inline-flex; align-items: center; justify-content: center; }
 .sound-btn svg, .haptic-btn svg { display: block; }
 .sound-btn[aria-pressed="false"], .haptic-btn[aria-pressed="false"] { background: #3a3f5c; color: #fff; box-shadow: none; }
@@ -659,6 +760,35 @@ button:focus-visible, a:focus-visible { outline: 3px solid #fff; outline-offset:
   #startScreen h1 { font-size: 24px; }
   #startScreen .play-btn { min-height: 48px; font-size: 22px; }
   #optionChips p { margin: 2px 0; }
+  #stage.face-mode #startScreen {
+    display: grid;
+    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+    align-items: center;
+    align-content: center;
+    gap: 6px 12px;
+  }
+  #stage.face-mode .face-help { width: 100%; }
+  #stage.face-mode .face-help ol { font-size: 12px; }
+  #stage.face-calibrating .face-align {
+    width: min(38vw, 220px);
+    height: min(28vw, 164px);
+    transform: translate(-50%, -46%);
+  }
+  #stage.is-playing .face-align {
+    top: auto;
+    bottom: max(8px, env(safe-area-inset-bottom));
+    right: max(8px, env(safe-area-inset-right));
+    width: 56px;
+    height: 42px;
+  }
+  #stage.is-playing .face-notice {
+    top: max(52px, calc(env(safe-area-inset-top) + 46px));
+    right: max(12px, env(safe-area-inset-right));
+    left: max(12px, env(safe-area-inset-left));
+    font-size: 13px;
+    padding: 8px 10px;
+  }
+  #stage.face-mode #startScreen { padding-bottom: 52px; }
   #summaryScreen {
     justify-content: center;
     justify-content: safe center;

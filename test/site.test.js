@@ -3446,7 +3446,7 @@ test("games pages install as an offline app scoped to /games/", function () {
   assert.equal(register.includes("<script"), false);
 
   const worker = read("games/sw.js");
-  assert.ok(worker.includes('const CACHE = "games-offline-v2"'));
+  assert.ok(worker.includes('const CACHE = "games-offline-v3"'));
   assert.ok(worker.includes("skipWaiting"));
   assert.ok(worker.includes("clients.claim"));
   assert.ok(worker.includes("caches.delete"));
@@ -3665,6 +3665,47 @@ test("createTilt Face Mode keeps the stick contract and Board stays default", as
   assert.ok(css.includes(".face-video"));
   assert.ok(read("games/sw.js").includes("/games/shared/face.js"));
   assert.ok(read("games/core-pilot/index.html").includes("media-src 'self' blob:"));
+});
+
+test("Face Mode instructions stay hidden in Board Mode and landscape mapping stays even", async function () {
+  const face = await import(pathToFileURL(path.join(root, "games/shared/face.js")).href);
+  const shell = read("games/shared/shell.js");
+  const css = read("games/shared/game.css");
+  const menu = read("games/index.html");
+  assert.equal(face.FACE_HELP.length, 3);
+  assert.ok(face.FACE_HELP[0].includes("flat on the floor"));
+  assert.ok(face.FACE_HELP[1].includes("centered"));
+  assert.ok(face.FACE_HELP[2].includes("Recenter"));
+  assert.ok(shell.includes('id="faceHelp"'));
+  assert.ok(shell.includes('id="faceCalPrompt"'));
+  assert.ok(shell.includes("Center your face"));
+  assert.ok(shell.includes("face-calibrating"));
+  assert.ok(shell.includes('stage.classList.remove("face-calibrating")'));
+  assert.ok(css.includes(".face-help"));
+  assert.ok(css.includes("#stage.face-calibrating .face-align"));
+  assert.ok(css.includes("#stage.face-mode #startScreen"));
+  assert.ok(css.includes("orientation: landscape"));
+  assert.equal(face.faceFrameAngle({ videoWidth: 160, videoHeight: 120 }, { innerWidth: 852, innerHeight: 393, screen: { orientation: { angle: 90 } } }), 0);
+  assert.equal(face.faceFrameAngle({ videoWidth: 120, videoHeight: 160 }, { innerWidth: 852, innerHeight: 393, screen: { orientation: { angle: 90 } } }), 90);
+  assert.ok(menu.includes('id="faceMenuHelp"'));
+  assert.equal(face.FACE_STICK.rangeX, face.FACE_STICK.rangeY);
+  assert.deepEqual(face.faceAxes(4, 3), { x: 4, y: 4 });
+  assert.deepEqual(face.mapFaceStick(6, 0, 0, 0), { x: 6, y: 0 });
+  assert.deepEqual(face.mapFaceStick(6, 0, 0, 90), { x: 0, y: -6 });
+  assert.deepEqual(face.mapFaceStick(6, 0, 0, 270), { x: 0, y: 6 });
+  assert.deepEqual(face.mapFaceStick(0, 6, 90, 0), face.mapFaceToScreen(0, 8, 90, 0));
+  const rightMapped = face.mapFaceStick(9, 0, 0, 90);
+  const leftMapped = face.mapFaceStick(-9, 0, 0, 90);
+  assert.deepEqual(rightMapped, { x: 0, y: -9 });
+  assert.deepEqual(leftMapped, { x: 0, y: 9 });
+  const right = face.faceStick(rightMapped.x, rightMapped.y);
+  const left = face.faceStick(leftMapped.x, leftMapped.y);
+  assert.ok(right.y < -0.5 && left.y > 0.5, JSON.stringify({ right: right, left: left }));
+  assert.ok(Math.abs(right.y + left.y) < 1e-9);
+  assert.equal(right.x, 0);
+  assert.equal(left.x, 0);
+  const landRight = face.faceStick(face.mapFaceStick(9, 0, 90, 0).x, face.mapFaceStick(9, 0, 90, 0).y);
+  assert.ok(Math.abs(landRight.y) > 0.5, JSON.stringify(landRight));
 });
 
 
