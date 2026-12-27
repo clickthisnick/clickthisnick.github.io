@@ -109,7 +109,7 @@
 <script type="module">
   import { applyStage } from "/games/shared/tilt.js";
   import { readConsoleRotation, writeConsoleRotation, nextRotation, ROTATE_ICON } from "/games/shared/menu.js";
-  import { faceSteerAllowed, readInputMode, writeInputMode } from "/games/shared/face.js";
+  import { applyModeSearch, faceSteerAllowed, hubGameRedirect, modeHref, readInputMode, syncModeUrl, writeInputMode } from "/games/shared/face.js";
   const stage = document.getElementById("stage");
   const button = document.getElementById("consoleRotate");
   button.innerHTML = ROTATE_ICON;
@@ -126,10 +126,20 @@
   const FACE_ORDER = ["color-runner", "math-gate", "sky-glide", "basket-catch", "stacker"];
   function tileSlug(tile) {
     const link = tile.querySelector("a");
-    return link ? link.getAttribute("href").split("/").filter(Boolean).pop() : "";
+    if (!link) return "";
+    const path = link.getAttribute("href").split("?")[0].split("#")[0];
+    return path.split("/").filter(Boolean).pop() || "";
+  }
+  function paintModeLinks(mode) {
+    const links = document.querySelectorAll(".grid a.tile");
+    for (let i = 0; i < links.length; i++) {
+      const path = links[i].getAttribute("href").split("?")[0];
+      links[i].setAttribute("href", modeHref(path, mode));
+    }
   }
   function paintInput() {
-    const face = readInputMode() === "face";
+    const mode = readInputMode() === "face" ? "face" : "board";
+    const face = mode === "face";
     const order = face ? FACE_ORDER : BOARD_ORDER;
     boardBtn.setAttribute("aria-pressed", face ? "false" : "true");
     faceBtn.setAttribute("aria-pressed", face ? "true" : "false");
@@ -142,6 +152,8 @@
     for (let i = 0; i < tiles.length; i++) {
       tiles[i].hidden = face && !faceSteerAllowed(tileSlug(tiles[i]));
     }
+    paintModeLinks(mode);
+    syncModeUrl(mode);
   }
   boardBtn.addEventListener("click", function () {
     writeInputMode("board");
@@ -162,8 +174,14 @@
     paint();
     paintInput();
   });
-  paint();
-  paintInput();
+  const sharedGame = hubGameRedirect(location.search, readInputMode());
+  if (sharedGame) {
+    location.replace(sharedGame);
+  } else {
+    applyModeSearch(location.search);
+    paint();
+    paintInput();
+  }
 </script>
 <script>
   (function () {
