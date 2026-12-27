@@ -60,6 +60,25 @@ function loadArt() {
 loadArt();
 window.__colorRunnerArt = ART;
 
+const TINTED_RACER = {};
+
+function tintedRacer(spec, flash) {
+  if (!artReady(ART.racer)) return null;
+  const key = spec.id + (flash ? "-flash" : "");
+  if (TINTED_RACER[key]) return TINTED_RACER[key];
+  const canvas = document.createElement("canvas");
+  canvas.width = ART.racer.naturalWidth;
+  canvas.height = ART.racer.naturalHeight;
+  const tint = canvas.getContext("2d");
+  tint.drawImage(ART.racer, 0, 0);
+  tint.globalCompositeOperation = "source-atop";
+  tint.fillStyle = rgba(spec.hex, flash ? 0.28 : 0.48);
+  tint.fillRect(0, 0, canvas.width, canvas.height);
+  tint.globalCompositeOperation = "source-over";
+  TINTED_RACER[key] = canvas;
+  return canvas;
+}
+
 function colorOf(id) {
   for (let i = 0; i < COLORS.length; i++) if (COLORS[i].id === id) return COLORS[i];
   return COLORS[0];
@@ -324,25 +343,13 @@ function drawPlayer(ctx, x, y, r, spec, flash, time, lean, shock) {
   ctx.fill();
 
   if (artReady(ART.racer)) {
+    const sprite = tintedRacer(spec, flash) || ART.racer;
     ctx.save();
     ctx.translate(x, py);
     ctx.rotate(bank);
     const size = r * 2.7;
     if (flash) ctx.filter = "brightness(2.4) saturate(0.35)";
-    ctx.drawImage(ART.racer, -size / 2, -size * 0.72, size, size);
-    ctx.filter = "none";
-    ctx.globalCompositeOperation = "source-atop";
-    ctx.fillStyle = rgba(spec.hex, flash ? 0.22 : 0.46);
-    ctx.fillRect(-size / 2, -size * 0.72, size, size);
-    ctx.globalCompositeOperation = "source-over";
-    ctx.strokeStyle = spec.hex;
-    ctx.lineWidth = Math.max(2.2, size * 0.03);
-    ctx.beginPath();
-    ctx.moveTo(-size * 0.3, size * 0.02);
-    ctx.lineTo(-size * 0.08, -size * 0.2);
-    ctx.moveTo(size * 0.3, size * 0.02);
-    ctx.lineTo(size * 0.08, -size * 0.2);
-    ctx.stroke();
+    ctx.drawImage(sprite, -size / 2, -size * 0.72, size, size);
     ctx.restore();
   } else {
     drawFallbackOrb(ctx, x, py, r, flash ? { hex: "#ffffff", mark: spec.mark } : spec, 0.6);
