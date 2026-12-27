@@ -1,5 +1,5 @@
 import { createTilt, applyStage } from "./tilt.js";
-import { FACE_HELP, centerSubject, createFaceHold, faceFrameAngle, faceNoticeText, faceSteerAllowed, paintFaceAlign } from "./face.js";
+import { FACE_HELP, applyModeSearch, centerSubject, copyShareText, createFaceHold, faceFrameAngle, faceNoticeText, faceSteerAllowed, modeHref, paintFaceAlign, readInputMode, shareGameUrl, syncModeUrl, writeInputMode } from "./face.js";
 import { tuningFor } from "./tuning.js";
 import { clockParts, modeName } from "./modes.js";
 import { bestKey, readBest, recordScore, restoreBest, clearGameBests } from "./best.js";
@@ -180,19 +180,32 @@ export function mountGame(opts) {
   stage.appendChild(canvas);
   const slug = opts.slug;
   const profile = gameProfile(slug);
+  let sharedMode = applyModeSearch(typeof location !== "undefined" ? location.search : "");
+  if (sharedMode === "face" && !faceSteerAllowed(slug)) {
+    sharedMode = writeInputMode("board");
+  }
+  syncModeUrl(sharedMode);
+  function paintShareLinks() {
+    const mode = faceSteerAllowed(slug) && readInputMode() === "face" ? "face" : "board";
+    syncModeUrl(mode);
+    const href = modeHref("/games/", mode);
+    const links = document.querySelectorAll("a.back-link, a.sheet-link");
+    for (let i = 0; i < links.length; i++) links[i].setAttribute("href", href);
+  }
   function extra() {
     return typeof opts.bestExtra === "function" ? opts.bestExtra() : "";
   }
   stage.insertAdjacentHTML("beforeend",
     '<div id="startScreen" class="screen">' +
     '<div class="start-play">' +
-    '<a class="back-link" href="/games/">Back</a>' +
+    '<a class="back-link" href="' + modeHref("/games/", sharedMode) + '">Back</a>' +
     '<h1 id="gameTitle"></h1>' +
     '<div class="play-row">' +
     '<button type="button" id="rotateBtn" class="rotate-btn" aria-label="Rotate">' + ROTATE_ICON + '</button>' +
     '<button type="button" id="startBtn" class="play-btn">Play</button>' +
     '<button type="button" id="soundBtn" class="sound-btn" aria-pressed="true" aria-label="Sound on"></button>' +
-    '<button type="button" id="hapticBtn" class="haptic-btn" aria-pressed="true" aria-label="Haptics on"></button></div></div>' +
+    '<button type="button" id="hapticBtn" class="haptic-btn" aria-pressed="true" aria-label="Haptics on"></button></div>' +
+    '<button type="button" id="copyLinkBtn" class="copy-link">Copy Link</button></div>' +
     '<div class="start-options"><label id="themePick" class="theme-pick" hidden>Theme <select id="themeSelect" aria-label="Theme"></select></label><div id="optionChips"></div></div></div>' +
     '<div id="faceAlign" class="face-align" hidden aria-hidden="true"><video id="faceVideo" class="face-video" playsinline webkit-playsinline muted autoplay></video><canvas id="faceThumb" width="160" height="120"></canvas><p id="faceCalPrompt" class="face-cal-prompt">Center your face</p></div>' +
     '<div id="faceWait" class="face-wait" hidden><p id="faceWaitHelp" class="face-wait-help"></p><p id="faceWaitStatus" class="face-wait-status" role="status">Waiting for face in ring…</p><button type="button" id="faceStartAnyway">Start anyway</button></div>' +
@@ -214,7 +227,7 @@ export function mountGame(opts) {
     '<button type="button" id="pauseSoundBtn" class="sound-btn" aria-pressed="true" aria-label="Sound on"></button>' +
     '<button type="button" id="recenterBtn">Recenter</button>' +
     '<button type="button" id="restartBtn">Restart</button>' +
-    '<a class="sheet-link" href="/games/">Back to games</a></div></div></div>' +
+    '<a class="sheet-link" href="' + modeHref("/games/", sharedMode) + '">Back to games</a></div></div></div>' +
     '<div id="summaryScreen" class="screen" hidden><div id="confetti" class="confetti" hidden aria-hidden="true"></div>' +
     '<div class="summary-card"><div class="summary-copy">' +
     '<h1 id="summaryTitle" tabindex="-1">Plank complete</h1>' +
@@ -235,7 +248,7 @@ export function mountGame(opts) {
     '<div class="summary-replay">' +
     '<button type="button" id="againBtn" class="primary">Play again</button>' +
     '<button type="button" id="randomAgainBtn" hidden>Random</button></div>' +
-    '<a class="back-link" href="/games/">Back</a>' +
+    '<a class="back-link" href="' + modeHref("/games/", sharedMode) + '">Back</a>' +
     '<div class="summary-tools">' +
     '<button type="button" id="discardRunBtn" class="stat-link">Discard run</button>' +
     '<button type="button" id="resetStatsBtn" class="stat-link">Reset stats</button></div></div></div></div>'
@@ -543,12 +556,30 @@ export function mountGame(opts) {
     },
     onInputMode: function (next) {
       tilt.setInputMode(next, false);
+      paintShareLinks();
       paintFaceUi();
       paintSummary();
     }
   });
+  paintShareLinks();
   paintFaceHelp();
   paintSummary();
+
+  const copyLinkBtn = document.getElementById("copyLinkBtn");
+  let copyReset = 0;
+  copyLinkBtn.addEventListener("click", function () {
+    const mode = faceSteerAllowed(slug) && readInputMode() === "face" ? "face" : "board";
+    const url = shareGameUrl(slug, mode, "https://www.clickthisnick.com");
+    copyShareText(url).then(function (ok) {
+      copyLinkBtn.textContent = ok ? "Copied!" : "Copy failed";
+      copyLinkBtn.setAttribute("aria-live", "polite");
+      if (copyReset) clearTimeout(copyReset);
+      copyReset = setTimeout(function () {
+        copyLinkBtn.textContent = "Copy Link";
+        copyReset = 0;
+      }, 1600);
+    });
+  });
 
   function cacheBest() {
     cachedBest = readBest(bestKey(slug, mode, duration, extra()));

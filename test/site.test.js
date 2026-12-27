@@ -196,10 +196,13 @@ test("core pilot stays a plank at games/core-pilot", function () {
   assert.ok(shell.includes("tilt.recenter"));
   assert.ok(shell.includes("renderOptions"));
   assert.ok(shell.includes('id="startBtn"'));
+  assert.ok(shell.includes('id="copyLinkBtn"'));
+  assert.ok(shell.includes("shareGameUrl"));
+  assert.ok(shell.includes("Copied!"));
   assert.ok(shell.includes('id="rotateBtn"'));
   assert.ok(shell.includes('id="hapticBtn"'));
   assert.ok(shell.includes("HITSTOP_SECONDS"));
-  assert.ok(shell.includes('href="/games/"'));
+  assert.ok(shell.includes('modeHref("/games/"'));
   for (const spec of game.matchAll(/from "(\/games\/shared\/[^"]+)"/g)) {
     assert.ok(fs.existsSync(path.join(root, spec[1].slice(1))), spec[1]);
   }
@@ -1131,7 +1134,7 @@ test("shared tilt steers from the plank baseline", async function () {
   assert.ok(read("games/shared/menu.js").includes("Rotated "));
   assert.ok(read("games/shared/shell.js").includes("applyStage"));
   assert.ok(read("games/shared/shell.js").includes('id="rotateBtn"'));
-  assert.ok(read("games/shared/shell.js").includes('href="/games/"'));
+  assert.ok(read("games/shared/shell.js").includes('modeHref("/games/"'));
   assert.ok(read("games/shared/shell.js").includes("renderOptions"));
   assert.ok(read("games/core-pilot/index.html").includes("mountGame"));
   assert.ok(read("games/shared/shell.js").includes('stage.id = "stage"'));
@@ -3446,7 +3449,8 @@ test("games pages install as an offline app scoped to /games/", function () {
   assert.equal(register.includes("<script"), false);
 
   const worker = read("games/sw.js");
-  assert.ok(worker.includes('const CACHE = "games-offline-v10"'));
+  assert.ok(worker.includes('const CACHE = "games-offline-v11"'));
+  assert.ok(worker.includes("ignoreSearch: true"));
   assert.ok(worker.includes("skipWaiting"));
   assert.ok(worker.includes("clients.claim"));
   assert.ok(worker.includes("caches.delete"));
@@ -3737,6 +3741,26 @@ test("Face Mode instructions stay hidden in Board Mode and landscape mapping sta
   assert.deepEqual(face.LATERAL_GAMES, ["color-runner", "math-gate", "sky-glide", "basket-catch", "stacker"]);
   assert.ok(menu.includes('FACE_ORDER = ["color-runner", "math-gate", "sky-glide", "basket-catch", "stacker"]'));
   assert.ok(menu.includes('BOARD_ORDER = ["core-pilot"'));
+  assert.ok(menu.includes("applyModeSearch"));
+  assert.ok(menu.includes("hubGameRedirect"));
+  assert.ok(menu.includes("syncModeUrl"));
+  assert.ok(read("games/shared/shell.js").includes("paintShareLinks"));
+  assert.equal(face.modeFromSearch("?mode=face"), "face");
+  assert.equal(face.modeFromSearch("?mode=board"), "board");
+  assert.equal(face.modeFromSearch("?mode=tilt"), null);
+  assert.equal(face.gameFromSearch("?game=math-gate-runner&mode=face"), "math-gate");
+  assert.equal(face.hubGameRedirect("?mode=face&game=color-runner", "board"), "/games/color-runner/?mode=face");
+  assert.equal(face.hubGameRedirect("?game=core-pilot&mode=face", "board"), "/games/core-pilot/?mode=board");
+  assert.equal(face.modeHref("/games/sky-glide/", "face"), "/games/sky-glide/?mode=face");
+  assert.equal(face.shareGameUrl("color-runner", "face", "https://www.clickthisnick.com"), "https://www.clickthisnick.com/games/color-runner/?mode=face");
+  assert.equal(face.shareGameUrl("math-gate", "board", "https://www.clickthisnick.com"), "https://www.clickthisnick.com/games/math-gate/?mode=board");
+  assert.equal(face.shareGameUrl("math-gate-runner", "face", "https://www.clickthisnick.com"), "https://www.clickthisnick.com/games/math-gate/?mode=face");
+  assert.ok(read("games/shared/shell.js").includes("https://www.clickthisnick.com"));
+  const shared = { data: { "games.settings.inputMode": "board" }, getItem(key) { return this.data[key] || null; }, setItem(key, value) { this.data[key] = String(value); } };
+  assert.equal(face.applyModeSearch("?mode=face", shared), "face");
+  assert.equal(shared.getItem("games.settings.inputMode"), "face");
+  assert.equal(face.applyModeSearch("", shared), "face");
+  assert.ok(read("games/math-gate-runner/index.html").includes("/games/math-gate/"));
   const colorGame = read("games/color-runner/index.html");
   assert.ok(colorGame.includes("colorAt"));
   assert.ok(colorGame.includes("plannedColor"));

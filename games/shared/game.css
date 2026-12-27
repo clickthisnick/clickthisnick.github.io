@@ -317,6 +317,21 @@ button:focus-visible, a:focus-visible { outline: 3px solid #fff; outline-offset:
 }
 #startScreen .play-btn { min-height: 64px; min-width: 42%; font-size: 28px; }
 #startScreen .rotate-btn { min-width: 64px; min-height: 64px; }
+#startScreen .copy-link {
+  margin-top: 8px;
+  min-height: 48px;
+  min-width: 148px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 14px;
+  background: #1c1c36;
+  color: #fff;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 800;
+}
+#startScreen[hidden] .copy-link,
+#hud:not([hidden]) ~ .copy-link { display: none; }
 .play-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; width: min(100%, 440px); }
 .play-btn { min-height: 64px; min-width: 42%; font-size: 28px; }
 .stepper { display: flex; align-items: center; justify-content: center; gap: 8px; }

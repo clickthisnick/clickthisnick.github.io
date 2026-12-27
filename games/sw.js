@@ -1,6 +1,6 @@
 "use strict";
 
-const CACHE = "games-offline-v10";
+const CACHE = "games-offline-v11";
 const PRECACHE = [
   "/games/",
   "/games/index.html",
@@ -49,6 +49,8 @@ const PRECACHE = [
   "/games/marble-maze/index.html",
   "/games/math-gate/",
   "/games/math-gate/index.html",
+  "/games/math-gate-runner/",
+  "/games/math-gate-runner/index.html",
   "/games/sky-glide/",
   "/games/sky-glide/index.html",
   "/games/spirit-level/",

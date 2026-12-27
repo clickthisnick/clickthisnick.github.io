@@ -98,6 +98,125 @@ export function writeInputMode(name, storage) {
   return next;
 }
 
+export const GAME_SLUGS = [
+  "core-pilot",
+  "marble-maze",
+  "tilt-snake",
+  "trace",
+  "lean-simon",
+  "spirit-level",
+  "beat-lean",
+  "lock-on",
+  "spotlight-hunt",
+  "color-runner",
+  "math-gate",
+  "sky-glide",
+  "basket-catch",
+  "stacker"
+];
+
+/** `?mode=face` or `?mode=board`. Anything else is ignored so storage stays in charge. */
+export function modeFromSearch(search) {
+  try {
+    const mode = new URLSearchParams(search || "").get("mode");
+    if (mode === "face" || mode === "board") return mode;
+  } catch (err) { /* bad query */ }
+  return null;
+}
+
+export function normalizeGameSlug(slug) {
+  const name = String(slug || "").replace(/\/+$/, "");
+  if (name === "math-gate-runner") return "math-gate";
+  return GAME_SLUGS.indexOf(name) !== -1 ? name : "";
+}
+
+export function gameFromSearch(search) {
+  try {
+    return normalizeGameSlug(new URLSearchParams(search || "").get("game"));
+  } catch (err) {
+    return "";
+  }
+}
+
+/** A shared `?mode=` wins over storage and is saved so the next visit stays on that mode. */
+export function applyModeSearch(search, storage) {
+  const fromUrl = modeFromSearch(search);
+  if (fromUrl) return writeInputMode(fromUrl, storage);
+  return readInputMode(storage);
+}
+
+export function modeHref(path, mode) {
+  const base = String(path || "/games/").split("#")[0].split("?")[0] || "/games/";
+  return base + "?mode=" + (mode === "face" ? "face" : "board");
+}
+
+/** Public link for one game in the active mode, safe to paste to a friend. */
+export function shareGameUrl(slug, mode, origin) {
+  const name = normalizeGameSlug(slug) || String(slug || "");
+  return String(origin || "") + modeHref("/games/" + name + "/", mode);
+}
+
+function fallbackCopy(text, doc) {
+  if (!doc || !doc.body) return false;
+  const area = doc.createElement("textarea");
+  area.value = text;
+  area.setAttribute("readonly", "");
+  area.setAttribute("aria-hidden", "true");
+  area.style.position = "fixed";
+  area.style.top = "0";
+  area.style.left = "0";
+  area.style.width = "1px";
+  area.style.height = "1px";
+  area.style.padding = "0";
+  area.style.border = "0";
+  area.style.outline = "none";
+  area.style.background = "transparent";
+  doc.body.appendChild(area);
+  area.focus();
+  area.select();
+  try { area.setSelectionRange(0, text.length); } catch (err) { /* iOS selection */ }
+  let ok = false;
+  try { ok = doc.execCommand("copy"); } catch (err) { ok = false; }
+  doc.body.removeChild(area);
+  return ok;
+}
+
+/** Copy text with the async clipboard, then the iOS Safari selection fallback. */
+export function copyShareText(text, nav, doc) {
+  const value = String(text || "");
+  const host = nav || (typeof navigator !== "undefined" ? navigator : null);
+  const page = doc || (typeof document !== "undefined" ? document : null);
+  const clip = host && host.clipboard;
+  if (clip && typeof clip.writeText === "function") {
+    return Promise.resolve(clip.writeText(value)).then(function () { return true; }).catch(function () {
+      return fallbackCopy(value, page);
+    });
+  }
+  return Promise.resolve(fallbackCopy(value, page));
+}
+
+/** Hub links like `/games/?mode=face&game=color-runner` open that game with the mode kept. */
+export function hubGameRedirect(search, storedMode) {
+  const slug = gameFromSearch(search);
+  if (!slug) return "";
+  const requested = modeFromSearch(search) || (storedMode === "face" ? "face" : "board");
+  const mode = requested === "face" && !faceSteerAllowed(slug) ? "board" : requested;
+  return modeHref("/games/" + slug + "/", mode);
+}
+
+export function syncModeUrl(mode, win) {
+  const w = win || (typeof window !== "undefined" ? window : null);
+  if (!w || !w.history || typeof w.history.replaceState !== "function" || !w.location) return;
+  try {
+    const url = new URL(w.location.href);
+    url.searchParams.set("mode", mode === "face" ? "face" : "board");
+    url.searchParams.delete("game");
+    const next = url.pathname + url.search + url.hash;
+    const now = w.location.pathname + w.location.search + w.location.hash;
+    if (next !== now) w.history.replaceState(w.history.state, "", next);
+  } catch (err) { /* history blocked */ }
+}
+
 export function rgbaToGray(rgba, w, h) {
   const width = w || FACE_W;
   const height = h || FACE_H;
