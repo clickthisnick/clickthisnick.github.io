@@ -3406,6 +3406,25 @@ test("color runner and math gate runner use the shared highway", async function 
   assert.ok(index.includes("/games/shots/math-gate-land.webp"));
 });
 
+test("sky glide uses golden hour skyway art", function () {
+  const glide = read("games/sky-glide/index.html");
+  assert.ok(glide.includes("/games/assets/sky-glide/"));
+  assert.ok(glide.includes("glider.png"));
+  assert.ok(glide.includes("tree.png"));
+  assert.ok(glide.includes("bird.png"));
+  assert.ok(glide.includes("balloon.png"));
+  assert.ok(glide.includes("ring.png"));
+  assert.ok(glide.includes("artReady"));
+  assert.ok(glide.includes("+8 BOOST!"));
+  assert.ok(glide.includes("-25  -1 LIFE"));
+  assert.ok(fs.existsSync(path.join(root, "games/assets/sky-glide/bg.jpg")));
+  assert.ok(fs.existsSync(path.join(root, "games/assets/sky-glide/glider.png")));
+  assert.ok(fs.existsSync(path.join(root, "games/assets/sky-glide/tree.png")));
+  assert.ok(fs.existsSync(path.join(root, "games/assets/sky-glide/bird.png")));
+  assert.ok(fs.existsSync(path.join(root, "games/assets/sky-glide/balloon.png")));
+  assert.ok(fs.existsSync(path.join(root, "games/assets/sky-glide/ring.png")));
+});
+
 test("html pages send a compatible content security policy", function () {
   const htmlFiles = [];
   function walk(dir) {
@@ -3484,7 +3503,7 @@ test("games pages install as an offline app scoped to /games/", function () {
   assert.equal(register.includes("<script"), false);
 
   const worker = read("games/sw.js");
-  assert.ok(worker.includes('const CACHE = "games-offline-v20"'));
+  assert.ok(worker.includes('const CACHE = "games-offline-v21"'));
   assert.ok(worker.includes("/games/assets/math-gate/bg.jpg"));
   assert.ok(worker.includes("/games/assets/math-gate/bg-landscape.jpg"));
   assert.ok(worker.includes("/games/assets/math-gate/marine.png"));
@@ -3497,6 +3516,12 @@ test("games pages install as an offline app scoped to /games/", function () {
   assert.ok(worker.includes("/games/assets/color-runner/orb-yellow.png"));
   assert.ok(worker.includes("/games/assets/color-runner/orb-green.png"));
   assert.ok(worker.includes("/games/assets/color-runner/orb-red.png"));
+  assert.ok(worker.includes("/games/assets/sky-glide/bg.jpg"));
+  assert.ok(worker.includes("/games/assets/sky-glide/glider.png"));
+  assert.ok(worker.includes("/games/assets/sky-glide/tree.png"));
+  assert.ok(worker.includes("/games/assets/sky-glide/bird.png"));
+  assert.ok(worker.includes("/games/assets/sky-glide/balloon.png"));
+  assert.ok(worker.includes("/games/assets/sky-glide/ring.png"));
   assert.ok(worker.includes("ignoreSearch: true"));
   assert.ok(worker.includes("skipWaiting"));
   assert.ok(worker.includes("clients.claim"));
