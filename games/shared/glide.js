@@ -1,7 +1,7 @@
 /** Sky Glide rules. Speed starts gentle and caps. */
 
 export function glideSpeed(elapsed) {
-  return Math.min(96, 34 + elapsed * 0.85);
+  return Math.min(78, 28 + elapsed * 0.55);
 }
 
 export function circlesHit(ax, ay, ar, bx, by, br) {

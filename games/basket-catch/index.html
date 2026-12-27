@@ -20,6 +20,7 @@ import { mountGame } from "/games/shared/shell.js";
 import { PALETTE, halo } from "/games/shared/theme.js";
 import { rampSpeed, containSpeed } from "/games/shared/tilt.js";
 import { tuningFor } from "/games/shared/tuning.js";
+import { faceFollow, readInputMode } from "/games/shared/face.js";
 
 const tune = tuningFor("basket-catch");
 
@@ -198,19 +199,24 @@ const game = {
     const heat = Math.min(1, this.time / 70);
     this.wait -= dt;
     if (this.wait <= 0) {
-      this.wait = Math.max(0.38, 0.92 - heat * 0.52);
+      this.wait = Math.max(0.52, 1.12 - heat * 0.38);
       const roll = Math.random();
       this.items.push({
         x: 0.12 + Math.random() * 0.76,
         y: view.safe,
         kind: roll < 0.28 ? "bomb" : roll < 0.64 ? "apple" : "orange",
-        vy: (120 + Math.random() * 80) * (1 + heat * 1.25)
+        vy: (96 + Math.random() * 54) * (1 + heat * 0.85)
       });
     }
-    this.vx = rampSpeed(this.vx, view.stick.x, dt, tune.cruise, tune);
-    const moved = containSpeed(this.x + this.vx * dt, this.vx, 0.08, 0.92);
-    this.x = moved.pos;
-    this.vx = moved.velocity;
+    if (readInputMode() === "face" && !view.manual) {
+      this.x = faceFollow(this.x, view.stick.x, dt, 0.08, 0.92);
+      this.vx = 0;
+    } else {
+      this.vx = rampSpeed(this.vx, view.stick.x, dt, tune.cruise, { power: tune.power, dead: tune.dead, accel: 2.2, brake: 12 });
+      const moved = containSpeed(this.x + this.vx * dt, this.vx, 0.08, 0.92);
+      this.x = moved.pos;
+      this.vx = moved.velocity;
+    }
     const aim = Math.max(-0.45, Math.min(0.45, this.vx * 0.16));
     this.lean += (aim - this.lean) * (1 - Math.exp(-dt / 0.09));
     this.squash += (1 - this.squash) * (1 - Math.exp(-dt / 0.12));
@@ -223,7 +229,7 @@ const game = {
       const item = this.items[i];
       item.y += item.vy * dt;
       const ix = item.x * view.w;
-      const caught = item.y > by - 10 && item.y < by + 28 && Math.abs(ix - bx) < 54;
+      const caught = item.y > by - 16 && item.y < by + 36 && Math.abs(ix - bx) < 68;
       if (caught) {
         caughtNow = true;
         if (item.kind === "bomb") {
@@ -268,6 +274,8 @@ const game = {
     ctx.restore();
   }
 };
+
+window.__basketCatch = game;
 
 mountGame({
   slug: "basket-catch",

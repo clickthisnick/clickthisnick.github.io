@@ -18,6 +18,7 @@
 <script type="module">
 import { mountGame } from "/games/shared/shell.js";
 import { PALETTE, halo } from "/games/shared/theme.js";
+import { readInputMode } from "/games/shared/face.js";
 
 const PERFECT_SLIP = 0.02;
 
@@ -47,7 +48,7 @@ const game = {
     this.arm();
   },
   arm: function () {
-    this.dropMax = Math.max(0.85, 2.2 - this.pieces.length * 0.07);
+    this.dropMax = Math.max(1.2, 2.6 - this.pieces.length * 0.05);
     this.dropIn = this.dropMax;
     this.still = 0;
     this.leaned = false;
@@ -138,8 +139,10 @@ const game = {
       scrap.life -= dt;
       if (scrap.life <= 0 || scrap.y > view.h + 40) this.scraps.splice(s, 1);
     }
-    const speed = 0.32 + this.pieces.length * 0.05;
-    this.mover.x += this.mover.dir * speed * dt + view.stick.x * 0.7 * dt;
+    const face = readInputMode() === "face" && !view.manual;
+    const speed = (face ? 0.24 : 0.32) + this.pieces.length * 0.04;
+    const pull = face ? (view.stick.x || 0) * 0.95 : (view.stick.x || 0) * 0.7;
+    this.mover.x += this.mover.dir * speed * dt + pull * dt;
     if (this.mover.x < 0) { this.mover.x = 0; this.mover.dir = 1; }
     if (this.mover.x + this.mover.w > 1) {
       this.mover.x = 1 - this.mover.w;
@@ -218,6 +221,8 @@ const game = {
     ctx.fillText(label, 16, view.safe - 8);
   }
 };
+
+window.__stacker = game;
 
 mountGame({
   slug: "stacker",

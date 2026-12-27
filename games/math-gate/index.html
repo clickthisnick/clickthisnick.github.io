@@ -20,6 +20,7 @@ import { mountGame } from "/games/shared/shell.js";
 import { PALETTE, halo, rgba } from "/games/shared/theme.js";
 import { rampSpeed, containSpeed } from "/games/shared/tilt.js";
 import { tuningFor } from "/games/shared/tuning.js";
+import { faceFollow, readInputMode } from "/games/shared/face.js";
 import { ROAD, drawHighway, placeOnRoad, BRIDGE_THEME } from "/games/shared/road.js";
 
 const tune = tuningFor("math-gate");
@@ -223,7 +224,7 @@ const game = {
     this.x = 0;
     this.vx = 0;
     this.z = 400;
-    this.speed = 2000;
+    this.speed = 1500;
     this.army = START_ARMY;
     this.peak = START_ARMY;
     this.wave = 1;
@@ -231,7 +232,7 @@ const game = {
     this.gatesTaken = 0;
     this.pairsInWave = 0;
     this.time = 0;
-    this.nextPair = 2600;
+    this.nextPair = 3200;
     this.nextFoe = 4000;
     this.pairs = [];
     this.foes = [];
@@ -248,7 +249,7 @@ const game = {
     while (this.nextPair < horizon && this.pairsInWave < 5) {
       this.pairs.push(Object.assign({ z: this.nextPair, hit: false }, makePair(this.wave)));
       this.pairsInWave += 1;
-      this.nextPair += 2800;
+      this.nextPair += 3400;
       if (this.nextFoe < this.nextPair - 400) {
         this.foes.push({
           z: this.nextFoe,
@@ -273,16 +274,21 @@ const game = {
     const dt = view.dt;
     this.time += dt;
     const heat = Math.min(1, this.time / 90);
-    this.speed = (this.clash ? 420 : 2000 + heat * 1100);
+    this.speed = (this.clash ? 420 : 1500 + heat * 620);
     if (this.celebrate > 0) {
       this.celebrate -= dt;
       this.speed = 900;
     }
     this.z += this.speed * dt;
-    this.vx = rampSpeed(this.vx, view.stick.x, dt, 1.5 * tune.boost, tune);
-    const moved = containSpeed(this.x + this.vx * dt, this.vx, -0.82, 0.82);
-    this.x = moved.pos;
-    this.vx = moved.velocity;
+    if (readInputMode() === "face" && !view.manual) {
+      this.x = faceFollow(this.x, view.stick.x, dt, -0.82, 0.82);
+      this.vx = 0;
+    } else {
+      this.vx = rampSpeed(this.vx, view.stick.x, dt, 1.25 * tune.boost, { power: tune.power, dead: tune.dead, accel: 2.2, brake: 12 });
+      const moved = containSpeed(this.x + this.vx * dt, this.vx, -0.82, 0.82);
+      this.x = moved.pos;
+      this.vx = moved.velocity;
+    }
     this.invuln = Math.max(0, this.invuln - dt);
     this.knock = Math.max(0, this.knock - dt * 3);
     if (this.boss) this.boss.flash = Math.max(0, (this.boss.flash || 0) - dt);
@@ -352,7 +358,7 @@ const game = {
       const pair = this.pairs[i];
       if (!pair.hit && this.z >= pair.z - 40) {
         pair.hit = true;
-        const gate = this.x < 0 ? pair.left : pair.right;
+        const gate = this.x < -0.04 ? pair.left : pair.right;
         const before = this.army;
         this.army = applyGate(this.army, gate);
         this.peak = Math.max(this.peak, this.army);
@@ -435,6 +441,8 @@ const game = {
     badge(view.ctx, px, py - 58, String(START_ARMY), "#1d5fd1");
   }
 };
+
+window.__mathGate = game;
 
 mountGame({
   slug: "math-gate",
