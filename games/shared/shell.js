@@ -1,5 +1,5 @@
 import { createTilt, applyStage } from "./tilt.js";
-import { faceNoticeText, paintFaceAlign } from "./face.js";
+import { FACE_HELP, faceFrameAngle, faceNoticeText, paintFaceAlign } from "./face.js";
 import { tuningFor } from "./tuning.js";
 import { clockParts, modeName } from "./modes.js";
 import { bestKey, readBest, recordScore, restoreBest, clearGameBests } from "./best.js";
@@ -193,8 +193,8 @@ export function mountGame(opts) {
     '<button type="button" id="startBtn" class="play-btn">Play</button>' +
     '<button type="button" id="soundBtn" class="sound-btn" aria-pressed="true" aria-label="Sound on"></button>' +
     '<button type="button" id="hapticBtn" class="haptic-btn" aria-pressed="true" aria-label="Haptics on"></button></div></div>' +
-    '<div class="start-options"><label id="themePick" class="theme-pick" hidden>Theme <select id="themeSelect" aria-label="Theme"></select></label><div id="optionChips"></div></div></div>' +
-    '<div id="faceAlign" class="face-align" hidden aria-hidden="true"><canvas id="faceThumb" width="64" height="48"></canvas></div>' +
+    '<div class="start-options"><label id="themePick" class="theme-pick" hidden>Theme <select id="themeSelect" aria-label="Theme"></select></label><div id="optionChips"></div><div id="faceHelp" class="face-help" hidden><p class="face-help-title">Face Mode</p><ol><li></li><li></li><li></li></ol></div></div></div>' +
+    '<div id="faceAlign" class="face-align" hidden aria-hidden="true"><canvas id="faceThumb" width="160" height="120"></canvas><p id="faceCalPrompt" class="face-cal-prompt">Center your face</p></div>' +
     '<p id="faceNotice" class="face-notice" hidden role="status"></p>' +
     '<div id="countOverlay" class="count-overlay" hidden><p id="countNum">3</p></div>' +
     '<div id="hud" hidden aria-hidden="true">' +
@@ -487,20 +487,37 @@ export function mountGame(opts) {
   writeConsoleRotation(saved.rotation);
   markGameOpened();
 
+  function paintFaceHelp() {
+    const help = document.getElementById("faceHelp");
+    if (!help) return;
+    const faceOn = tilt.inputMode() === "face";
+    help.hidden = !faceOn;
+    stage.classList.toggle("face-mode", faceOn);
+    const items = help.querySelectorAll("li");
+    for (let i = 0; i < items.length && i < FACE_HELP.length; i++) items[i].textContent = FACE_HELP[i];
+  }
+
   function paintFaceUi() {
     const align = document.getElementById("faceAlign");
     const notice = document.getElementById("faceNotice");
+    const prompt = document.getElementById("faceCalPrompt");
     const faceOn = tilt.inputMode() === "face";
     const status = tilt.faceStatus();
+    const calibrating = faceOn && countingDown();
     const text = faceOn ? faceNoticeText(status) : "";
+    paintFaceHelp();
+    stage.classList.toggle("face-calibrating", calibrating && status === "live");
     if (notice) {
       notice.hidden = !text;
       notice.textContent = text;
     }
-    if (align) align.hidden = !(faceOn && status === "live");
-    if (faceOn && status === "live") {
+    if (prompt) prompt.hidden = !calibrating;
+    const showPreview = faceOn && status === "live" && (calibrating || running);
+    if (align) align.hidden = !showPreview;
+    if (showPreview) {
       const face = tilt.faceInput();
-      paintFaceAlign(document.getElementById("faceThumb"), face.video(), face.pose());
+      const video = face.video();
+      paintFaceAlign(document.getElementById("faceThumb"), video, face.pose(), faceFrameAngle(video, window), tilt.layout());
     }
   }
 
@@ -521,6 +538,7 @@ export function mountGame(opts) {
       paintSummary();
     }
   });
+  paintFaceHelp();
   paintSummary();
 
   function cacheBest() {
@@ -939,6 +957,7 @@ export function mountGame(opts) {
       runCountdown(document.getElementById("countOverlay"), document.getElementById("countNum"), function () {
         audio.play("go");
         tilt.recenter();
+        stage.classList.remove("face-calibrating");
         begin();
         requestAnimationFrame(function () {
           requestAnimationFrame(function () { suppressTapPause = false; });

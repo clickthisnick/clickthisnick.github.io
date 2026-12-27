@@ -1,8 +1,9 @@
 import { DEFAULT_TUNING } from "./tuning.js";
 import {
   createFaceInput,
+  faceFrameAngle,
   faceStick,
-  mapFaceToScreen,
+  mapFaceStick,
   readInputMode,
   writeInputMode
 } from "./face.js";
@@ -636,7 +637,7 @@ export function createTilt(options) {
     if (!face.live() || !pose) return { x: 0, y: 0 };
     const calmX = smoothX.next(pose.dx, dt);
     const calmY = smoothY.next(pose.dy, dt);
-    const mapped = mapFaceToScreen(calmX, calmY, angle, layout);
+    const mapped = mapFaceStick(calmX, calmY, faceFrameAngle(face.video && face.video(), win), layout);
     return faceStick(mapped.x, mapped.y);
   }
 
