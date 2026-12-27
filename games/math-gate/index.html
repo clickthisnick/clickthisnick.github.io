@@ -25,7 +25,35 @@ import { ROAD, project } from "/games/shared/road.js";
 
 const tune = tuningFor("math-gate");
 const START_ARMY = 5;
-const MAX_DRAW = 22;
+const MAX_DRAW = 12;
+const ART = { bg: null, marine: null, swarmer: null, boss: null };
+
+function artReady(img) {
+  return !!(img && img.complete && img.naturalWidth > 0);
+}
+
+function loadArt() {
+  const files = { bg: "bg.jpg", marine: "marine.png", swarmer: "swarmer.png", boss: "boss.png" };
+  Object.keys(files).forEach(function (key) {
+    const img = new Image();
+    img.decoding = "async";
+    img.src = "/games/assets/math-gate/" + files[key];
+    img.setAttribute("data-art", "/games/assets/math-gate/" + files[key]);
+    ART[key] = img;
+  });
+}
+
+loadArt();
+window.__mathGateArt = ART;
+
+function drawSprite(ctx, img, x, y, size, rot, flash) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(rot || 0);
+  if (flash) ctx.filter = "brightness(2.8) saturate(0.15)";
+  ctx.drawImage(img, -size / 2, -size * 0.78, size, size);
+  ctx.restore();
+}
 const CONTACT = 1780;
 const SHOT_SPEED = 5200;
 const SHOT_RANGE = 2800;
@@ -70,6 +98,17 @@ function makePair(wave) {
 }
 
 function drawTrooper(ctx, x, y, s, time, idx, lean, firing, flash) {
+  if (artReady(ART.marine)) {
+    const bob = Math.sin(time * 11 + idx * 0.7) * s * 0.08;
+    drawSprite(ctx, ART.marine, x, y + bob, s * 2.4, lean * 0.16, flash);
+    if (firing) {
+      ctx.fillStyle = "rgba(120, 240, 255, 0.95)";
+      ctx.beginPath();
+      ctx.arc(x + s * 0.55, y - s * 1.15 + bob, s * 0.22, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    return;
+  }
   const bob = Math.sin(time * 11 + idx * 0.7) * s * 0.07;
   const stride = Math.sin(time * 13 + idx) * s * 0.16;
   const tilt = lean * 0.18;
@@ -119,6 +158,13 @@ function drawTrooper(ctx, x, y, s, time, idx, lean, firing, flash) {
 }
 
 function drawMonster(ctx, x, y, s, time, idx, kind, flash, recoil) {
+  const art = kind === "brute" && artReady(ART.boss) ? ART.boss : ART.swarmer;
+  if (artReady(art)) {
+    const bob = Math.sin(time * 10 + idx) * s * 0.08;
+    const wiggle = Math.sin(time * 8 + idx) * 0.08;
+    drawSprite(ctx, art, x, y + bob - recoil * s * 0.2, s * (kind === "brute" ? 2.8 : 2.5), wiggle, flash);
+    return;
+  }
   const bob = Math.sin(time * 9 + idx) * s * 0.06;
   const lunge = Math.sin(time * 7 + idx) * s * 0.05;
   ctx.save();
@@ -166,18 +212,17 @@ function drawSquad(ctx, x, y, count, time, lean, firing) {
   for (let i = 0; i < n; i++) {
     const cx = (i % cols) - (cols - 1) / 2;
     const cy = Math.floor(i / cols);
-    drawTrooper(ctx, x + cx * 18, y + cy * 13, 16, time, i, lean, firing && i % 2 === 0, false);
+    drawTrooper(ctx, x + cx * 28, y + cy * 18, 18, time, i, lean, firing && i % 2 === 0, false);
   }
 }
 
 function drawHorde(ctx, x, y, count, time, flash, recoil) {
-  const n = Math.max(1, Math.min(MAX_DRAW, count));
+  const n = Math.max(1, Math.min(6, count));
   const cols = Math.ceil(Math.sqrt(n));
-  const kind = count >= 10 ? "brute" : "swarmer";
   for (let i = 0; i < n; i++) {
     const cx = (i % cols) - (cols - 1) / 2;
     const cy = Math.floor(i / cols);
-    drawMonster(ctx, x + cx * 15, y + cy * 11, kind === "brute" ? 15 : 13, time, i, kind, flash, recoil);
+    drawMonster(ctx, x + cx * 34, y + cy * 20, 22, time, i, "swarmer", flash, recoil);
   }
 }
 
@@ -215,9 +260,15 @@ function drawMathGate(ctx, p, gate, side, time, aimed) {
   const hh = Math.max(22, Math.min(p.w * 0.24, 70));
   const cx = p.x + (side === "left" ? -p.w * 0.48 : p.w * 0.48);
   ctx.save();
+  ctx.fillStyle = "#1a2736";
+  ctx.fillRect(cx - hw - 8, p.y - hh - 6, 8, hh + 12);
+  ctx.fillRect(cx + hw, p.y - hh - 6, 8, hh + 12);
+  ctx.fillStyle = glow;
+  ctx.fillRect(cx - hw - 6, p.y - hh - 2, 4, hh + 4);
+  ctx.fillRect(cx + hw + 2, p.y - hh - 2, 4, hh + 4);
   ctx.shadowColor = glow;
   ctx.shadowBlur = aimed ? 22 : 12;
-  ctx.fillStyle = rgba(hex, aimed ? 0.42 : 0.28);
+  ctx.fillStyle = rgba(hex, aimed ? 0.46 : 0.3);
   ctx.fillRect(cx - hw, p.y - hh, hw * 2, hh);
   ctx.shadowBlur = 0;
   ctx.strokeStyle = "#e8eef8";
@@ -238,11 +289,13 @@ function drawMathGate(ctx, p, gate, side, time, aimed) {
 
 function drawBoss(ctx, x, y, s, hp, max, time, flash) {
   const body = 28 * s;
-  halo(ctx, x, y - body * 0.2, body * 2.4, PALETTE.red, 0.45);
-  drawMonster(ctx, x, y, body, time, 0, "brute", flash, 0);
-  const badgeY = y - body * 1.35;
+  const pulse = 1 + Math.sin(time * 5) * 0.04;
+  halo(ctx, x, y - body * 0.2, body * 2.6, PALETTE.red, 0.4);
+  if (artReady(ART.boss)) drawSprite(ctx, ART.boss, x, y, body * 2.5 * pulse, 0, flash);
+  else drawMonster(ctx, x, y, body, time, 0, "brute", flash, 0);
+  const badgeY = y - body * 1.7;
   badge(ctx, x, badgeY, String(Math.max(0, hp)), "#c81e32");
-  hpBar(ctx, x, badgeY - 22, Math.min(92, Math.max(48, body * 2.4)), hp, max, PALETTE.red);
+  hpBar(ctx, x, badgeY - 22, Math.min(110, Math.max(56, body * 2.6)), hp, max, PALETTE.red);
 }
 
 function deckCamera(playerZ, playerX) {
@@ -262,14 +315,20 @@ function drawDeck(ctx, view, playerZ, playerX) {
   const w = view.w;
   const h = view.h;
   const cam = deckCamera(playerZ, playerX);
-  const sky = ctx.createLinearGradient(0, 0, 0, h);
-  sky.addColorStop(0, "#070b16");
-  sky.addColorStop(0.42, "#122033");
-  sky.addColorStop(1, "#0b1422");
-  ctx.fillStyle = sky;
-  ctx.fillRect(0, 0, w, h);
-  ctx.fillStyle = "rgba(70, 140, 190, 0.16)";
-  ctx.fillRect(0, h * 0.34, w, 2);
+  if (artReady(ART.bg)) {
+    const img = ART.bg;
+    const scale = Math.max(w / img.naturalWidth, h / img.naturalHeight);
+    const dw = img.naturalWidth * scale;
+    const dh = img.naturalHeight * scale;
+    ctx.drawImage(img, (w - dw) / 2, 0, dw, dh);
+  } else {
+    const sky = ctx.createLinearGradient(0, 0, 0, h);
+    sky.addColorStop(0, "#070b16");
+    sky.addColorStop(0.42, "#122033");
+    sky.addColorStop(1, "#0b1422");
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, w, h);
+  }
 
   const base = Math.floor(playerZ / ROAD.segLen);
   for (let n = ROAD.draw; n >= 0; n--) {
@@ -278,7 +337,7 @@ function drawDeck(ctx, view, playerZ, playerX) {
     const p1 = project(0, 0, z1, cam, w, h);
     const p2 = project(0, 0, z2, cam, w, h);
     if (!p1 || !p2) continue;
-    const deck = n % 2 === 0 ? "#1a2838" : "#152232";
+    const deck = n % 2 === 0 ? "rgba(16, 28, 42, 0.62)" : "rgba(12, 22, 34, 0.5)";
     ctx.fillStyle = deck;
     ctx.beginPath();
     ctx.moveTo(p1.x - p1.w, p1.y);
@@ -467,7 +526,7 @@ const game = {
       else {
         const gain = 12 + this.wave * 2;
         view.set(view.score + gain);
-        this.note("+" + gain, px, py, PALETTE.cyan);
+        this.note("+" + gain, px + 54, py - 120, PALETTE.cyan);
       }
     }
   },
@@ -602,7 +661,7 @@ const game = {
         this.gatesTaken += 1;
         const label = gateLabel(gate) + (gate.op === "mul" ? "!" : "");
         view.fx.burst(px, py - 20, goodGate(gate) ? PALETTE.cyan : PALETTE.red, 16);
-        this.note(label, px, py - 88, goodGate(gate) ? PALETTE.cyan : PALETTE.red);
+        this.note(label, px + 48, py - 150, goodGate(gate) ? PALETTE.cyan : PALETTE.red);
         if (this.army > before) {
           view.play("shatter");
           view.set(view.score + 8 + (this.army - before));
@@ -652,7 +711,7 @@ const game = {
       }
       const p = placeDeck(0, this.boss.z, cam, view.w, view.h);
       if (p && this.boss && this.boss.z - this.z > CONTACT && this.boss.z - this.z < 7000) {
-        const pixel = Math.max(16, Math.min(58, p.w * 0.18));
+        const pixel = Math.max(28, Math.min(96, p.w * 0.34));
         drawBoss(ctx, p.x, p.y - 18, pixel / 28, this.boss.hp, this.boss.max, this.time, this.boss.flash > 0);
       }
     }
@@ -702,8 +761,8 @@ const game = {
     if (this.invuln > 0 && Math.floor(this.invuln * 14) % 2 === 0) ctx.globalAlpha = 0.55;
     drawSquad(ctx, px, py, this.army, this.time, Math.max(-1, Math.min(1, this.vx || (this.x * 0.4))), this.muzzle > 0);
     ctx.globalAlpha = 1;
-    badge(ctx, px, py - 62, String(this.army), "#1d5fd1");
-    hpBar(ctx, px, py - 86, 78, this.army, Math.max(this.peak, this.army), "#3d8bff");
+    badge(ctx, px, py - 108, String(this.army), "#1d5fd1");
+    hpBar(ctx, px, py - 132, 78, this.army, Math.max(this.peak, this.army), "#3d8bff");
     for (let i = 0; i < this.notes.length; i++) {
       const note = this.notes[i];
       const t = note.life / 0.65;
