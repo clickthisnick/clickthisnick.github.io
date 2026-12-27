@@ -30,6 +30,34 @@ const COLORS = [
   { id: "green", hex: "#3dff9a", mark: "plus" },
   { id: "red", hex: "#ff3b6a", mark: "cross" }
 ];
+const ART = { bg: null, racer: null, blue: null, yellow: null, green: null, red: null };
+const BG_VANISH_X = 0.5;
+const BG_VANISH_Y = 0.545;
+
+function artReady(img) {
+  return !!(img && img.complete && img.naturalWidth > 0);
+}
+
+function loadArt() {
+  const files = {
+    bg: "bg.jpg",
+    racer: "racer.png",
+    blue: "orb-blue.png",
+    yellow: "orb-yellow.png",
+    green: "orb-green.png",
+    red: "orb-red.png"
+  };
+  Object.keys(files).forEach(function (key) {
+    const img = new Image();
+    img.decoding = "async";
+    img.src = "/games/assets/color-runner/" + files[key];
+    img.setAttribute("data-art", "/games/assets/color-runner/" + files[key]);
+    ART[key] = img;
+  });
+}
+
+loadArt();
+window.__colorRunnerArt = ART;
 
 function colorOf(id) {
   for (let i = 0; i < COLORS.length; i++) if (COLORS[i].id === id) return COLORS[i];
@@ -81,7 +109,7 @@ function drawMark(ctx, x, y, r, mark) {
   }
 }
 
-function drawOrb(ctx, x, y, r, spec, glow) {
+function drawFallbackOrb(ctx, x, y, r, spec, glow) {
   if (r < 2) return;
   halo(ctx, x, y, r * 2.3, spec.hex, glow == null ? 0.42 : glow);
   const g = ctx.createRadialGradient(x - r * 0.34, y - r * 0.38, r * 0.08, x, y, r);
@@ -105,39 +133,219 @@ function drawOrb(ctx, x, y, r, spec, glow) {
   if (r > 9) drawMark(ctx, x, y, r, spec.mark);
 }
 
-function drawPlayer(ctx, x, y, r, spec, flash) {
-  halo(ctx, x, y, r * 2.8, spec.hex, 0.55);
-  drawOrb(ctx, x, y, r, flash ? { hex: "#ffffff", mark: spec.mark } : spec, 0.6);
-  ctx.strokeStyle = "#ffffff";
-  ctx.lineWidth = Math.max(2, r * 0.12);
+function drawNeoTokyoSky(ctx, view, playerZ, info) {
+  const w = view.w;
+  const h = view.h;
+  const horizon = info && info.horizon != null ? info.horizon : h * 0.42;
+  if (artReady(ART.bg)) {
+    const img = ART.bg;
+    const scale = Math.max(w / img.naturalWidth, h / img.naturalHeight);
+    const dw = img.naturalWidth * scale;
+    const dh = img.naturalHeight * scale;
+    let dx = w * 0.5 - BG_VANISH_X * dw;
+    let dy = horizon - BG_VANISH_Y * dh;
+    dx = Math.min(0, Math.max(w - dw, dx));
+    dy = Math.min(0, Math.max(h - dh, dy));
+    ctx.drawImage(img, dx, dy, dw, dh);
+    const fade = ctx.createLinearGradient(0, horizon - 8, 0, h);
+    fade.addColorStop(0, "rgba(6, 10, 24, 0)");
+    fade.addColorStop(0.1, "rgba(6, 10, 24, 0.28)");
+    fade.addColorStop(0.32, "rgba(6, 10, 24, 0.62)");
+    fade.addColorStop(1, "rgba(5, 8, 18, 0.8)");
+    ctx.fillStyle = fade;
+    ctx.fillRect(0, horizon - 8, w, h - horizon + 8);
+    const glow = ctx.createRadialGradient(w * 0.5, horizon, 8, w * 0.5, horizon, w * 0.42);
+    glow.addColorStop(0, "rgba(80, 220, 255, 0.22)");
+    glow.addColorStop(1, "rgba(80, 220, 255, 0)");
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, horizon - 36, w, 90);
+    return;
+  }
+  const sky = ctx.createLinearGradient(0, 0, 0, h);
+  sky.addColorStop(0, COLOR_THEME.skyTop);
+  sky.addColorStop(0.55, COLOR_THEME.skyMid);
+  sky.addColorStop(1, COLOR_THEME.skyBot);
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, w, h);
+  ctx.fillStyle = COLOR_THEME.hill;
+  ctx.fillRect(0, horizon, w, h - horizon);
+}
+
+function runTheme(activeHex) {
+  return {
+    kind: COLOR_THEME.kind,
+    skyTop: COLOR_THEME.skyTop,
+    skyMid: COLOR_THEME.skyMid,
+    skyBot: COLOR_THEME.skyBot,
+    hill: COLOR_THEME.hill,
+    grassDark: COLOR_THEME.grassDark,
+    grassLight: COLOR_THEME.grassLight,
+    rumbleDark: "rgba(18, 28, 48, 0.92)",
+    rumbleLight: "rgba(28, 46, 72, 0.88)",
+    roadDark: "rgba(8, 14, 26, 0.88)",
+    roadLight: "rgba(14, 24, 40, 0.82)",
+    lane: "rgba(180, 246, 255, 0.88)",
+    center: activeHex || "#3cf0ff",
+    openGround: true,
+    rails: true,
+    rail: activeHex || "#3cf0ff",
+    fogRgb: "8, 16, 36",
+    paintSky: drawNeoTokyoSky
+  };
+}
+
+function drawOrb(ctx, x, y, r, spec, glow, time, match) {
+  if (r < 2) return;
+  const pulse = 1 + Math.sin((time || 0) * 6.4 + x * 0.02) * 0.06;
+  const spin = Math.sin((time || 0) * 2.2 + y * 0.01) * 0.12;
+  const rad = r * pulse;
+  halo(ctx, x, y, rad * 2.4, spec.hex, glow == null ? 0.46 : glow);
+  if (match) {
+    ctx.strokeStyle = rgba(spec.hex, 0.95);
+    ctx.lineWidth = Math.max(2.5, rad * 0.12);
+    ctx.beginPath();
+    ctx.arc(x, y, rad * 1.38, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = "rgba(255,255,255,0.9)";
+    ctx.lineWidth = Math.max(1.5, rad * 0.06);
+    ctx.beginPath();
+    ctx.arc(x, y, rad * 1.52, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  const art = ART[spec.id];
+  if (artReady(art)) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(spin);
+    ctx.drawImage(art, -rad * 1.18, -rad * 1.18, rad * 2.36, rad * 2.36);
+    ctx.restore();
+    return;
+  }
+  drawFallbackOrb(ctx, x, y, rad, spec, glow);
+}
+
+function drawPlayer(ctx, x, y, r, spec, flash, time, lean, shock) {
+  const bob = Math.sin((time || 0) * 7.4) * r * 0.09;
+  const bank = Math.max(-0.46, Math.min(0.46, lean || 0));
+  const py = y + bob;
+  halo(ctx, x, py, r * 3.1, spec.hex, 0.62);
+  ctx.strokeStyle = rgba(spec.hex, 0.92);
+  ctx.lineWidth = Math.max(2.5, r * 0.12);
   ctx.beginPath();
-  ctx.moveTo(x - r * 0.78, y);
-  ctx.lineTo(x + r * 0.78, y);
-  ctx.moveTo(x, y - r * 0.78);
-  ctx.lineTo(x, y + r * 0.78);
+  ctx.ellipse(x, py + r * 0.18, r * 1.28, r * 0.52, 0, 0, Math.PI * 2);
   ctx.stroke();
+  ctx.strokeStyle = "rgba(255,255,255,0.7)";
+  ctx.lineWidth = Math.max(1.4, r * 0.05);
+  ctx.beginPath();
+  ctx.ellipse(x, py + r * 0.18, r * 1.46, r * 0.62, 0, 0, Math.PI * 2);
+  ctx.stroke();
+
+  const flame = 0.7 + 0.3 * Math.sin((time || 0) * 22);
+  ctx.fillStyle = rgba(spec.hex, 0.55 * flame);
+  ctx.beginPath();
+  ctx.moveTo(x - r * 0.28, py + r * 0.42);
+  ctx.lineTo(x, py + r * (1.15 + flame * 0.45));
+  ctx.lineTo(x + r * 0.28, py + r * 0.42);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = "rgba(255,255,255,0.75)";
+  ctx.beginPath();
+  ctx.moveTo(x - r * 0.12, py + r * 0.46);
+  ctx.lineTo(x, py + r * (0.92 + flame * 0.28));
+  ctx.lineTo(x + r * 0.12, py + r * 0.46);
+  ctx.closePath();
+  ctx.fill();
+
+  if (artReady(ART.racer)) {
+    ctx.save();
+    ctx.translate(x, py);
+    ctx.rotate(bank);
+    if (flash) ctx.filter = "brightness(2.6) saturate(0.2)";
+    const size = r * 2.7;
+    ctx.drawImage(ART.racer, -size / 2, -size * 0.72, size, size);
+    ctx.restore();
+  } else {
+    drawFallbackOrb(ctx, x, py, r, flash ? { hex: "#ffffff", mark: spec.mark } : spec, 0.6);
+    ctx.strokeStyle = "#ffffff";
+    ctx.lineWidth = Math.max(2, r * 0.12);
+    ctx.beginPath();
+    ctx.moveTo(x - r * 0.78, py);
+    ctx.lineTo(x + r * 0.78, py);
+    ctx.moveTo(x, py - r * 0.78);
+    ctx.lineTo(x, py + r * 0.78);
+    ctx.stroke();
+  }
+
+  if (flash || shock > 0) {
+    const t = Math.max(flash ? 1 : 0, shock || 0);
+    ctx.strokeStyle = "rgba(255,255,255," + (0.35 + t * 0.55) + ")";
+    ctx.lineWidth = Math.max(2, r * 0.1);
+    ctx.beginPath();
+    ctx.arc(x, py, r * (1.4 + (1 - t) * 1.8), 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = rgba(spec.hex, 0.55 * t);
+    ctx.beginPath();
+    ctx.arc(x, py, r * (1.8 + (1 - t) * 2.4), 0, Math.PI * 2);
+    ctx.stroke();
+  }
 }
 
 function drawGate(ctx, p, spec, time) {
   if (!p) return;
   const hw = Math.min(p.w * 1.08, 280);
-  const hh = Math.max(12, Math.min(p.w * 0.18, 36));
+  const hh = Math.max(24, Math.min(p.w * 0.28, 64));
   const shimmer = 0.45 + 0.35 * Math.sin(time * 8);
-  ctx.fillStyle = rgba(spec.hex, 0.28);
-  ctx.fillRect(p.x - hw, p.y - hh, hw * 2, hh);
+  const left = p.x - hw;
+  const right = p.x + hw;
+  const top = p.y - hh;
+  ctx.save();
+  ctx.fillStyle = "#121a2c";
+  ctx.fillRect(left - 10, top - 8, 12, hh + 18);
+  ctx.fillRect(right - 2, top - 8, 12, hh + 18);
+  ctx.fillStyle = spec.hex;
+  ctx.fillRect(left - 7, top - 4, 5, hh + 10);
+  ctx.fillRect(right + 2, top - 4, 5, hh + 10);
+  ctx.fillStyle = "#3cf0ff";
+  ctx.fillRect(left - 12, top - 12, 16, 8);
+  ctx.fillRect(right - 4, top - 12, 16, 8);
+  ctx.shadowColor = spec.hex;
+  ctx.shadowBlur = 18;
+  ctx.fillStyle = rgba(spec.hex, 0.22 + shimmer * 0.18);
+  ctx.fillRect(left, top, hw * 2, hh);
+  ctx.shadowBlur = 0;
   ctx.strokeStyle = spec.hex;
   ctx.lineWidth = 3;
-  ctx.strokeRect(p.x - hw, p.y - hh, hw * 2, hh);
-  ctx.strokeStyle = "rgba(255,255,255," + shimmer + ")";
   ctx.beginPath();
-  ctx.moveTo(p.x - hw, p.y - hh * 0.2);
-  for (let i = 0; i <= 8; i++) {
-    const x = p.x - hw + (hw * 2 * i) / 8;
-    const y = p.y - hh * 0.5 + Math.sin(time * 10 + i) * hh * 0.28;
+  ctx.moveTo(left, p.y);
+  ctx.lineTo(left, top + 10);
+  ctx.quadraticCurveTo(p.x, top - hh * 0.42, right, top + 10);
+  ctx.lineTo(right, p.y);
+  ctx.stroke();
+  ctx.strokeStyle = "rgba(255,255,255," + shimmer + ")";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(left + 8, p.y - hh * 0.18);
+  for (let i = 0; i <= 10; i++) {
+    const x = left + 8 + ((hw * 2 - 16) * i) / 10;
+    const y = top + hh * 0.42 + Math.sin(time * 10 + i) * hh * 0.16;
     ctx.lineTo(x, y);
   }
   ctx.stroke();
-  halo(ctx, p.x, p.y - hh * 0.4, hw * 0.55, spec.hex, 0.3);
+  halo(ctx, p.x, top + hh * 0.2, hw * 0.42, spec.hex, 0.28);
+  const label = spec.id.toUpperCase();
+  ctx.font = "800 " + Math.max(14, Math.min(22, Math.round(p.w * 0.08))) + "px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  const bw = Math.max(64, ctx.measureText(label).width + 18);
+  const by = top - 18;
+  ctx.fillStyle = spec.hex;
+  ctx.beginPath();
+  if (ctx.roundRect) ctx.roundRect(p.x - bw / 2, by - 13, bw, 26, 8);
+  else ctx.rect(p.x - bw / 2, by - 13, bw, 26);
+  ctx.fill();
+  ctx.fillStyle = spec.id === "yellow" ? "#1a1404" : "#ffffff";
+  ctx.fillText(label, p.x, by + 1);
+  ctx.restore();
 }
 
 const game = {
@@ -154,6 +362,7 @@ const game = {
   nextGate: 0,
   invuln: 0,
   flash: 0,
+  shock: 0,
   matches: 0,
   misses: 0,
   shifts: 0,
@@ -173,6 +382,7 @@ const game = {
     this.nextGate = 5200;
     this.invuln = 0;
     this.flash = 0;
+    this.shock = 0;
     this.matches = 0;
     this.misses = 0;
     this.shifts = 0;
@@ -235,13 +445,15 @@ const game = {
     }
     this.invuln = Math.max(0, this.invuln - dt);
     this.flash = Math.max(0, this.flash - dt);
+    this.shock = Math.max(0, this.shock - dt);
     this.spawnAhead();
     if (view.audio && view.audio.drive) {
       const energy = Math.min(1, heat * 0.55 + (view.streak || 0) * 0.06);
       view.audio.drive(dt, "color-runner", energy);
     }
 
-    const highway = drawHighway(view.ctx, view, this.z, this.x, COLOR_THEME);
+    const specNow = colorOf(this.color);
+    const highway = drawHighway(view.ctx, view, this.z, this.x, runTheme(specNow.hex));
     const ctx = view.ctx;
     const sprites = [];
 
@@ -251,10 +463,12 @@ const game = {
         gate.hit = true;
         this.color = gate.color;
         this.flash = 0.28;
+        this.shock = 0.42;
         this.shifts += 1;
         view.boost(view.w / 2, view.h * 0.62, colorOf(gate.color).hex);
         view.play("shatter");
         view.fx.burst(view.w / 2, view.h * 0.58, colorOf(gate.color).hex, 18);
+        view.fx.burst(view.w / 2, view.h * 0.58, "#ffffff", 10);
         view.fx.pop(view.w / 2, view.h * 0.5, colorOf(gate.color).id.toUpperCase(), colorOf(gate.color).hex, 1.2);
       }
       if (!gate.hit && gate.z > this.z + 560) {
@@ -282,6 +496,8 @@ const game = {
           this.matches += 1;
           const bonus = view.streak >= 4 ? 5 : 0;
           view.add(10 + bonus, px, py, colorOf(orbColor).hex);
+          view.fx.burst(px, py, colorOf(orbColor).hex, 16);
+          view.fx.burst(px, py, "#ffffff", 8);
           if ((view.streak || 0) >= 4) view.fx.pop(px, py - 28, "\u00d7" + view.streak + " STREAK", PALETTE.amber, 1.15);
           if (this.matches > 0 && this.matches % 8 === 0) {
             view.play("level");
@@ -310,18 +526,11 @@ const game = {
       if (s.kind === "gate") drawGate(ctx, s.p, colorOf(s.gate.color), this.time);
       else {
         const rad = Math.max(5, Math.min(s.p.w * 0.15, Math.min(view.w, view.h) * 0.085));
-        if (s.color === this.color) {
-          ctx.strokeStyle = "rgba(255,255,255,0.85)";
-          ctx.lineWidth = 3;
-          ctx.beginPath();
-          ctx.arc(s.p.x, s.p.y - rad * 0.85, rad * 1.28, 0, Math.PI * 2);
-          ctx.stroke();
-        }
-        drawOrb(ctx, s.p.x, s.p.y - rad * 0.85, rad, colorOf(s.color));
+        drawOrb(ctx, s.p.x, s.p.y - rad * 0.85, rad, colorOf(s.color), s.color === this.color ? 0.7 : 0.38, this.time, s.color === this.color);
       }
     }
 
-    const pr = Math.max(22, Math.min(view.w, view.h) * 0.062);
+    const pr = Math.max(26, Math.min(view.w, view.h) * 0.072);
     const px = Math.max(pr + 10, Math.min(view.w - pr - 10, view.w / 2 + this.x * view.w * 0.30));
     const py = view.h - Math.max(pr + 28, view.h * 0.14);
     this.trail.push({ x: px, y: py });
@@ -332,25 +541,28 @@ const game = {
       const a = (t + 1) / this.trail.length;
       ctx.fillStyle = rgba(spec.hex, 0.08 + a * 0.34);
       ctx.beginPath();
-      ctx.ellipse(bit.x, bit.y + 8 + (1 - a) * 16, pr * (0.22 + a * 0.5), pr * 0.16, 0, 0, Math.PI * 2);
+      ctx.ellipse(bit.x, bit.y + 10 + (1 - a) * 18, pr * (0.18 + a * 0.42), pr * 0.14, 0, 0, Math.PI * 2);
       ctx.fill();
     }
     if (this.invuln > 0 && Math.floor(this.invuln * 16) % 2 === 0) ctx.globalAlpha = 0.72;
-    drawPlayer(ctx, px, py, pr, spec, this.flash > 0);
+    const lean = Math.max(-1, Math.min(1, (this.vx || 0) * 1.6 + this.x * 0.18));
+    drawPlayer(ctx, px, py, pr, spec, this.flash > 0, this.time, lean, this.shock);
     ctx.globalAlpha = 1;
     if (this.flash > 0) {
-      ctx.fillStyle = rgba(spec.hex, this.flash * 1.2);
+      ctx.fillStyle = rgba("#ffffff", this.flash * 1.35);
       ctx.fillRect(0, 0, view.w, view.h);
     }
   },
   preview: function (view) {
     this.z += (view.dt || 0) * 1600;
     this.x = Math.sin(this.z * 0.0012) * 0.35;
-    drawHighway(view.ctx, view, this.z || 400, this.x, COLOR_THEME);
-    const pr = Math.max(22, Math.min(view.w, view.h) * 0.062);
+    this.time = (this.time || 0) + (view.dt || 0);
+    const spec = colorOf(this.color || "green");
+    drawHighway(view.ctx, view, this.z || 400, this.x, runTheme(spec.hex));
+    const pr = Math.max(26, Math.min(view.w, view.h) * 0.072);
     const px = Math.max(pr + 10, Math.min(view.w - pr - 10, view.w / 2 + this.x * view.w * 0.30));
     const py = view.h - Math.max(pr + 28, view.h * 0.14);
-    drawPlayer(view.ctx, px, py, pr, colorOf(this.color || "green"), false);
+    drawPlayer(view.ctx, px, py, pr, spec, false, this.time, this.x, 0);
   }
 };
 

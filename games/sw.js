@@ -1,6 +1,6 @@
 "use strict";
 
-const CACHE = "games-offline-v14";
+const CACHE = "games-offline-v15";
 const PRECACHE = [
   "/games/",
   "/games/index.html",
@@ -83,6 +83,12 @@ const PRECACHE = [
   "/games/assets/math-gate/marine.png",
   "/games/assets/math-gate/swarmer.png",
   "/games/assets/math-gate/boss.png",
+  "/games/assets/color-runner/bg.jpg",
+  "/games/assets/color-runner/racer.png",
+  "/games/assets/color-runner/orb-blue.png",
+  "/games/assets/color-runner/orb-yellow.png",
+  "/games/assets/color-runner/orb-green.png",
+  "/games/assets/color-runner/orb-red.png",
   "/games/shots/sky-glide.webp",
   "/games/shots/sky-glide-land.webp",
   "/games/shots/spirit-level.webp",

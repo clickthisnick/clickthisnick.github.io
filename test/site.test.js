@@ -3372,6 +3372,16 @@ test("color runner and math gate runner use the shared highway", async function 
   assert.ok(math.includes("marine.png"));
   assert.ok(fs.existsSync(path.join(root, "games/assets/math-gate/bg.jpg")));
   assert.ok(fs.existsSync(path.join(root, "games/assets/math-gate/boss.png")));
+  assert.ok(color.includes("/games/assets/color-runner/"));
+  assert.ok(color.includes("racer.png"));
+  assert.ok(color.includes("orb-blue.png"));
+  assert.ok(color.includes("drawGate"));
+  assert.ok(fs.existsSync(path.join(root, "games/assets/color-runner/bg.jpg")));
+  assert.ok(fs.existsSync(path.join(root, "games/assets/color-runner/racer.png")));
+  assert.ok(fs.existsSync(path.join(root, "games/assets/color-runner/orb-blue.png")));
+  assert.ok(fs.existsSync(path.join(root, "games/assets/color-runner/orb-yellow.png")));
+  assert.ok(fs.existsSync(path.join(root, "games/assets/color-runner/orb-green.png")));
+  assert.ok(fs.existsSync(path.join(root, "games/assets/color-runner/orb-red.png")));
   assert.equal(math.includes("drawBridgeDress"), false);
   assert.equal(color.includes("Game Over"), false);
   assert.equal(math.includes("Game Over"), false);
@@ -3458,11 +3468,17 @@ test("games pages install as an offline app scoped to /games/", function () {
   assert.equal(register.includes("<script"), false);
 
   const worker = read("games/sw.js");
-  assert.ok(worker.includes('const CACHE = "games-offline-v14"'));
+  assert.ok(worker.includes('const CACHE = "games-offline-v15"'));
   assert.ok(worker.includes("/games/assets/math-gate/bg.jpg"));
   assert.ok(worker.includes("/games/assets/math-gate/marine.png"));
   assert.ok(worker.includes("/games/assets/math-gate/swarmer.png"));
   assert.ok(worker.includes("/games/assets/math-gate/boss.png"));
+  assert.ok(worker.includes("/games/assets/color-runner/bg.jpg"));
+  assert.ok(worker.includes("/games/assets/color-runner/racer.png"));
+  assert.ok(worker.includes("/games/assets/color-runner/orb-blue.png"));
+  assert.ok(worker.includes("/games/assets/color-runner/orb-yellow.png"));
+  assert.ok(worker.includes("/games/assets/color-runner/orb-green.png"));
+  assert.ok(worker.includes("/games/assets/color-runner/orb-red.png"));
   assert.ok(worker.includes("ignoreSearch: true"));
   assert.ok(worker.includes("skipWaiting"));
   assert.ok(worker.includes("clients.claim"));
