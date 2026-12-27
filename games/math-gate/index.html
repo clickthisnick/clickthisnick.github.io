@@ -21,11 +21,42 @@ import { PALETTE, halo, rgba } from "/games/shared/theme.js";
 import { rampSpeed, containSpeed } from "/games/shared/tilt.js";
 import { tuningFor } from "/games/shared/tuning.js";
 import { faceFollow, readInputMode } from "/games/shared/face.js";
-import { ROAD, drawHighway, placeOnRoad, BRIDGE_THEME } from "/games/shared/road.js";
+import { ROAD, project } from "/games/shared/road.js";
 
 const tune = tuningFor("math-gate");
 const START_ARMY = 5;
-const MAX_DRAW = 26;
+const MAX_DRAW = 12;
+const ART = { bg: null, marine: null, swarmer: null, boss: null };
+
+function artReady(img) {
+  return !!(img && img.complete && img.naturalWidth > 0);
+}
+
+function loadArt() {
+  const files = { bg: "bg.jpg", marine: "marine.png", swarmer: "swarmer.png", boss: "boss.png" };
+  Object.keys(files).forEach(function (key) {
+    const img = new Image();
+    img.decoding = "async";
+    img.src = "/games/assets/math-gate/" + files[key];
+    img.setAttribute("data-art", "/games/assets/math-gate/" + files[key]);
+    ART[key] = img;
+  });
+}
+
+loadArt();
+window.__mathGateArt = ART;
+
+function drawSprite(ctx, img, x, y, size, rot, flash) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(rot || 0);
+  if (flash) ctx.filter = "brightness(2.8) saturate(0.15)";
+  ctx.drawImage(img, -size / 2, -size * 0.78, size, size);
+  ctx.restore();
+}
+const CONTACT = 1780;
+const SHOT_SPEED = 5200;
+const SHOT_RANGE = 2800;
 
 function applyGate(count, gate) {
   let next = count;
@@ -66,56 +97,132 @@ function makePair(wave) {
   return pair;
 }
 
-function drawRunner(ctx, x, y, s, fill, shade, enemy, time, idx) {
-  const bob = Math.sin((time || 0) * 10 + (idx || 0)) * s * 0.08;
-  const stride = Math.sin((time || 0) * 12 + (idx || 0)) * s * 0.18;
+function drawTrooper(ctx, x, y, s, time, idx, lean, firing, flash) {
+  if (artReady(ART.marine)) {
+    const bob = Math.sin(time * 11 + idx * 0.7) * s * 0.08;
+    drawSprite(ctx, ART.marine, x, y + bob, s * 2.4, lean * 0.16, flash);
+    if (firing) {
+      ctx.fillStyle = "rgba(120, 240, 255, 0.95)";
+      ctx.beginPath();
+      ctx.arc(x + s * 0.55, y - s * 1.15 + bob, s * 0.22, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    return;
+  }
+  const bob = Math.sin(time * 11 + idx * 0.7) * s * 0.07;
+  const stride = Math.sin(time * 13 + idx) * s * 0.16;
+  const tilt = lean * 0.18;
+  ctx.save();
+  ctx.translate(x, y + bob);
+  ctx.rotate(tilt);
   ctx.fillStyle = "rgba(0,0,0,0.28)";
   ctx.beginPath();
-  ctx.ellipse(x, y + s * 0.72, s * 0.46, s * 0.14, 0, 0, Math.PI * 2);
+  ctx.ellipse(0, s * 0.7, s * 0.42, s * 0.12, 0, 0, Math.PI * 2);
   ctx.fill();
-  ctx.strokeStyle = shade;
+  ctx.strokeStyle = "#163a86";
   ctx.lineWidth = Math.max(2, s * 0.12);
   ctx.lineCap = "round";
   ctx.beginPath();
-  ctx.moveTo(x - s * 0.16, y + s * 0.28);
-  ctx.lineTo(x - s * 0.22, y + s * 0.62 + stride);
-  ctx.moveTo(x + s * 0.16, y + s * 0.28);
-  ctx.lineTo(x + s * 0.22, y + s * 0.62 - stride);
+  ctx.moveTo(-s * 0.14, s * 0.22);
+  ctx.lineTo(-s * 0.2, s * 0.58 + stride);
+  ctx.moveTo(s * 0.14, s * 0.22);
+  ctx.lineTo(s * 0.2, s * 0.58 - stride);
   ctx.stroke();
-  ctx.fillStyle = fill;
+  ctx.fillStyle = flash ? "#ffffff" : "#3d8bff";
   ctx.beginPath();
-  ctx.ellipse(x, y + bob, s * 0.4, s * 0.58, 0, 0, Math.PI * 2);
+  ctx.ellipse(0, 0, s * 0.38, s * 0.5, 0, 0, Math.PI * 2);
   ctx.fill();
-  ctx.fillStyle = shade;
-  ctx.fillRect(x - s * 0.34, y - s * 0.08 + bob, s * 0.68, s * 0.16);
-  ctx.fillStyle = fill;
+  ctx.fillStyle = "#1d4fbf";
+  ctx.fillRect(-s * 0.28, -s * 0.08, s * 0.56, s * 0.14);
+  ctx.fillStyle = flash ? "#ffffff" : "#7eb6ff";
   ctx.beginPath();
-  ctx.arc(x, y - s * 0.62 + bob, s * 0.3, 0, Math.PI * 2);
+  ctx.arc(0, -s * 0.58, s * 0.28, 0, Math.PI * 2);
   ctx.fill();
-  ctx.fillStyle = enemy ? "#3a0810" : "#0b2a66";
+  ctx.fillStyle = "#0b2a66";
+  ctx.fillRect(-s * 0.2, -s * 0.66, s * 0.4, s * 0.12);
+  ctx.fillStyle = "#9ef0ff";
+  ctx.fillRect(-s * 0.16, -s * 0.64, s * 0.32, s * 0.06);
+  ctx.strokeStyle = "#d7e7ff";
+  ctx.lineWidth = Math.max(1.5, s * 0.08);
   ctx.beginPath();
-  ctx.arc(x - s * 0.1, y - s * 0.64 + bob, s * 0.06, 0, Math.PI * 2);
-  ctx.arc(x + s * 0.1, y - s * 0.64 + bob, s * 0.06, 0, Math.PI * 2);
-  ctx.fill();
-  if (enemy) {
-    ctx.fillStyle = shade;
+  ctx.moveTo(s * 0.22, -s * 0.02);
+  ctx.lineTo(s * 0.22, -s * 0.42);
+  ctx.stroke();
+  if (firing) {
+    ctx.fillStyle = "#ffe08a";
     ctx.beginPath();
-    ctx.moveTo(x - s * 0.28, y - s * 0.78 + bob);
-    ctx.lineTo(x - s * 0.08, y - s * 1.05 + bob);
-    ctx.lineTo(x, y - s * 0.78 + bob);
-    ctx.lineTo(x + s * 0.08, y - s * 1.05 + bob);
-    ctx.lineTo(x + s * 0.28, y - s * 0.78 + bob);
+    ctx.arc(s * 0.22, -s * 0.5, s * 0.12, 0, Math.PI * 2);
     ctx.fill();
   }
+  ctx.restore();
 }
 
-function drawCrowd(ctx, x, y, count, color, dark, time, enemy) {
+function drawMonster(ctx, x, y, s, time, idx, kind, flash, recoil) {
+  const art = kind === "brute" && artReady(ART.boss) ? ART.boss : ART.swarmer;
+  if (artReady(art)) {
+    const bob = Math.sin(time * 10 + idx) * s * 0.08;
+    const wiggle = Math.sin(time * 8 + idx) * 0.08;
+    drawSprite(ctx, art, x, y + bob - recoil * s * 0.2, s * (kind === "brute" ? 2.8 : 2.5), wiggle, flash);
+    return;
+  }
+  const bob = Math.sin(time * 9 + idx) * s * 0.06;
+  const lunge = Math.sin(time * 7 + idx) * s * 0.05;
+  ctx.save();
+  ctx.translate(x, y + bob - recoil * s * 0.25);
+  ctx.fillStyle = "rgba(0,0,0,0.3)";
+  ctx.beginPath();
+  ctx.ellipse(0, s * 0.72, s * 0.5, s * 0.13, 0, 0, Math.PI * 2);
+  ctx.fill();
+  const fill = flash ? "#ffffff" : kind === "brute" ? "#c81e32" : "#ff4d5e";
+  ctx.fillStyle = fill;
+  if (kind === "brute") {
+    ctx.beginPath();
+    ctx.ellipse(0, s * 0.05, s * 0.52, s * 0.58, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = flash ? "#ffffff" : "#7a1020";
+    ctx.fillRect(-s * 0.46, -s * 0.08, s * 0.92, s * 0.16);
+  } else {
+    ctx.beginPath();
+    ctx.ellipse(0, lunge, s * 0.36, s * 0.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.fillStyle = flash ? "#fff4f4" : "#ff7a86";
+  ctx.beginPath();
+  ctx.arc(0, -s * 0.58, s * 0.3, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = "#3a0810";
+  ctx.beginPath();
+  ctx.moveTo(-s * 0.26, -s * 0.74);
+  ctx.lineTo(-s * 0.1, -s * 1.08);
+  ctx.lineTo(0, -s * 0.74);
+  ctx.lineTo(s * 0.1, -s * 1.08);
+  ctx.lineTo(s * 0.26, -s * 0.74);
+  ctx.fill();
+  ctx.fillStyle = "#ffe14a";
+  ctx.beginPath();
+  ctx.arc(-s * 0.1, -s * 0.6, s * 0.06, 0, Math.PI * 2);
+  ctx.arc(s * 0.1, -s * 0.6, s * 0.06, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawSquad(ctx, x, y, count, time, lean, firing) {
   const n = Math.max(1, Math.min(MAX_DRAW, count));
   const cols = Math.ceil(Math.sqrt(n));
   for (let i = 0; i < n; i++) {
     const cx = (i % cols) - (cols - 1) / 2;
     const cy = Math.floor(i / cols);
-    drawRunner(ctx, x + cx * 15, y + cy * 11, 13, color, dark, enemy, time, i);
+    drawTrooper(ctx, x + cx * 28, y + cy * 18, 18, time, i, lean, firing && i % 2 === 0, false);
+  }
+}
+
+function drawHorde(ctx, x, y, count, time, flash, recoil) {
+  const n = Math.max(1, Math.min(6, count));
+  const cols = Math.ceil(Math.sqrt(n));
+  for (let i = 0; i < n; i++) {
+    const cx = (i % cols) - (cols - 1) / 2;
+    const cy = Math.floor(i / cols);
+    drawMonster(ctx, x + cx * 34, y + cy * 20, 22, time, i, "swarmer", flash, recoil);
   }
 }
 
@@ -133,71 +240,141 @@ function badge(ctx, x, y, text, fill) {
   ctx.fillText(text, x, y + 1);
 }
 
-function drawMathGate(ctx, p, gate, side, time) {
+function hpBar(ctx, x, y, w, hp, max, fill) {
+  const width = Math.max(36, w);
+  ctx.fillStyle = "rgba(8, 10, 22, 0.72)";
+  ctx.fillRect(x - width / 2, y, width, 8);
+  ctx.fillStyle = fill;
+  ctx.fillRect(x - width / 2, y, width * Math.max(0, hp / Math.max(1, max)), 8);
+  ctx.strokeStyle = "rgba(255,255,255,0.7)";
+  ctx.lineWidth = 1;
+  ctx.strokeRect(x - width / 2, y, width, 8);
+}
+
+function drawMathGate(ctx, p, gate, side, time, aimed) {
   if (!p) return;
   const good = goodGate(gate);
-  const hex = good ? "#2f8cff" : "#ff3b4e";
-  const hw = Math.min(p.w * 0.48, 210);
-  const hh = Math.max(18, Math.min(p.w * 0.22, 64));
-  const cx = p.x + (side === "left" ? -p.w * 0.5 : p.w * 0.5);
-  ctx.fillStyle = rgba(hex, 0.32);
+  const hex = good ? "#2ee6ff" : "#ff4d3a";
+  const glow = good ? "#7af0ff" : "#ffb15a";
+  const hw = Math.min(p.w * 0.46, 200);
+  const hh = Math.max(22, Math.min(p.w * 0.24, 70));
+  const cx = p.x + (side === "left" ? -p.w * 0.48 : p.w * 0.48);
+  ctx.save();
+  ctx.fillStyle = "#1a2736";
+  ctx.fillRect(cx - hw - 8, p.y - hh - 6, 8, hh + 12);
+  ctx.fillRect(cx + hw, p.y - hh - 6, 8, hh + 12);
+  ctx.fillStyle = glow;
+  ctx.fillRect(cx - hw - 6, p.y - hh - 2, 4, hh + 4);
+  ctx.fillRect(cx + hw + 2, p.y - hh - 2, 4, hh + 4);
+  ctx.shadowColor = glow;
+  ctx.shadowBlur = aimed ? 22 : 12;
+  ctx.fillStyle = rgba(hex, aimed ? 0.46 : 0.3);
   ctx.fillRect(cx - hw, p.y - hh, hw * 2, hh);
-  ctx.strokeStyle = "#dfe7f2";
-  ctx.lineWidth = 4;
+  ctx.shadowBlur = 0;
+  ctx.strokeStyle = "#e8eef8";
+  ctx.lineWidth = aimed ? 5 : 3;
   ctx.strokeRect(cx - hw, p.y - hh, hw * 2, hh);
   ctx.strokeStyle = hex;
   ctx.lineWidth = 2;
-  ctx.strokeRect(cx - hw + 3, p.y - hh + 3, hw * 2 - 6, hh - 6);
-  ctx.fillStyle = "rgba(255,255,255," + (0.18 + 0.16 * Math.sin(time * 6 + cx)) + ")";
-  ctx.fillRect(cx - hw + 6, p.y - hh + 5, hw * 0.7, 4);
+  ctx.strokeRect(cx - hw + 4, p.y - hh + 4, hw * 2 - 8, hh - 8);
+  ctx.fillStyle = "rgba(255,255,255," + (0.16 + 0.14 * Math.sin(time * 6 + cx)) + ")";
+  ctx.fillRect(cx - hw + 8, p.y - hh + 6, hw * 0.55, 4);
   ctx.fillStyle = "#ffffff";
-  ctx.font = "800 " + Math.max(16, Math.min(28, Math.round(p.w * 0.14))) + "px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
+  ctx.font = "800 " + Math.max(18, Math.min(32, Math.round(p.w * 0.16))) + "px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.fillText(gateLabel(gate), cx, p.y - hh * 0.48);
+  ctx.fillText(gateLabel(gate), cx, p.y - hh * 0.46);
+  ctx.restore();
 }
 
 function drawBoss(ctx, x, y, s, hp, max, time, flash) {
   const body = 28 * s;
-  const bob = Math.sin((time || 0) * 8) * body * 0.04;
-  const headY = y - body * 0.62 + bob;
-  const hornBase = headY - body * 0.22;
-  const hornTip = headY - body * 0.62;
-  halo(ctx, x, y - body * 0.2, body * 2.4, PALETTE.red, 0.45);
-  ctx.fillStyle = "rgba(0,0,0,0.3)";
-  ctx.beginPath();
-  ctx.ellipse(x, y + body * 0.72, body * 0.7, body * 0.16, 0, 0, Math.PI * 2);
-  ctx.fill();
-  const fill = flash ? "#ffffff" : "#ff3b4e";
-  drawRunner(ctx, x, y, body, fill, "#7a1020", false, time, 0);
-  ctx.fillStyle = "#2a0610";
-  ctx.beginPath();
-  ctx.moveTo(x - body * 0.34, hornBase);
-  ctx.lineTo(x - body * 0.18, hornTip);
-  ctx.lineTo(x - body * 0.04, hornBase);
-  ctx.lineTo(x + body * 0.04, hornBase);
-  ctx.lineTo(x + body * 0.18, hornTip);
-  ctx.lineTo(x + body * 0.34, hornBase);
-  ctx.closePath();
-  ctx.fill();
-  ctx.fillStyle = "#ffe14a";
-  ctx.beginPath();
-  ctx.arc(x - body * 0.12, headY, body * 0.07, 0, Math.PI * 2);
-  ctx.arc(x + body * 0.12, headY, body * 0.07, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = "#3a0810";
-  ctx.beginPath();
-  ctx.arc(x - body * 0.12, headY, body * 0.03, 0, Math.PI * 2);
-  ctx.arc(x + body * 0.12, headY, body * 0.03, 0, Math.PI * 2);
-  ctx.fill();
-  const badgeY = hornTip - 20;
+  const pulse = 1 + Math.sin(time * 5) * 0.04;
+  halo(ctx, x, y - body * 0.2, body * 2.6, PALETTE.red, 0.4);
+  if (artReady(ART.boss)) drawSprite(ctx, ART.boss, x, y, body * 2.5 * pulse, 0, flash);
+  else drawMonster(ctx, x, y, body, time, 0, "brute", flash, 0);
+  const badgeY = y - body * 1.7;
   badge(ctx, x, badgeY, String(Math.max(0, hp)), "#c81e32");
-  const bw = Math.min(220, body * 4.2);
-  const barY = badgeY - 24;
-  ctx.fillStyle = "rgba(10,12,24,0.55)";
-  ctx.fillRect(x - bw / 2, barY, bw, 10);
-  ctx.fillStyle = PALETTE.red;
-  ctx.fillRect(x - bw / 2, barY, bw * (hp / Math.max(1, max)), 10);
+  hpBar(ctx, x, badgeY - 22, Math.min(110, Math.max(56, body * 2.6)), hp, max, PALETTE.red);
+}
+
+function deckCamera(playerZ, playerX) {
+  return {
+    x: playerX * ROAD.roadW * 0.18,
+    y: ROAD.camH,
+    z: playerZ,
+    depth: ROAD.camD
+  };
+}
+
+function placeDeck(wxNorm, wz, cam, w, h) {
+  return project(wxNorm * ROAD.roadW, 0, wz, cam, w, h);
+}
+
+function drawDeck(ctx, view, playerZ, playerX) {
+  const w = view.w;
+  const h = view.h;
+  const cam = deckCamera(playerZ, playerX);
+  if (artReady(ART.bg)) {
+    const img = ART.bg;
+    const scale = Math.max(w / img.naturalWidth, h / img.naturalHeight);
+    const dw = img.naturalWidth * scale;
+    const dh = img.naturalHeight * scale;
+    ctx.drawImage(img, (w - dw) / 2, 0, dw, dh);
+  } else {
+    const sky = ctx.createLinearGradient(0, 0, 0, h);
+    sky.addColorStop(0, "#070b16");
+    sky.addColorStop(0.42, "#122033");
+    sky.addColorStop(1, "#0b1422");
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, w, h);
+  }
+
+  const base = Math.floor(playerZ / ROAD.segLen);
+  for (let n = ROAD.draw; n >= 0; n--) {
+    const z1 = (base + n) * ROAD.segLen;
+    const z2 = z1 + ROAD.segLen;
+    const p1 = project(0, 0, z1, cam, w, h);
+    const p2 = project(0, 0, z2, cam, w, h);
+    if (!p1 || !p2) continue;
+    const deck = n % 2 === 0 ? "rgba(16, 28, 42, 0.62)" : "rgba(12, 22, 34, 0.5)";
+    ctx.fillStyle = deck;
+    ctx.beginPath();
+    ctx.moveTo(p1.x - p1.w, p1.y);
+    ctx.lineTo(p1.x + p1.w, p1.y);
+    ctx.lineTo(p2.x + p2.w, p2.y);
+    ctx.lineTo(p2.x - p2.w, p2.y);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = "rgba(92, 225, 255, 0.85)";
+    ctx.lineWidth = Math.max(1.5, p1.w * 0.025);
+    ctx.beginPath();
+    ctx.moveTo(p1.x - p1.w * 1.02, p1.y);
+    ctx.lineTo(p2.x - p2.w * 1.02, p2.y);
+    ctx.moveTo(p1.x + p1.w * 1.02, p1.y);
+    ctx.lineTo(p2.x + p2.w * 1.02, p2.y);
+    ctx.stroke();
+    if (n % 2 === 0) {
+      ctx.strokeStyle = "rgba(210, 236, 255, 0.55)";
+      ctx.lineWidth = Math.max(1, p1.w * 0.012);
+      ctx.beginPath();
+      ctx.moveTo(p1.x, p1.y);
+      ctx.lineTo(p2.x, p2.y);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = "rgba(255,255,255,0.06)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(p1.x - p1.w, p1.y);
+    ctx.lineTo(p1.x + p1.w, p1.y);
+    ctx.stroke();
+  }
+  const fog = ctx.createLinearGradient(0, h * 0.28, 0, h * 0.5);
+  fog.addColorStop(0, "rgba(8, 14, 26, 0.55)");
+  fog.addColorStop(1, "rgba(8, 14, 26, 0)");
+  ctx.fillStyle = fog;
+  ctx.fillRect(0, h * 0.28, w, h * 0.22);
+  return cam;
 }
 
 const game = {
@@ -216,11 +393,19 @@ const game = {
   nextFoe: 0,
   pairs: [],
   foes: [],
+  shots: [],
   boss: null,
   clash: null,
   invuln: 0,
   celebrate: 0,
   knock: 0,
+  fireCd: 0,
+  muzzle: 0,
+  banner: 0,
+  bannerText: "",
+  bossWarned: false,
+  notes: [],
+  lastContact: null,
   begin: function () {
     this.x = 0;
     this.vx = 0;
@@ -237,11 +422,19 @@ const game = {
     this.nextFoe = 4000;
     this.pairs = [];
     this.foes = [];
+    this.shots = [];
     this.boss = null;
     this.clash = null;
     this.invuln = 0;
     this.celebrate = 0;
     this.knock = 0;
+    this.fireCd = 0;
+    this.muzzle = 0;
+    this.banner = 0;
+    this.bannerText = "";
+    this.bossWarned = false;
+    this.notes = [];
+    this.lastContact = null;
     this.spawnAhead();
   },
   spawnAhead: function () {
@@ -250,32 +443,146 @@ const game = {
     while (this.nextPair < horizon && this.pairsInWave < 5) {
       this.pairs.push(Object.assign({ z: this.nextPair, hit: false }, makePair(this.wave)));
       this.pairsInWave += 1;
-      this.nextPair += 3400;
-      if (this.nextFoe < this.nextPair - 400) {
-        this.foes.push({
-          z: this.nextFoe,
-          x: (Math.random() < 0.5 ? -0.4 : 0.4),
-          count: 4 + this.wave * 2 + Math.floor(Math.random() * 5),
-          hit: false
-        });
-        this.nextFoe += 2800;
-      }
+      const foeZ = this.nextPair + 2400;
+      const count = 4 + this.wave * 2 + Math.floor(Math.random() * 5);
+      this.foes.push({
+        z: foeZ,
+        x: (Math.random() < 0.5 ? -0.4 : 0.4),
+        count: count,
+        hp: count,
+        max: count,
+        hit: false,
+        flash: 0,
+        recoil: 0
+      });
+      this.nextPair += 5200;
     }
     if (this.pairsInWave >= 5 && !this.boss) {
-      this.boss = { z: this.nextPair + 400, hp: 18 + this.wave * 10, max: 18 + this.wave * 10, hit: false, flash: 0 };
+      const hp = 18 + this.wave * 10;
+      this.boss = { z: this.nextPair + 1600, hp: hp, max: hp, hit: false, flash: 0, recoil: 0 };
+      this.bossWarned = false;
     }
   },
   refill: function (view, x, y) {
     this.army = START_ARMY;
     this.invuln = 1.1;
-    view.add(-20, x, y);
-    view.fx.pop(x, y - 28, "SQUAD DOWN", PALETTE.amber);
+    view.set(Math.max(0, view.score - 20));
+    view.fx.hit();
+    this.note("SQUAD DOWN", x, y - 36, PALETTE.amber);
+  },
+  note: function (text, x, y, color) {
+    const kept = [];
+    for (let i = 0; i < this.notes.length; i++) {
+      const note = this.notes[i];
+      if (note.life < 0.45 && Math.abs(note.y - y) < 36) continue;
+      kept.push(note);
+    }
+    this.notes = kept;
+    const slot = this.notes.length % 3;
+    this.notes.push({ text: String(text), x: x + (slot - 1) * 42, y: y, color: color || "#ffffff", life: 0 });
+    if (this.notes.length > 4) this.notes.shift();
+  },
+  targetAhead: function () {
+    let best = null;
+    for (let i = 0; i < this.foes.length; i++) {
+      const foe = this.foes[i];
+      if (foe.hit || foe.hp <= 0) continue;
+      const gap = foe.z - this.z;
+      if (gap <= CONTACT || gap > SHOT_RANGE) continue;
+      if (Math.abs(foe.x - this.x) > 0.62) continue;
+      if (!best || foe.z < best.z) best = foe;
+    }
+    if (this.boss && !this.boss.hit) {
+      const gap = this.boss.z - this.z;
+      if (gap > CONTACT && gap <= SHOT_RANGE && (!best || this.boss.z < best.z)) return this.boss;
+    }
+    return best;
+  },
+  fire: function (view) {
+    const target = this.targetAhead();
+    if (!target || this.army <= 0) return;
+    const volley = Math.max(1, Math.min(4, Math.ceil(this.army / 6)));
+    for (let i = 0; i < volley; i++) {
+      this.shots.push({
+        z: this.z + CONTACT - 60,
+        x: this.x + (i - (volley - 1) / 2) * 0.04,
+        tx: target.x == null ? 0 : target.x
+      });
+    }
+    this.muzzle = 0.08;
+    this.fireCd = Math.max(0.09, 0.2 - this.army * 0.003);
+  },
+  hurtTarget: function (view, target, px, py) {
+    target.hp -= 1;
+    target.flash = 0.1;
+    target.recoil = 1;
+    if (target.count != null) target.count = Math.max(0, target.hp);
+    view.fx.burst(px, py, "#ffe08a", 4);
+    if (target.hp <= 0) {
+      target.hit = true;
+      view.fx.burst(px, py, PALETTE.red, 14);
+      view.play("shatter");
+      if (target === this.boss) this.finishBoss(view);
+      else {
+        const gain = 12 + this.wave * 2;
+        view.set(view.score + gain);
+        this.note("+" + gain, px + 54, py - 120, PALETTE.cyan);
+      }
+    }
+  },
+  finishBoss: function (view) {
+    if (!this.boss) return;
+    this.bosses += 1;
+    this.army = Math.max(this.army, START_ARMY + this.wave * 2);
+    this.peak = Math.max(this.peak, this.army);
+    view.set(view.score + 40 + this.wave * 10);
+    this.note("BOSS DOWN", view.w / 2, view.h * 0.42, PALETTE.amber);
+    view.play("fanfare");
+    view.fx.burst(view.w / 2, view.h * 0.4, PALETTE.amber, 22);
+    this.celebrate = 1.1;
+    this.wave += 1;
+    this.pairsInWave = 0;
+    this.nextPair = this.z + 1800;
+    this.nextFoe = this.z + 2600;
+    this.boss.hit = true;
+    this.boss = null;
+    this.banner = 1.2;
+    this.bannerText = "WAVE " + this.wave;
+  },
+  resolveContact: function (view, target, px, py) {
+    const gap = target.z - this.z;
+    const armyBefore = this.army;
+    const hpBefore = target.hp;
+    const traded = Math.min(this.army, Math.max(0, target.hp));
+    this.army -= traded;
+    target.hp -= traded;
+    if (target.count != null) target.count = Math.max(0, target.hp);
+    target.hit = target.hp <= 0 || target !== this.boss;
+    this.lastContact = {
+      gap: gap,
+      armyBefore: armyBefore,
+      armyAfter: this.army,
+      hpBefore: hpBefore,
+      hpAfter: target.hp
+    };
+    this.knock = 1;
+    view.fx.hit();
+    view.fx.burst(px, py - 8, PALETTE.red, 12);
+    view.play("clash");
+    if (traded > 0) this.note("\u2212" + traded, px, py - 48, PALETTE.red);
+    if (target === this.boss) {
+      if (target.hp <= 0) this.finishBoss(view);
+    } else if (this.army > 0) {
+      const gain = 8 + this.wave;
+      view.set(view.score + gain);
+    }
+    if (this.army <= 0) this.refill(view, px, py);
   },
   step: function (view) {
     const dt = view.dt;
     this.time += dt;
     const heat = Math.min(1, this.time / 90);
-    this.speed = (this.clash ? 420 : 1500 + heat * 620);
+    this.speed = 1500 + heat * 620;
     if (this.celebrate > 0) {
       this.celebrate -= dt;
       this.speed = 900;
@@ -292,155 +599,200 @@ const game = {
     }
     this.invuln = Math.max(0, this.invuln - dt);
     this.knock = Math.max(0, this.knock - dt * 3);
-    if (this.boss) this.boss.flash = Math.max(0, (this.boss.flash || 0) - dt);
+    this.muzzle = Math.max(0, this.muzzle - dt);
+    this.banner = Math.max(0, this.banner - dt);
+    this.fireCd = Math.max(0, this.fireCd - dt);
+    if (this.boss) {
+      this.boss.flash = Math.max(0, (this.boss.flash || 0) - dt);
+      this.boss.recoil = Math.max(0, (this.boss.recoil || 0) - dt * 4);
+    }
+    for (let i = 0; i < this.foes.length; i++) {
+      this.foes[i].flash = Math.max(0, (this.foes[i].flash || 0) - dt);
+      this.foes[i].recoil = Math.max(0, (this.foes[i].recoil || 0) - dt * 4);
+    }
     this.spawnAhead();
+    if (this.fireCd <= 0) this.fire(view);
     if (view.audio && view.audio.drive) {
       const bossNear = this.boss && this.boss.z - this.z < 5200;
       view.audio.drive(dt, "math-gate", bossNear ? 0.9 : 0.25 + heat * 0.3);
     }
 
-    const highway = drawHighway(view.ctx, view, this.z, this.x, BRIDGE_THEME);
     const ctx = view.ctx;
+    const cam = drawDeck(ctx, view, this.z, this.x);
+    if (this.boss && !this.boss.hit && !this.bossWarned && this.boss.z - this.z < 5200) {
+      this.bossWarned = true;
+      this.banner = 1.5;
+      this.bannerText = "BOSS " + this.wave;
+    }
+    for (let n = this.notes.length - 1; n >= 0; n--) {
+      this.notes[n].life += dt;
+      if (this.notes[n].life >= 0.65) this.notes.splice(n, 1);
+    }
     const px = Math.max(48, Math.min(view.w - 48, view.w / 2 + this.x * view.w * 0.28 + this.knock * 10));
     const py = view.h - Math.max(96, view.h * 0.16);
 
-    if (this.clash) {
-      this.clash.tick -= dt;
-      if (this.clash.tick <= 0) {
-        this.clash.tick = 0.045;
-        this.knock = 1;
-        if (this.clash.kind === "foe") {
-          if (this.army > 0 && this.clash.foe.count > 0) {
-            this.army -= 1;
-            this.clash.foe.count -= 1;
-            view.fx.burst(px, py - 10, PALETTE.red, 5);
-            view.play("clash");
-          }
-          if (this.army <= 0 || this.clash.foe.count <= 0) {
-            if (this.clash.foe.count <= 0 && this.army > 0) {
-              view.add(12 + this.wave * 2, px, py, PALETTE.cyan);
-            }
-            this.clash.foe.hit = true;
-            this.clash = null;
-            if (this.army <= 0) this.refill(view, px, py);
-          }
-        } else if (this.clash.kind === "boss") {
-          if (this.army > 0 && this.boss && this.boss.hp > 0) {
-            this.army -= 1;
-            this.boss.hp -= 1;
-            this.boss.flash = 0.08;
-            view.fx.burst(view.w / 2, view.h * 0.46, PALETTE.red, 6);
-            view.play("clash");
-          }
-          if (!this.boss || this.boss.hp <= 0 || this.army <= 0) {
-            if (this.boss && this.boss.hp <= 0) {
-              this.bosses += 1;
-              this.army = Math.max(this.army, START_ARMY + this.wave * 2);
-              this.peak = Math.max(this.peak, this.army);
-              view.add(40 + this.wave * 10, view.w / 2, view.h * 0.42, PALETTE.amber);
-              view.play("fanfare");
-              view.fx.burst(view.w / 2, view.h * 0.4, PALETTE.amber, 22);
-              this.celebrate = 1.1;
-              this.wave += 1;
-              this.pairsInWave = 0;
-              this.nextPair = this.z + 1800;
-              this.nextFoe = this.z + 2600;
-              this.boss.hit = true;
-              this.boss = null;
-            }
-            this.clash = null;
-            if (this.army <= 0) this.refill(view, px, py);
-          }
+    for (let s = this.shots.length - 1; s >= 0; s--) {
+      const shot = this.shots[s];
+      shot.z += SHOT_SPEED * dt;
+      shot.x += ((shot.tx || 0) - shot.x) * Math.min(1, dt * 6);
+      let spent = shot.z > this.z + SHOT_RANGE;
+      const target = this.targetAhead();
+      if (!spent && target && shot.z >= target.z - 40 && shot.z <= target.z + 160) {
+        const aim = target.x == null ? 0 : target.x;
+        if (Math.abs(shot.x - aim) < 0.5) {
+          const p = placeDeck(aim, target.z, cam, view.w, view.h);
+          this.hurtTarget(view, target, p ? p.x : px, p ? p.y - 20 : py - 80);
+          spent = true;
         }
       }
+      if (spent) this.shots.splice(s, 1);
     }
 
+    let drawnPairs = 0;
+    const upcoming = this.pairs.filter(function (pair) { return !pair.hit && pair.z > game.z + CONTACT - 40; }).sort(function (a, b) { return a.z - b.z; });
     for (let i = 0; i < this.pairs.length; i++) {
       const pair = this.pairs[i];
-      if (!pair.hit && this.z >= pair.z - 40) {
+      if (!pair.hit && this.z >= pair.z - CONTACT) {
         pair.hit = true;
         const gate = this.x < -0.04 ? pair.left : pair.right;
         const before = this.army;
         this.army = applyGate(this.army, gate);
         this.peak = Math.max(this.peak, this.army);
         this.gatesTaken += 1;
+        const label = gateLabel(gate) + (gate.op === "mul" ? "!" : "");
         view.fx.burst(px, py - 20, goodGate(gate) ? PALETTE.cyan : PALETTE.red, 16);
-        view.fx.pop(px, py - 118, String(this.army), goodGate(gate) ? PALETTE.cyan : PALETTE.red, 1.2);
+        this.note(label, px + 48, py - 150, goodGate(gate) ? PALETTE.cyan : PALETTE.red);
         if (this.army > before) {
           view.play("shatter");
-          view.add(8 + (this.army - before), px, py - 96, PALETTE.cyan);
-          if (this.gatesTaken > 0 && this.gatesTaken % 5 === 0) view.fx.pop(px, py - 140, "WAVE " + this.wave, PALETTE.amber, 1.1);
-        } else if (this.army < before) view.add(-8, px, py - 96);
-        else view.boost(px, py - 96, PALETTE.cyan);
+          view.set(view.score + 8 + (this.army - before));
+        } else if (this.army < before) view.set(Math.max(0, view.score - 8));
         if (this.army <= 0) this.refill(view, px, py);
       }
-      if (!pair.hit && pair.z > this.z + 640) {
-        const p = placeOnRoad(0, pair.z, this.z, highway, view.w, view.h);
-        if (p && p.y < py - 36) {
-          drawMathGate(ctx, p, pair.left, "left", this.time);
-          drawMathGate(ctx, p, pair.right, "right", this.time);
-        }
+    }
+    let gateY = -999;
+    for (let u = 0; u < upcoming.length && drawnPairs < 1; u++) {
+      const pair = upcoming[u];
+      const p = placeDeck(0, pair.z, cam, view.w, view.h);
+      if (p && p.y < py - 36) {
+        const aimLeft = this.x < -0.04;
+        drawMathGate(ctx, p, pair.left, "left", this.time, aimLeft);
+        drawMathGate(ctx, p, pair.right, "right", this.time, !aimLeft);
+        gateY = p.y;
+        drawnPairs += 1;
       }
     }
 
-    for (let f = 0; f < this.foes.length; f++) {
-      const foe = this.foes[f];
-      if (!foe.hit && !this.clash && this.z >= foe.z - 70 && Math.abs(this.x - foe.x) < 0.55) {
-        this.clash = { kind: "foe", foe: foe, tick: 0 };
+    let drewFoe = false;
+    const foeOrder = this.foes.slice().sort(function (a, b) { return a.z - b.z; });
+    for (let f = 0; f < foeOrder.length; f++) {
+      const foe = foeOrder[f];
+      if (!foe.hit && foe.hp > 0 && foe.z - this.z <= CONTACT && foe.z >= this.z - 30 && Math.abs(this.x - foe.x) < 0.55 && this.invuln <= 0) {
+        this.resolveContact(view, foe, px, py);
       }
-      if (!foe.hit && foe.z > this.z + 520) {
-        const p = placeOnRoad(foe.x, foe.z, this.z, highway, view.w, view.h);
-        if (p && p.y < py - 28) {
-          const s = Math.max(0.55, Math.min(1.35, p.w / 180));
+      if (!drewFoe && !foe.hit && foe.hp > 0 && foe.z - this.z > CONTACT) {
+        const p = placeDeck(foe.x, foe.z, cam, view.w, view.h);
+        if (p && p.y < py - 36 && p.y > view.h * 0.28 && Math.abs(p.y - gateY) > 88) {
+          const s = Math.max(0.38, Math.min(1.05, p.w / 240));
           ctx.save();
           ctx.translate(p.x, p.y - 8);
           ctx.scale(s, s);
-          drawCrowd(ctx, 0, 0, foe.count, "#ff4d5e", "#8a1824", this.time, true);
-          badge(ctx, 0, -46, String(foe.count), "#c81e32");
+          drawHorde(ctx, 0, 0, Math.max(1, foe.hp), this.time, foe.flash > 0, foe.recoil || 0);
+          badge(ctx, 0, -52, String(foe.hp), "#c81e32");
+          hpBar(ctx, 0, -78, 70, foe.hp, foe.max, "#ff5a4a");
           ctx.restore();
+          drewFoe = true;
         }
       }
     }
 
     if (this.boss && !this.boss.hit) {
-      if (!this.clash && this.z >= this.boss.z - 90) this.clash = { kind: "boss", tick: 0 };
-      const p = placeOnRoad(0, this.boss.z, this.z, highway, view.w, view.h);
-      if (p && this.boss.z > this.z + 480) {
-        const s = Math.max(1.15, Math.min(2.2, p.w / 90));
-        drawBoss(ctx, p.x, p.y - 18, s, this.boss.hp, this.boss.max, this.time, this.boss.flash > 0);
+      if (this.boss.z - this.z <= CONTACT && this.boss.z >= this.z - 30 && this.invuln <= 0) {
+        this.resolveContact(view, this.boss, px, py);
+      }
+      const p = placeDeck(0, this.boss.z, cam, view.w, view.h);
+      if (p && this.boss && this.boss.z - this.z > CONTACT && this.boss.z - this.z < 7000) {
+        const pixel = Math.max(28, Math.min(96, p.w * 0.34));
+        drawBoss(ctx, p.x, p.y - 18, pixel / 28, this.boss.hp, this.boss.max, this.time, this.boss.flash > 0);
       }
     }
 
-    this.pairs = this.pairs.filter(function (pair) { return pair.z > game.z - 200; });
-    this.foes = this.foes.filter(function (foe) { return foe.z > game.z - 200 && !foe.hit; });
+    for (let b = 0; b < this.shots.length; b++) {
+      const shot = this.shots[b];
+      const p = placeDeck(shot.x, shot.z, cam, view.w, view.h);
+      if (!p || p.y > py - 28 || p.y < 70) continue;
+      ctx.strokeStyle = "#9ef6ff";
+      ctx.shadowColor = "#5ce1ff";
+      ctx.shadowBlur = 12;
+      ctx.lineWidth = Math.max(2, p.w * 0.012);
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y + 8);
+      ctx.lineTo(p.x, p.y - 16);
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+    }
 
-    ctx.fillStyle = "rgba(10, 12, 24, 0.45)";
-    ctx.fillRect(view.w / 2 - 70, view.safe + 6, 140, 28);
+    this.pairs = this.pairs.filter(function (pair) { return pair.z > game.z - 200; });
+    this.foes = this.foes.filter(function (foe) { return foe.z - game.z > CONTACT - 30 && !foe.hit; });
+    this.shots = this.shots.filter(function (shot) { return shot.z < game.z + SHOT_RANGE + 200; });
+
+    const waveW = Math.min(168, view.w * 0.42);
+    ctx.fillStyle = "rgba(8, 12, 24, 0.62)";
+    ctx.fillRect(12, view.safe + 8, waveW, 34);
     ctx.fillStyle = "#ffffff";
-    ctx.font = "800 16px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
-    ctx.textAlign = "center";
+    ctx.font = "800 14px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
+    ctx.textAlign = "left";
     ctx.textBaseline = "middle";
     const bossNear = this.boss && this.boss.z - this.z < 5200;
-    ctx.fillText(bossNear ? "BOSS " + this.wave : "WAVE " + this.wave, view.w / 2, view.safe + 20);
+    ctx.fillText(bossNear ? "BOSS " + this.wave : "WAVE " + this.wave, 22, view.safe + 20);
+    ctx.fillStyle = "rgba(255,255,255,0.18)";
+    ctx.fillRect(22, view.safe + 30, waveW - 20, 6);
+    ctx.fillStyle = "#5ce1ff";
+    ctx.fillRect(22, view.safe + 30, (waveW - 20) * Math.min(1, this.pairsInWave / 5), 6);
+
+    if (this.banner > 0) {
+      ctx.fillStyle = "rgba(8, 12, 24, 0.55)";
+      ctx.fillRect(view.w / 2 - 78, view.h * 0.28, 156, 32);
+      ctx.fillStyle = PALETTE.amber;
+      ctx.font = "800 18px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(this.bannerText, view.w / 2, view.h * 0.28 + 16);
+    }
 
     if (this.invuln > 0 && Math.floor(this.invuln * 14) % 2 === 0) ctx.globalAlpha = 0.55;
-    drawCrowd(ctx, px, py, this.army, "#3d8bff", "#163a86", this.time, false);
+    drawSquad(ctx, px, py, this.army, this.time, Math.max(-1, Math.min(1, this.vx || (this.x * 0.4))), this.muzzle > 0);
     ctx.globalAlpha = 1;
-    badge(ctx, px, py - 58, String(this.army), "#1d5fd1");
+    badge(ctx, px, py - 108, String(this.army), "#1d5fd1");
+    hpBar(ctx, px, py - 132, 78, this.army, Math.max(this.peak, this.army), "#3d8bff");
+    for (let i = 0; i < this.notes.length; i++) {
+      const note = this.notes[i];
+      const t = note.life / 0.65;
+      ctx.globalAlpha = t < 0.7 ? 1 : 1 - (t - 0.7) / 0.3;
+      ctx.font = "800 22px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = "rgba(7, 7, 19, 0.85)";
+      const ny = note.y - 42 * t;
+      ctx.strokeText(note.text, note.x, ny);
+      ctx.fillStyle = note.color;
+      ctx.fillText(note.text, note.x, ny);
+      ctx.globalAlpha = 1;
+    }
     if (this.celebrate > 0) {
       ctx.fillStyle = PALETTE.amber;
       ctx.font = "800 28px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
+      ctx.textAlign = "center";
       ctx.fillText("BOSS DOWN", view.w / 2, view.h * 0.34);
     }
   },
   preview: function (view) {
     this.z = (this.z || 400) + (view.dt || 0) * 1500;
     this.x = Math.sin(this.z * 0.001) * 0.3;
-    drawHighway(view.ctx, view, this.z, this.x, BRIDGE_THEME);
+    drawDeck(view.ctx, view, this.z, this.x);
     const px = Math.max(48, Math.min(view.w - 48, view.w / 2 + this.x * view.w * 0.28));
     const py = view.h - Math.max(96, view.h * 0.16);
-    drawCrowd(view.ctx, px, py, START_ARMY, "#3d8bff", "#163a86", this.z * 0.01, false);
-    badge(view.ctx, px, py - 58, String(START_ARMY), "#1d5fd1");
+    drawSquad(view.ctx, px, py, START_ARMY, this.z * 0.01, this.x, Math.floor(this.z / 180) % 2 === 0);
+    badge(view.ctx, px, py - 62, String(START_ARMY), "#1d5fd1");
   }
 };
 

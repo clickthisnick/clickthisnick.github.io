@@ -3364,6 +3364,15 @@ test("color runner and math gate runner use the shared highway", async function 
   assert.ok(math.includes('view.audio.drive(dt, "math-gate"'));
   assert.ok(color.includes("STREAK"));
   assert.ok(math.includes("drawBoss"));
+  assert.ok(math.includes("resolveContact"));
+  assert.ok(math.includes("SHOT_SPEED"));
+  assert.ok(math.includes("CONTACT"));
+  assert.ok(math.includes("drawDeck"));
+  assert.ok(math.includes("/games/assets/math-gate/"));
+  assert.ok(math.includes("marine.png"));
+  assert.ok(fs.existsSync(path.join(root, "games/assets/math-gate/bg.jpg")));
+  assert.ok(fs.existsSync(path.join(root, "games/assets/math-gate/boss.png")));
+  assert.equal(math.includes("drawBridgeDress"), false);
   assert.equal(color.includes("Game Over"), false);
   assert.equal(math.includes("Game Over"), false);
   const index = read("games/index.html");
@@ -3428,7 +3437,7 @@ test("games pages install as an offline app scoped to /games/", function () {
 
   const pages = ["games/index.html"];
   for (const entry of fs.readdirSync(path.join(root, "games"), { withFileTypes: true })) {
-    if (!entry.isDirectory() || entry.name === "shared" || entry.name === "shots") continue;
+    if (!entry.isDirectory() || entry.name === "shared" || entry.name === "shots" || entry.name === "assets") continue;
     pages.push("games/" + entry.name + "/index.html");
   }
   assert.ok(pages.length >= 15);
@@ -3449,7 +3458,11 @@ test("games pages install as an offline app scoped to /games/", function () {
   assert.equal(register.includes("<script"), false);
 
   const worker = read("games/sw.js");
-  assert.ok(worker.includes('const CACHE = "games-offline-v11"'));
+  assert.ok(worker.includes('const CACHE = "games-offline-v14"'));
+  assert.ok(worker.includes("/games/assets/math-gate/bg.jpg"));
+  assert.ok(worker.includes("/games/assets/math-gate/marine.png"));
+  assert.ok(worker.includes("/games/assets/math-gate/swarmer.png"));
+  assert.ok(worker.includes("/games/assets/math-gate/boss.png"));
   assert.ok(worker.includes("ignoreSearch: true"));
   assert.ok(worker.includes("skipWaiting"));
   assert.ok(worker.includes("clients.claim"));
