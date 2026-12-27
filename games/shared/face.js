@@ -9,10 +9,10 @@
 
 export const INPUT_MODE_KEY = "games.settings.inputMode";
 export const LATERAL_GAMES = [
-  "basket-catch",
-  "sky-glide",
-  "color-runner",
   "math-gate",
+  "color-runner",
+  "sky-glide",
+  "basket-catch",
   "stacker"
 ];
 
