@@ -3387,7 +3387,12 @@ test("color runner and math gate runner use the shared highway", async function 
   assert.ok(color.includes("racer.png"));
   assert.ok(color.includes("orb-blue.png"));
   assert.ok(color.includes("drawGate"));
+  assert.ok(color.includes("YOU ARE "));
+  assert.ok(color.includes("WRONG COLOR! -10"));
+  assert.ok(color.includes("source-atop"));
+  assert.ok(color.includes("bg-landscape.jpg"));
   assert.ok(fs.existsSync(path.join(root, "games/assets/color-runner/bg.jpg")));
+  assert.ok(fs.existsSync(path.join(root, "games/assets/color-runner/bg-landscape.jpg")));
   assert.ok(fs.existsSync(path.join(root, "games/assets/color-runner/racer.png")));
   assert.ok(fs.existsSync(path.join(root, "games/assets/color-runner/orb-blue.png")));
   assert.ok(fs.existsSync(path.join(root, "games/assets/color-runner/orb-yellow.png")));
@@ -3479,13 +3484,14 @@ test("games pages install as an offline app scoped to /games/", function () {
   assert.equal(register.includes("<script"), false);
 
   const worker = read("games/sw.js");
-  assert.ok(worker.includes('const CACHE = "games-offline-v17"'));
+  assert.ok(worker.includes('const CACHE = "games-offline-v18"'));
   assert.ok(worker.includes("/games/assets/math-gate/bg.jpg"));
   assert.ok(worker.includes("/games/assets/math-gate/bg-landscape.jpg"));
   assert.ok(worker.includes("/games/assets/math-gate/marine.png"));
   assert.ok(worker.includes("/games/assets/math-gate/swarmer.png"));
   assert.ok(worker.includes("/games/assets/math-gate/boss.png"));
   assert.ok(worker.includes("/games/assets/color-runner/bg.jpg"));
+  assert.ok(worker.includes("/games/assets/color-runner/bg-landscape.jpg"));
   assert.ok(worker.includes("/games/assets/color-runner/racer.png"));
   assert.ok(worker.includes("/games/assets/color-runner/orb-blue.png"));
   assert.ok(worker.includes("/games/assets/color-runner/orb-yellow.png"));
