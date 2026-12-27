@@ -1,5 +1,5 @@
 import { createTilt, applyStage } from "./tilt.js";
-import { FACE_HELP, centerSubject, createFaceHold, faceFrameAngle, faceNoticeText, paintFaceAlign } from "./face.js";
+import { FACE_HELP, centerSubject, createFaceHold, faceFrameAngle, faceNoticeText, faceSteerAllowed, paintFaceAlign } from "./face.js";
 import { tuningFor } from "./tuning.js";
 import { clockParts, modeName } from "./modes.js";
 import { bestKey, readBest, recordScore, restoreBest, clearGameBests } from "./best.js";
@@ -489,6 +489,7 @@ export function mountGame(opts) {
   markGameOpened();
 
   let faceWaiting = false;
+  if (!faceSteerAllowed(slug) && tilt.inputMode() === "face") tilt.setInputMode("board", false);
 
   function paintFaceHelp() {
     const help = document.getElementById("faceWaitHelp");

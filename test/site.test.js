@@ -3446,7 +3446,7 @@ test("games pages install as an offline app scoped to /games/", function () {
   assert.equal(register.includes("<script"), false);
 
   const worker = read("games/sw.js");
-  assert.ok(worker.includes('const CACHE = "games-offline-v5"'));
+  assert.ok(worker.includes('const CACHE = "games-offline-v7"'));
   assert.ok(worker.includes("skipWaiting"));
   assert.ok(worker.includes("clients.claim"));
   assert.ok(worker.includes("caches.delete"));
@@ -3716,6 +3716,27 @@ test("Face Mode instructions stay hidden in Board Mode and landscape mapping sta
   assert.equal(face.faceFrameAngle({ videoWidth: 120, videoHeight: 160 }, { innerWidth: 852, innerHeight: 393, screen: { orientation: { angle: 90 } } }), 90);
   assert.equal(menu.includes('id="faceMenuHelp"'), false);
   assert.equal(menu.includes("Face Mode:"), false);
+  assert.ok(menu.includes('id="hubBoard"'));
+  assert.ok(menu.includes('id="hubFace"'));
+  assert.ok(menu.includes("Plank Board"));
+  assert.ok(menu.includes("Face Mode"));
+  assert.ok(menu.includes("side-to-side games"));
+  assert.equal(face.faceSteerAllowed("basket-catch"), true);
+  assert.equal(face.faceSteerAllowed("sky-glide"), true);
+  assert.equal(face.faceSteerAllowed("color-runner"), true);
+  assert.equal(face.faceSteerAllowed("math-gate"), true);
+  assert.equal(face.faceSteerAllowed("stacker"), true);
+  assert.equal(face.faceSteerAllowed("core-pilot"), false);
+  assert.equal(face.faceSteerAllowed("marble-maze"), false);
+  assert.equal(face.faceSteerAllowed("tilt-snake"), false);
+  assert.ok(read("games/shared/shell.js").includes("faceSteerAllowed(slug)"));
+  assert.ok(read("games/shared/menu.js").includes("faceSteerAllowed(slug)"));
+  assert.ok(menu.includes('data-steer="lateral"'));
+  assert.ok(menu.includes('data-steer="2d"'));
+  const lateralOrder = [];
+  for (const match of menu.matchAll(/data-steer="lateral"[\s\S]*?tile-name">([^<]+)/g)) lateralOrder.push(match[1]);
+  assert.deepEqual(lateralOrder, ["Math Gate Runner", "Color Runner", "Sky Glide", "Basket Catch", "Stacker"]);
+  assert.deepEqual(face.LATERAL_GAMES, ["math-gate", "color-runner", "sky-glide", "basket-catch", "stacker"]);
   assert.equal(face.FACE_STICK.rangeX, face.FACE_STICK.rangeY);
   assert.deepEqual(face.faceAxes(4, 3), { x: 4, y: 4 });
   assert.deepEqual(face.mapFaceStick(6, 0, 0, 0), { x: 6, y: 0 });

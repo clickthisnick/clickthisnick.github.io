@@ -1,5 +1,5 @@
 import { LAYOUT_KEY, normalizeLayout, nextRotation } from "./tilt.js";
-import { readInputMode, writeInputMode } from "./face.js";
+import { faceSteerAllowed, readInputMode, writeInputMode } from "./face.js";
 
 const DURATIONS = [60, 120, 180, 300];
 const MIN_DURATION = 5;
@@ -313,14 +313,15 @@ export function renderOptions(container, hooks) {
   inputRow.className = "choices";
   inputRow.setAttribute("role", "group");
   inputRow.setAttribute("aria-label", "Input");
+  const allowFace = faceSteerAllowed(slug);
   const boardBtn = choiceButton("Board", true);
   boardBtn.id = "inputBoard";
   const faceBtn = choiceButton("Face", false);
   faceBtn.id = "inputFace";
   inputRow.appendChild(boardBtn);
-  inputRow.appendChild(faceBtn);
+  if (allowFace) inputRow.appendChild(faceBtn);
   function paintInput() {
-    const face = readInputMode(storage) === "face";
+    const face = allowFace && readInputMode(storage) === "face";
     boardBtn.setAttribute("aria-pressed", face ? "false" : "true");
     faceBtn.setAttribute("aria-pressed", face ? "true" : "false");
   }

@@ -8,6 +8,17 @@
  */
 
 export const INPUT_MODE_KEY = "games.settings.inputMode";
+export const LATERAL_GAMES = [
+  "math-gate",
+  "color-runner",
+  "sky-glide",
+  "basket-catch",
+  "stacker"
+];
+
+export function faceSteerAllowed(slug) {
+  return LATERAL_GAMES.indexOf(slug) !== -1;
+}
 export const FACE_W = 64;
 export const FACE_H = 48;
 export const FACE_TW = 16;
