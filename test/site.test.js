@@ -3367,6 +3367,8 @@ test("color runner and math gate runner use the shared highway", async function 
   assert.ok(math.includes("resolveContact"));
   assert.ok(math.includes("SHOT_SPEED"));
   assert.ok(math.includes("CONTACT"));
+  assert.ok(math.includes("drawDeck"));
+  assert.equal(math.includes("drawBridgeDress"), false);
   assert.equal(color.includes("Game Over"), false);
   assert.equal(math.includes("Game Over"), false);
   const index = read("games/index.html");
@@ -3452,7 +3454,7 @@ test("games pages install as an offline app scoped to /games/", function () {
   assert.equal(register.includes("<script"), false);
 
   const worker = read("games/sw.js");
-  assert.ok(worker.includes('const CACHE = "games-offline-v12"'));
+  assert.ok(worker.includes('const CACHE = "games-offline-v13"'));
   assert.ok(worker.includes("ignoreSearch: true"));
   assert.ok(worker.includes("skipWaiting"));
   assert.ok(worker.includes("clients.claim"));

@@ -21,12 +21,12 @@ import { PALETTE, halo, rgba } from "/games/shared/theme.js";
 import { rampSpeed, containSpeed } from "/games/shared/tilt.js";
 import { tuningFor } from "/games/shared/tuning.js";
 import { faceFollow, readInputMode } from "/games/shared/face.js";
-import { ROAD, drawHighway, placeOnRoad, BRIDGE_THEME } from "/games/shared/road.js";
+import { ROAD, project } from "/games/shared/road.js";
 
 const tune = tuningFor("math-gate");
 const START_ARMY = 5;
 const MAX_DRAW = 22;
-const CONTACT = 1200;
+const CONTACT = 1780;
 const SHOT_SPEED = 5200;
 const SHOT_RANGE = 2800;
 
@@ -245,30 +245,77 @@ function drawBoss(ctx, x, y, s, hp, max, time, flash) {
   hpBar(ctx, x, badgeY - 22, Math.min(92, Math.max(48, body * 2.4)), hp, max, PALETTE.red);
 }
 
-function drawBridgeDress(ctx, view, z) {
-  const ctx2 = ctx;
-  const fog = ctx2.createLinearGradient(0, view.h * 0.18, 0, view.h * 0.48);
-  fog.addColorStop(0, "rgba(186, 220, 245, 0.28)");
-  fog.addColorStop(1, "rgba(186, 220, 245, 0)");
-  ctx2.fillStyle = fog;
-  ctx2.fillRect(0, view.h * 0.16, view.w, view.h * 0.34);
-  const scroll = (z * 0.08) % 28;
-  ctx2.strokeStyle = "rgba(255, 236, 190, 0.16)";
-  ctx2.lineWidth = 2;
-  for (let y = view.h * 0.42 + scroll; y < view.h; y += 28) {
-    ctx2.beginPath();
-    ctx2.moveTo(view.w * 0.18, y);
-    ctx2.lineTo(view.w * 0.82, y);
-    ctx2.stroke();
+function deckCamera(playerZ, playerX) {
+  return {
+    x: playerX * ROAD.roadW * 0.18,
+    y: ROAD.camH,
+    z: playerZ,
+    depth: ROAD.camD
+  };
+}
+
+function placeDeck(wxNorm, wz, cam, w, h) {
+  return project(wxNorm * ROAD.roadW, 0, wz, cam, w, h);
+}
+
+function drawDeck(ctx, view, playerZ, playerX) {
+  const w = view.w;
+  const h = view.h;
+  const cam = deckCamera(playerZ, playerX);
+  const sky = ctx.createLinearGradient(0, 0, 0, h);
+  sky.addColorStop(0, "#070b16");
+  sky.addColorStop(0.42, "#122033");
+  sky.addColorStop(1, "#0b1422");
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, w, h);
+  ctx.fillStyle = "rgba(70, 140, 190, 0.16)";
+  ctx.fillRect(0, h * 0.34, w, 2);
+
+  const base = Math.floor(playerZ / ROAD.segLen);
+  for (let n = ROAD.draw; n >= 0; n--) {
+    const z1 = (base + n) * ROAD.segLen;
+    const z2 = z1 + ROAD.segLen;
+    const p1 = project(0, 0, z1, cam, w, h);
+    const p2 = project(0, 0, z2, cam, w, h);
+    if (!p1 || !p2) continue;
+    const deck = n % 2 === 0 ? "#1a2838" : "#152232";
+    ctx.fillStyle = deck;
+    ctx.beginPath();
+    ctx.moveTo(p1.x - p1.w, p1.y);
+    ctx.lineTo(p1.x + p1.w, p1.y);
+    ctx.lineTo(p2.x + p2.w, p2.y);
+    ctx.lineTo(p2.x - p2.w, p2.y);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = "rgba(92, 225, 255, 0.85)";
+    ctx.lineWidth = Math.max(1.5, p1.w * 0.025);
+    ctx.beginPath();
+    ctx.moveTo(p1.x - p1.w * 1.02, p1.y);
+    ctx.lineTo(p2.x - p2.w * 1.02, p2.y);
+    ctx.moveTo(p1.x + p1.w * 1.02, p1.y);
+    ctx.lineTo(p2.x + p2.w * 1.02, p2.y);
+    ctx.stroke();
+    if (n % 2 === 0) {
+      ctx.strokeStyle = "rgba(210, 236, 255, 0.55)";
+      ctx.lineWidth = Math.max(1, p1.w * 0.012);
+      ctx.beginPath();
+      ctx.moveTo(p1.x, p1.y);
+      ctx.lineTo(p2.x, p2.y);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = "rgba(255,255,255,0.06)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(p1.x - p1.w, p1.y);
+    ctx.lineTo(p1.x + p1.w, p1.y);
+    ctx.stroke();
   }
-  ctx2.strokeStyle = "rgba(90, 230, 255, 0.55)";
-  ctx2.lineWidth = 3;
-  ctx2.beginPath();
-  ctx2.moveTo(view.w * 0.08, view.h);
-  ctx2.lineTo(view.w * 0.46, view.h * 0.4);
-  ctx2.moveTo(view.w * 0.92, view.h);
-  ctx2.lineTo(view.w * 0.54, view.h * 0.4);
-  ctx2.stroke();
+  const fog = ctx.createLinearGradient(0, h * 0.28, 0, h * 0.5);
+  fog.addColorStop(0, "rgba(8, 14, 26, 0.55)");
+  fog.addColorStop(1, "rgba(8, 14, 26, 0)");
+  ctx.fillStyle = fog;
+  ctx.fillRect(0, h * 0.28, w, h * 0.22);
+  return cam;
 }
 
 const game = {
@@ -297,6 +344,8 @@ const game = {
   muzzle: 0,
   banner: 0,
   bannerText: "",
+  bossWarned: false,
+  notes: [],
   lastContact: null,
   begin: function () {
     this.x = 0;
@@ -322,8 +371,10 @@ const game = {
     this.knock = 0;
     this.fireCd = 0;
     this.muzzle = 0;
-    this.banner = 1.2;
-    this.bannerText = "WAVE 1";
+    this.banner = 0;
+    this.bannerText = "";
+    this.bossWarned = false;
+    this.notes = [];
     this.lastContact = null;
     this.spawnAhead();
   },
@@ -333,34 +384,44 @@ const game = {
     while (this.nextPair < horizon && this.pairsInWave < 5) {
       this.pairs.push(Object.assign({ z: this.nextPair, hit: false }, makePair(this.wave)));
       this.pairsInWave += 1;
-      this.nextPair += 3400;
-      if (this.nextFoe < this.nextPair - 400) {
-        const count = 4 + this.wave * 2 + Math.floor(Math.random() * 5);
-        this.foes.push({
-          z: this.nextFoe,
-          x: (Math.random() < 0.5 ? -0.4 : 0.4),
-          count: count,
-          hp: count,
-          max: count,
-          hit: false,
-          flash: 0,
-          recoil: 0
-        });
-        this.nextFoe += 2800;
-      }
+      const foeZ = this.nextPair + 2400;
+      const count = 4 + this.wave * 2 + Math.floor(Math.random() * 5);
+      this.foes.push({
+        z: foeZ,
+        x: (Math.random() < 0.5 ? -0.4 : 0.4),
+        count: count,
+        hp: count,
+        max: count,
+        hit: false,
+        flash: 0,
+        recoil: 0
+      });
+      this.nextPair += 5200;
     }
     if (this.pairsInWave >= 5 && !this.boss) {
       const hp = 18 + this.wave * 10;
-      this.boss = { z: this.nextPair + 400, hp: hp, max: hp, hit: false, flash: 0, recoil: 0 };
-      this.banner = 1.4;
-      this.bannerText = "BOSS " + this.wave;
+      this.boss = { z: this.nextPair + 1600, hp: hp, max: hp, hit: false, flash: 0, recoil: 0 };
+      this.bossWarned = false;
     }
   },
   refill: function (view, x, y) {
     this.army = START_ARMY;
     this.invuln = 1.1;
-    view.add(-20, x, y);
-    view.fx.pop(x, y - 28, "SQUAD DOWN", PALETTE.amber);
+    view.set(Math.max(0, view.score - 20));
+    view.fx.hit();
+    this.note("SQUAD DOWN", x, y - 36, PALETTE.amber);
+  },
+  note: function (text, x, y, color) {
+    const kept = [];
+    for (let i = 0; i < this.notes.length; i++) {
+      const note = this.notes[i];
+      if (note.life < 0.45 && Math.abs(note.y - y) < 36) continue;
+      kept.push(note);
+    }
+    this.notes = kept;
+    const slot = this.notes.length % 3;
+    this.notes.push({ text: String(text), x: x + (slot - 1) * 42, y: y, color: color || "#ffffff", life: 0 });
+    if (this.notes.length > 4) this.notes.shift();
   },
   targetAhead: function () {
     let best = null;
@@ -384,7 +445,7 @@ const game = {
     const volley = Math.max(1, Math.min(4, Math.ceil(this.army / 6)));
     for (let i = 0; i < volley; i++) {
       this.shots.push({
-        z: this.z + 80,
+        z: this.z + CONTACT - 60,
         x: this.x + (i - (volley - 1) / 2) * 0.04,
         tx: target.x == null ? 0 : target.x
       });
@@ -403,7 +464,11 @@ const game = {
       view.fx.burst(px, py, PALETTE.red, 14);
       view.play("shatter");
       if (target === this.boss) this.finishBoss(view);
-      else view.add(12 + this.wave * 2, px, py, PALETTE.cyan);
+      else {
+        const gain = 12 + this.wave * 2;
+        view.set(view.score + gain);
+        this.note("+" + gain, px, py, PALETTE.cyan);
+      }
     }
   },
   finishBoss: function (view) {
@@ -411,7 +476,8 @@ const game = {
     this.bosses += 1;
     this.army = Math.max(this.army, START_ARMY + this.wave * 2);
     this.peak = Math.max(this.peak, this.army);
-    view.add(40 + this.wave * 10, view.w / 2, view.h * 0.42, PALETTE.amber);
+    view.set(view.score + 40 + this.wave * 10);
+    this.note("BOSS DOWN", view.w / 2, view.h * 0.42, PALETTE.amber);
     view.play("fanfare");
     view.fx.burst(view.w / 2, view.h * 0.4, PALETTE.amber, 22);
     this.celebrate = 1.1;
@@ -444,11 +510,12 @@ const game = {
     view.fx.hit();
     view.fx.burst(px, py - 8, PALETTE.red, 12);
     view.play("clash");
-    if (traded > 0) view.fx.pop(px, py - 72, "\u2212" + traded, PALETTE.red, 1.15);
+    if (traded > 0) this.note("\u2212" + traded, px, py - 48, PALETTE.red);
     if (target === this.boss) {
       if (target.hp <= 0) this.finishBoss(view);
     } else if (this.army > 0) {
-      view.add(8 + this.wave, px, py, PALETTE.cyan);
+      const gain = 8 + this.wave;
+      view.set(view.score + gain);
     }
     if (this.army <= 0) this.refill(view, px, py);
   },
@@ -491,9 +558,17 @@ const game = {
       view.audio.drive(dt, "math-gate", bossNear ? 0.9 : 0.25 + heat * 0.3);
     }
 
-    const highway = drawHighway(view.ctx, view, this.z, this.x, BRIDGE_THEME);
     const ctx = view.ctx;
-    drawBridgeDress(ctx, view, this.z);
+    const cam = drawDeck(ctx, view, this.z, this.x);
+    if (this.boss && !this.boss.hit && !this.bossWarned && this.boss.z - this.z < 5200) {
+      this.bossWarned = true;
+      this.banner = 1.5;
+      this.bannerText = "BOSS " + this.wave;
+    }
+    for (let n = this.notes.length - 1; n >= 0; n--) {
+      this.notes[n].life += dt;
+      if (this.notes[n].life >= 0.65) this.notes.splice(n, 1);
+    }
     const px = Math.max(48, Math.min(view.w - 48, view.w / 2 + this.x * view.w * 0.28 + this.knock * 10));
     const py = view.h - Math.max(96, view.h * 0.16);
 
@@ -506,7 +581,7 @@ const game = {
       if (!spent && target && shot.z >= target.z - 40 && shot.z <= target.z + 160) {
         const aim = target.x == null ? 0 : target.x;
         if (Math.abs(shot.x - aim) < 0.5) {
-          const p = placeOnRoad(aim, target.z, this.z, highway, view.w, view.h);
+          const p = placeDeck(aim, target.z, cam, view.w, view.h);
           this.hurtTarget(view, target, p ? p.x : px, p ? p.y - 20 : py - 80);
           spent = true;
         }
@@ -527,36 +602,37 @@ const game = {
         this.gatesTaken += 1;
         const label = gateLabel(gate) + (gate.op === "mul" ? "!" : "");
         view.fx.burst(px, py - 20, goodGate(gate) ? PALETTE.cyan : PALETTE.red, 16);
-        view.fx.pop(px, py - 118, label, goodGate(gate) ? PALETTE.cyan : PALETTE.red, 1.25);
-        view.fx.pop(px, py - 148, String(this.army), goodGate(gate) ? PALETTE.cyan : PALETTE.red, 1.1);
+        this.note(label, px, py - 88, goodGate(gate) ? PALETTE.cyan : PALETTE.red);
         if (this.army > before) {
           view.play("shatter");
-          view.add(8 + (this.army - before), px, py - 96, PALETTE.cyan);
-          if (this.gatesTaken > 0 && this.gatesTaken % 5 === 0) view.fx.pop(px, py - 140, "WAVE " + this.wave, PALETTE.amber, 1.1);
-        } else if (this.army < before) view.add(-8, px, py - 96);
-        else view.boost(px, py - 96, PALETTE.cyan);
+          view.set(view.score + 8 + (this.army - before));
+        } else if (this.army < before) view.set(Math.max(0, view.score - 8));
         if (this.army <= 0) this.refill(view, px, py);
       }
     }
+    let gateY = -999;
     for (let u = 0; u < upcoming.length && drawnPairs < 1; u++) {
       const pair = upcoming[u];
-      const p = placeOnRoad(0, pair.z, this.z, highway, view.w, view.h);
+      const p = placeDeck(0, pair.z, cam, view.w, view.h);
       if (p && p.y < py - 36) {
         const aimLeft = this.x < -0.04;
         drawMathGate(ctx, p, pair.left, "left", this.time, aimLeft);
         drawMathGate(ctx, p, pair.right, "right", this.time, !aimLeft);
+        gateY = p.y;
         drawnPairs += 1;
       }
     }
 
-    for (let f = 0; f < this.foes.length; f++) {
-      const foe = this.foes[f];
+    let drewFoe = false;
+    const foeOrder = this.foes.slice().sort(function (a, b) { return a.z - b.z; });
+    for (let f = 0; f < foeOrder.length; f++) {
+      const foe = foeOrder[f];
       if (!foe.hit && foe.hp > 0 && foe.z - this.z <= CONTACT && foe.z >= this.z - 30 && Math.abs(this.x - foe.x) < 0.55 && this.invuln <= 0) {
         this.resolveContact(view, foe, px, py);
       }
-      if (!foe.hit && foe.hp > 0 && foe.z > this.z + 24) {
-        const p = placeOnRoad(foe.x, foe.z, this.z, highway, view.w, view.h);
-        if (p && p.y < view.h - 12 && p.y > view.h * 0.28) {
+      if (!drewFoe && !foe.hit && foe.hp > 0 && foe.z - this.z > CONTACT) {
+        const p = placeDeck(foe.x, foe.z, cam, view.w, view.h);
+        if (p && p.y < py - 36 && p.y > view.h * 0.28 && Math.abs(p.y - gateY) > 88) {
           const s = Math.max(0.38, Math.min(1.05, p.w / 240));
           ctx.save();
           ctx.translate(p.x, p.y - 8);
@@ -565,6 +641,7 @@ const game = {
           badge(ctx, 0, -52, String(foe.hp), "#c81e32");
           hpBar(ctx, 0, -78, 70, foe.hp, foe.max, "#ff5a4a");
           ctx.restore();
+          drewFoe = true;
         }
       }
     }
@@ -573,8 +650,8 @@ const game = {
       if (this.boss.z - this.z <= CONTACT && this.boss.z >= this.z - 30 && this.invuln <= 0) {
         this.resolveContact(view, this.boss, px, py);
       }
-      const p = placeOnRoad(0, this.boss.z, this.z, highway, view.w, view.h);
-      if (p && this.boss && this.boss.z > this.z + 24 && this.boss.z - this.z < 7000) {
+      const p = placeDeck(0, this.boss.z, cam, view.w, view.h);
+      if (p && this.boss && this.boss.z - this.z > CONTACT && this.boss.z - this.z < 7000) {
         const pixel = Math.max(16, Math.min(58, p.w * 0.18));
         drawBoss(ctx, p.x, p.y - 18, pixel / 28, this.boss.hp, this.boss.max, this.time, this.boss.flash > 0);
       }
@@ -582,19 +659,21 @@ const game = {
 
     for (let b = 0; b < this.shots.length; b++) {
       const shot = this.shots[b];
-      const p = placeOnRoad(shot.x, shot.z, this.z, highway, view.w, view.h);
-      if (!p) continue;
-      ctx.fillStyle = "#9ef6ff";
+      const p = placeDeck(shot.x, shot.z, cam, view.w, view.h);
+      if (!p || p.y > py - 28 || p.y < 70) continue;
+      ctx.strokeStyle = "#9ef6ff";
       ctx.shadowColor = "#5ce1ff";
-      ctx.shadowBlur = 10;
+      ctx.shadowBlur = 12;
+      ctx.lineWidth = Math.max(2, p.w * 0.012);
       ctx.beginPath();
-      ctx.ellipse(p.x, p.y - 10, Math.max(2, p.w * 0.018), Math.max(6, p.w * 0.05), 0, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.moveTo(p.x, p.y + 8);
+      ctx.lineTo(p.x, p.y - 16);
+      ctx.stroke();
       ctx.shadowBlur = 0;
     }
 
     this.pairs = this.pairs.filter(function (pair) { return pair.z > game.z - 200; });
-    this.foes = this.foes.filter(function (foe) { return foe.z > game.z - 40 && !foe.hit; });
+    this.foes = this.foes.filter(function (foe) { return foe.z - game.z > CONTACT - 30 && !foe.hit; });
     this.shots = this.shots.filter(function (shot) { return shot.z < game.z + SHOT_RANGE + 200; });
 
     const waveW = Math.min(168, view.w * 0.42);
@@ -625,6 +704,21 @@ const game = {
     ctx.globalAlpha = 1;
     badge(ctx, px, py - 62, String(this.army), "#1d5fd1");
     hpBar(ctx, px, py - 86, 78, this.army, Math.max(this.peak, this.army), "#3d8bff");
+    for (let i = 0; i < this.notes.length; i++) {
+      const note = this.notes[i];
+      const t = note.life / 0.65;
+      ctx.globalAlpha = t < 0.7 ? 1 : 1 - (t - 0.7) / 0.3;
+      ctx.font = "800 22px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = "rgba(7, 7, 19, 0.85)";
+      const ny = note.y - 42 * t;
+      ctx.strokeText(note.text, note.x, ny);
+      ctx.fillStyle = note.color;
+      ctx.fillText(note.text, note.x, ny);
+      ctx.globalAlpha = 1;
+    }
     if (this.celebrate > 0) {
       ctx.fillStyle = PALETTE.amber;
       ctx.font = "800 28px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
@@ -635,8 +729,7 @@ const game = {
   preview: function (view) {
     this.z = (this.z || 400) + (view.dt || 0) * 1500;
     this.x = Math.sin(this.z * 0.001) * 0.3;
-    drawHighway(view.ctx, view, this.z, this.x, BRIDGE_THEME);
-    drawBridgeDress(view.ctx, view, this.z);
+    drawDeck(view.ctx, view, this.z, this.x);
     const px = Math.max(48, Math.min(view.w - 48, view.w / 2 + this.x * view.w * 0.28));
     const py = view.h - Math.max(96, view.h * 0.16);
     drawSquad(view.ctx, px, py, START_ARMY, this.z * 0.01, this.x, Math.floor(this.z / 180) % 2 === 0);
