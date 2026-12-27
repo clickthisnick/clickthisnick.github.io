@@ -1,6 +1,6 @@
 "use strict";
 
-const CACHE = "games-offline-v4";
+const CACHE = "games-offline-v5";
 const PRECACHE = [
   "/games/",
   "/games/index.html",
@@ -15,6 +15,7 @@ const PRECACHE = [
   "/games/shared/beat.js",
   "/games/shared/best.js",
   "/games/shared/face.js",
+  "/games/shared/face-ml.js",
   "/games/shared/fx.js",
   "/games/shared/glide.js",
   "/games/shared/haptics.js",

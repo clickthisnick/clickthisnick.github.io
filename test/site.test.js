@@ -3446,7 +3446,7 @@ test("games pages install as an offline app scoped to /games/", function () {
   assert.equal(register.includes("<script"), false);
 
   const worker = read("games/sw.js");
-  assert.ok(worker.includes('const CACHE = "games-offline-v4"'));
+  assert.ok(worker.includes('const CACHE = "games-offline-v5"'));
   assert.ok(worker.includes("skipWaiting"));
   assert.ok(worker.includes("clients.claim"));
   assert.ok(worker.includes("caches.delete"));
@@ -3556,7 +3556,9 @@ test("face camera fails soft when mediaDevices is missing or permission is denie
   const missing = face.createFaceInput({ navigator: {}, document: null, win: { addEventListener() {}, removeEventListener() {} } });
   assert.equal(await missing.start(), false);
   assert.equal(missing.status(), "unavailable");
-  assert.deepEqual(missing.pose(), { dx: 0, dy: 0, confidence: 0, rawDx: 0, rawDy: 0 });
+  assert.equal(missing.pose().dx, 0);
+  assert.equal(missing.pose().dy, 0);
+  assert.equal(missing.usingMl(), false);
   missing.stop();
 
   const denied = face.createFaceInput({
@@ -3673,6 +3675,21 @@ test("createTilt Face Mode keeps the stick contract and Board stays default", as
   assert.ok(read("games/shared/face.js").includes("loadedmetadata"));
   assert.ok(read("games/sw.js").includes("/games/shared/face.js"));
   assert.ok(read("games/core-pilot/index.html").includes("media-src 'self' blob:"));
+  assert.ok(read("games/core-pilot/index.html").includes("wasm-unsafe-eval"));
+  const faceSrc = read("games/shared/face.js") + read("games/shared/face-ml.js");
+  assert.equal(/https?:\/\//.test(faceSrc), false);
+  assert.ok(faceSrc.includes("/games/shared/vendor/wasm"));
+  assert.ok(faceSrc.includes("blaze_face_short_range.tflite"));
+  assert.ok(fs.existsSync(path.join(root, "games/shared/vendor/wasm/vision_wasm_internal.wasm")));
+  assert.ok(fs.existsSync(path.join(root, "games/shared/vendor/blaze_face_short_range.tflite")));
+  const bundle = read("games/shared/vendor/vision_bundle.mjs");
+  assert.equal(bundle.includes("odml.pa.googleapis.com"), false);
+  assert.ok(bundle.includes("flush(t,e){t?.();return;"));
+  assert.ok(read("games/shared/face-ml.js").includes("ensureOffscreenWebGl"));
+  assert.equal(css.includes("display: none"), true);
+  assert.equal(/\.face-video\s*\{[^}]*display:\s*none/.test(css), false);
+  assert.ok(shell.includes("playsinline"));
+  assert.ok(shell.includes("muted"));
 });
 
 test("Face Mode instructions stay hidden in Board Mode and landscape mapping stays even", async function () {

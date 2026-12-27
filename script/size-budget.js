@@ -30,7 +30,7 @@ const skipFile = new Set([
 function bytesIn(dir) {
   let total = 0;
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    if (skipDir.has(entry.name)) continue;
+    if (skipDir.has(entry.name) && !(entry.name === "vendor" && dir !== root)) continue;
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) {
       total += bytesIn(full);
