@@ -38,7 +38,7 @@ import { trackNearMiss } from "/games/shared/near.js";
 const tune = tuningFor("sky-glide");
 const NEAR_POINTS = 6;
 const NEAR_PAD = 36;
-const ART = { bg: null, glider: null, tree: null, bird: null, balloon: null, ring: null };
+const ART = { bg: null, bgLand: null, glider: null, tree: null, bird: null, balloon: null, ring: null };
 
 function artReady(img) {
   return !!(img && img.complete && img.naturalWidth > 0);
@@ -47,6 +47,7 @@ function artReady(img) {
 function loadArt() {
   const files = {
     bg: "bg.jpg",
+    bgLand: "bg-landscape.jpg",
     glider: "glider.png",
     tree: "tree.png",
     bird: "bird.png",
@@ -107,8 +108,15 @@ function drawSky(ctx, view, scroll, bank, time) {
   function wrap(item, factor) {
     return ((item.y * h + scroll * factor) % h) - 100;
   }
-  if (artReady(ART.bg)) {
-    drawCover(ctx, ART.bg, view.w, view.h, bank, scroll);
+  const landscape = view.w > view.h;
+  const skyArt = landscape ? ART.bgLand : ART.bg;
+  const fallbackArt = landscape ? ART.bg : ART.bgLand;
+  ctx.fillStyle = "#f0c27a";
+  ctx.fillRect(0, 0, view.w, view.h);
+  if (artReady(skyArt)) {
+    drawCover(ctx, skyArt, view.w, view.h, bank, scroll);
+  } else if (artReady(fallbackArt)) {
+    drawCover(ctx, fallbackArt, view.w, view.h, bank, scroll);
   } else {
     const sky = ctx.createLinearGradient(0, 0, 0, view.h);
     sky.addColorStop(0, "#1a6ea8");

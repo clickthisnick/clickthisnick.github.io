@@ -92,6 +92,7 @@ const PRECACHE = [
   "/games/assets/color-runner/orb-green.png",
   "/games/assets/color-runner/orb-red.png",
   "/games/assets/sky-glide/bg.jpg",
+  "/games/assets/sky-glide/bg-landscape.jpg",
   "/games/assets/sky-glide/glider.png",
   "/games/assets/sky-glide/tree.png",
   "/games/assets/sky-glide/bird.png",
