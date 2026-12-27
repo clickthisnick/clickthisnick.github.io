@@ -3368,6 +3368,8 @@ test("color runner and math gate runner use the shared highway", async function 
   assert.ok(math.includes("SHOT_SPEED"));
   assert.ok(math.includes("CONTACT"));
   assert.ok(math.includes("drawDeck"));
+  assert.ok(math.includes("SQUAD!"));
+  assert.ok(math.includes("MARINES"));
   assert.ok(math.includes("/games/assets/math-gate/"));
   assert.ok(math.includes("marine.png"));
   assert.ok(fs.existsSync(path.join(root, "games/assets/math-gate/bg.jpg")));
@@ -3468,7 +3470,7 @@ test("games pages install as an offline app scoped to /games/", function () {
   assert.equal(register.includes("<script"), false);
 
   const worker = read("games/sw.js");
-  assert.ok(worker.includes('const CACHE = "games-offline-v15"'));
+  assert.ok(worker.includes('const CACHE = "games-offline-v16"'));
   assert.ok(worker.includes("/games/assets/math-gate/bg.jpg"));
   assert.ok(worker.includes("/games/assets/math-gate/marine.png"));
   assert.ok(worker.includes("/games/assets/math-gate/swarmer.png"));
