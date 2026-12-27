@@ -3,8 +3,8 @@
  * front camera watches the player's face. Steering is the head shift away
  * from a calibrated pose, mapped to the same -1..1 stick as board tilt.
  *
- * The tracker is plain JS: a tiny grayscale frame, a center template, and
- * a bounded mean-subtracted SAD search. No model download.
+ * Face Mode prefers a local MediaPipe BlazeFace detector. If that runtime
+ * cannot start, the plain-JS template tracker remains the fallback.
  */
 
 export const INPUT_MODE_KEY = "games.settings.inputMode";
@@ -418,6 +418,12 @@ export function createFaceInput(options) {
   let status = "idle";
   let pendingCal = false;
   let lastGray = null;
+  let detector = null;
+  let mlFailed = false;
+  let mlPose = { dx: 0, dy: 0, confidence: 0, rawDx: 0, rawDy: 0, scale: 0, eyeDist: 0, cx: 0.5, cy: 0.5 };
+  let mlNeutral = null;
+  let lastDetect = 0;
+  let detectBusy = false;
   const listeners = [];
 
   function setStatus(next) {
@@ -479,19 +485,110 @@ export function createFaceInput(options) {
     return gray;
   }
 
+  function applyMlFace(face) {
+    if (!face) {
+      mlPose = {
+        dx: mlPose.dx * 0.82,
+        dy: mlPose.dy * 0.82,
+        rawDx: mlPose.rawDx,
+        rawDy: mlPose.rawDy,
+        confidence: 0,
+        scale: mlPose.scale,
+        eyeDist: mlPose.eyeDist,
+        cx: mlPose.cx,
+        cy: mlPose.cy
+      };
+      return;
+    }
+    if (pendingCal || !mlNeutral) {
+      mlNeutral = { cx: face.cx, cy: face.cy, scale: face.scale, eyeDist: face.eyeDist };
+      pendingCal = false;
+      mlPose = { dx: 0, dy: 0, rawDx: 0, rawDy: 0, confidence: face.score, scale: face.scale, eyeDist: face.eyeDist, cx: face.cx, cy: face.cy };
+      return;
+    }
+    // Front camera: the player's right is image-left, so mirror X.
+    const rawDx = (face.cx - mlNeutral.cx) * FACE_W;
+    const rawDy = (face.cy - mlNeutral.cy) * FACE_H;
+    const dx = -rawDx;
+    const dy = rawDy;
+    mlPose = {
+      dx: mlPose.dx + (dx - mlPose.dx) * 0.38,
+      dy: mlPose.dy + (dy - mlPose.dy) * 0.38,
+      rawDx: rawDx,
+      rawDy: rawDy,
+      confidence: face.score,
+      scale: face.scale,
+      eyeDist: face.eyeDist,
+      cx: face.cx,
+      cy: face.cy
+    };
+  }
+
+  function detectMl(now) {
+    if (!detector || !video || detectBusy) return;
+    if (now - lastDetect < 40) return;
+    if (video.readyState < 2 || !(video.videoWidth > 0)) return;
+    detectBusy = true;
+    lastDetect = now;
+    try {
+      const result = detector.detectForVideo(video, now);
+      applyMlFace(readMl(result));
+    } catch (err) {
+      detector = null;
+      mlFailed = true;
+    }
+    detectBusy = false;
+  }
+
+  function readMl(result) {
+    const read = opts.readFaceDetection;
+    if (typeof read === "function") return read(result, video);
+    return null;
+  }
+
+  async function ensureMl() {
+    if (opts.disableMl || mlFailed || detector) return detector;
+    if (typeof opts.loadFaceDetector === "function") {
+      try {
+        detector = await opts.loadFaceDetector();
+      } catch (err) {
+        mlFailed = true;
+        detector = null;
+      }
+      return detector;
+    }
+    setStatus("loading");
+    try {
+      const ml = await import("./face-ml.js");
+      opts.readFaceDetection = ml.readFaceDetection;
+      opts.faceInRing = ml.faceInRing;
+      detector = await ml.loadFaceDetector();
+    } catch (err) {
+      mlFailed = true;
+      detector = null;
+    }
+    return detector;
+  }
+
   function tick() {
     raf = 0;
     if (!wanted || !live) return;
     if (video && video.paused && stream && stream.active) kickPlay();
-    const frame = sample();
-    if (frame) {
-      if (pendingCal) {
-        tracker.calibrate(frame, FACE_W, FACE_H);
-        pendingCal = false;
-      } else {
-        tracker.track(frame, FACE_W, FACE_H);
+    const now = (win && win.performance && win.performance.now) ? win.performance.now() : Date.now();
+    if (detector) {
+      detectMl(now);
+      if (typeof opts.onFrame === "function") opts.onFrame(video, mlPose, lastGray);
+    } else {
+      const frame = sample();
+      if (frame) {
+        if (pendingCal) {
+          tracker.calibrate(frame, FACE_W, FACE_H);
+          pendingCal = false;
+        } else {
+          tracker.track(frame, FACE_W, FACE_H);
+        }
+        if (typeof opts.onFrame === "function") opts.onFrame(video, tracker.pose(), frame);
       }
-      if (typeof opts.onFrame === "function") opts.onFrame(video, tracker.pose(), frame);
     }
     schedule();
   }
@@ -572,10 +669,21 @@ export function createFaceInput(options) {
         audio: false
       });
     } catch (err) {
-      stream = null;
-      const denied = err && (err.name === "NotAllowedError" || err.name === "PermissionDeniedError");
-      setStatus(denied ? "denied" : "unavailable");
-      return false;
+      if (err && err.name === "OverconstrainedError") {
+        try {
+          stream = await media.getUserMedia({ video: true, audio: false });
+        } catch (retryErr) {
+          err = retryErr;
+          stream = null;
+        }
+      } else {
+        stream = null;
+      }
+      if (!stream) {
+        const denied = err && (err.name === "NotAllowedError" || err.name === "PermissionDeniedError");
+        setStatus(denied ? "denied" : "unavailable");
+        return false;
+      }
     }
     if (!wanted) {
       stopStream(stream);
@@ -589,8 +697,10 @@ export function createFaceInput(options) {
     }
     live = true;
     pendingCal = true;
-    setStatus("live");
     schedule();
+    await ensureMl();
+    if (!wanted) return false;
+    setStatus("live");
     return true;
   }
 
@@ -604,18 +714,35 @@ export function createFaceInput(options) {
 
   function calibrate() {
     pendingCal = true;
-    if (lastGray) {
+    mlNeutral = null;
+    if (!detector && lastGray) {
       tracker.calibrate(lastGray, FACE_W, FACE_H);
       pendingCal = false;
     }
+  }
+
+  function currentPose() {
+    if (detector) return mlPose;
+    const pose = tracker.pose();
+    return pose;
+  }
+
+  function faceSeen() {
+    if (detector) {
+      const ring = opts.faceInRing;
+      return typeof ring === "function" ? ring(mlPose.confidence ? { cx: mlPose.cx, cy: mlPose.cy, scale: mlPose.scale, score: mlPose.confidence } : null) : false;
+    }
+    return centerSubject(lastGray);
   }
 
   return {
     start: start,
     stop: stop,
     calibrate: calibrate,
-    pose: function () { return tracker.pose(); },
-    ready: function () { return tracker.ready(); },
+    pose: currentPose,
+    faceSeen: faceSeen,
+    usingMl: function () { return !!detector; },
+    ready: function () { return detector ? !!mlNeutral : tracker.ready(); },
     live: function () { return live; },
     status: function () { return status; },
     video: function () { return video; },
@@ -656,5 +783,6 @@ export function paintFaceAlign(canvas, video, pose, angle, layout) {
 export function faceNoticeText(status) {
   if (status === "denied") return "Camera permission is off. Face Mode needs the front camera. Board tilt, keys, and touch still work.";
   if (status === "unavailable") return "No front camera is available. Face Mode is idle. Board tilt, keys, and touch still work.";
+  if (status === "loading") return "Loading face tracker…";
   return "";
 }

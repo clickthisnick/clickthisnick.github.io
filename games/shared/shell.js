@@ -506,7 +506,7 @@ export function mountGame(opts) {
     const calibrating = faceOn && (countingDown() || faceWaiting);
     const text = faceOn ? faceNoticeText(status) : "";
     paintFaceHelp();
-    stage.classList.toggle("face-calibrating", calibrating && (status === "live" || faceWaiting));
+    stage.classList.toggle("face-calibrating", calibrating && (status === "live" || status === "loading" || faceWaiting));
     stage.classList.toggle("face-waiting", faceWaiting);
     if (wait) wait.hidden = !faceWaiting;
     if (notice) {
@@ -514,7 +514,7 @@ export function mountGame(opts) {
       notice.textContent = text;
     }
     if (prompt) prompt.hidden = !(faceOn && countingDown());
-    const showPreview = faceOn && (status === "live" || faceWaiting);
+    const showPreview = faceOn && (status === "live" || status === "loading" || faceWaiting);
     if (align) {
       align.hidden = !showPreview;
       const face = tilt.faceInput();
@@ -991,8 +991,12 @@ export function mountGame(opts) {
       if (live && lastStamp >= 0 && video.currentTime !== lastStamp) sawAdvance = true;
       if (live) lastStamp = video.currentTime;
       const gray = face.gray();
-      const present = live && sawAdvance && centerSubject(gray);
-      if (statusEl) statusEl.textContent = present ? "Face found. Hold still…" : "Waiting for face in ring…";
+      const seen = typeof face.faceSeen === "function" ? face.faceSeen() : centerSubject(gray);
+      const present = live && sawAdvance && seen;
+      if (statusEl) {
+        if (face.status() === "loading") statusEl.textContent = "Loading face tracker…";
+        else statusEl.textContent = present ? "Face found. Hold still…" : "Waiting for face in ring…";
+      }
       if (hold.update(present, now)) {
         if (anyway) anyway.removeEventListener("click", onAnyway);
         finish();

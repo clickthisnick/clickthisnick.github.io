@@ -3,3 +3,5 @@ node_modules
 _site
 .cache/
 vendor/
+!games/shared/vendor/
+!games/shared/vendor/**
