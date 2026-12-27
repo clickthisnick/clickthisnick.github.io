@@ -413,7 +413,7 @@ test("five more games keep a gentle start", async function () {
 
   assert.ok(glide.glideSpeed(0) < 40);
   assert.ok(glide.glideSpeed(10) > glide.glideSpeed(0));
-  assert.equal(glide.glideSpeed(1000), 96);
+  assert.equal(glide.glideSpeed(1000), 78);
   assert.equal(glide.circlesHit(0, 0, 10, 15, 0, 10), true);
   assert.equal(glide.circlesHit(0, 0, 10, 30, 0, 10), false);
 
@@ -3446,7 +3446,7 @@ test("games pages install as an offline app scoped to /games/", function () {
   assert.equal(register.includes("<script"), false);
 
   const worker = read("games/sw.js");
-  assert.ok(worker.includes('const CACHE = "games-offline-v8"'));
+  assert.ok(worker.includes('const CACHE = "games-offline-v9"'));
   assert.ok(worker.includes("skipWaiting"));
   assert.ok(worker.includes("clients.claim"));
   assert.ok(worker.includes("caches.delete"));
@@ -3718,7 +3718,8 @@ test("Face Mode instructions stay hidden in Board Mode and landscape mapping sta
   assert.equal(menu.includes("Face Mode:"), false);
   assert.ok(menu.includes('id="hubBoard"'));
   assert.ok(menu.includes('id="hubFace"'));
-  assert.ok(menu.includes("Plank Board"));
+  assert.ok(menu.includes("Board Mode"));
+  assert.equal(menu.includes("Plank Board"), false);
   assert.ok(menu.includes("Face Mode"));
   assert.ok(menu.includes("side-to-side games"));
   assert.equal(face.faceSteerAllowed("basket-catch"), true);
@@ -3737,7 +3738,9 @@ test("Face Mode instructions stay hidden in Board Mode and landscape mapping sta
   assert.ok(menu.includes('FACE_ORDER = ["color-runner", "math-gate", "sky-glide", "basket-catch", "stacker"]'));
   assert.ok(menu.includes('BOARD_ORDER = ["core-pilot"'));
   const colorGame = read("games/color-runner/index.html");
-  assert.ok(colorGame.includes("fitRows"));
+  assert.ok(colorGame.includes("colorAt"));
+  assert.ok(colorGame.includes("plannedColor"));
+  assert.equal(colorGame.includes("fitRows"), false);
   assert.ok(colorGame.includes("faceDrive"));
   assert.ok(colorGame.includes("brake: 14"));
   assert.equal(face.FACE_STICK.rangeX, face.FACE_STICK.rangeY);

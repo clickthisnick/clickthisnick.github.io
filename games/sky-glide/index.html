@@ -21,6 +21,7 @@ import { PALETTE, halo } from "/games/shared/theme.js";
 import { glideSpeed, circlesHit } from "/games/shared/glide.js";
 import { rampSpeed, containSpeed } from "/games/shared/tilt.js";
 import { tuningFor } from "/games/shared/tuning.js";
+import { faceFollow, readInputMode } from "/games/shared/face.js";
 import { trackNearMiss } from "/games/shared/near.js";
 
 const tune = tuningFor("sky-glide");
@@ -244,14 +245,19 @@ const game = {
     const speed = glideSpeed(this.elapsed) * (this.boost > 0 ? 1.35 : 1);
     this.wait -= view.dt;
     if (this.wait <= 0) {
-      this.wait = 1.15;
+      this.wait = 1.45;
       const kind = ["tree", "bird", "balloon", "ring"][Math.floor(Math.random() * 4)];
       this.things.push(makeThing(kind, 40 + Math.random() * (view.w - 80), view.safe - 20, kind === "ring" ? 18 : 20));
     }
-    this.vx = rampSpeed(this.vx, view.stick.x, view.dt, tune.cruise, tune);
-    const moved = containSpeed(this.x + this.vx * view.dt, this.vx, 0.08, 0.92);
-    this.x = moved.pos;
-    this.vx = moved.velocity;
+    if (readInputMode() === "face" && !view.manual) {
+      this.x = faceFollow(this.x, view.stick.x, view.dt, 0.08, 0.92);
+      this.vx = 0;
+    } else {
+      this.vx = rampSpeed(this.vx, view.stick.x, view.dt, tune.cruise, { power: tune.power, dead: tune.dead, accel: 2.2, brake: 12 });
+      const moved = containSpeed(this.x + this.vx * view.dt, this.vx, 0.08, 0.92);
+      this.x = moved.pos;
+      this.vx = moved.velocity;
+    }
     const aim = Math.max(-1, Math.min(1, this.vx / tune.cruise)) * 0.7;
     this.bank += (aim - this.bank) * (1 - Math.exp(-view.dt / 0.1));
     this.tumble = Math.max(0, this.tumble - view.dt * 1.7);
@@ -263,7 +269,7 @@ const game = {
       thing.y += speed * view.dt;
       const dist = Math.hypot(thing.x - px, thing.y - py);
       const nearR = 16 + thing.r + NEAR_PAD;
-      const hit = circlesHit(px, py, 16, thing.x, thing.y, thing.r);
+      const hit = circlesHit(px, py, 20, thing.x, thing.y, thing.r);
       if (hit && thing.kind === "ring") {
         this.rings += 1;
         view.add(8, thing.x, thing.y, PALETTE.amber);
@@ -338,6 +344,8 @@ const game = {
     for (let life = 0; life < 3; life++) drawLife(ctx, 22 + life * 26, view.h - 28, life < this.lives);
   }
 };
+
+window.__skyGlide = game;
 
 mountGame({
   slug: "sky-glide",

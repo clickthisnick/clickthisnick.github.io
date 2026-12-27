@@ -19,6 +19,16 @@ export const LATERAL_GAMES = [
 export function faceSteerAllowed(slug) {
   return LATERAL_GAMES.indexOf(slug) !== -1;
 }
+
+/** Ease a lateral position toward the current Face Mode stick, with no stored speed. */
+export function faceFollow(current, stickX, dt, min, max) {
+  const mid = (min + max) / 2;
+  const span = (max - min) / 2;
+  const stick = Math.max(-1, Math.min(1, Number(stickX) || 0));
+  const target = Math.max(min, Math.min(max, mid + stick * span));
+  const follow = 1 - Math.exp(-Math.max(0, Number(dt) || 0) / 0.055);
+  return current + (target - current) * follow;
+}
 export const FACE_W = 64;
 export const FACE_H = 48;
 export const FACE_TW = 16;
