@@ -187,7 +187,6 @@ export function drawHighway(ctx, view, playerZ, playerX, theme) {
   const w = view.w;
   const h = view.h;
   const cam = cameraFor(playerZ, playerX * 0.18, w, h);
-  drawSky(ctx, view, playerZ, theme);
 
   const base = Math.floor(playerZ / ROAD.segLen);
   const basePct = (playerZ % ROAD.segLen) / ROAD.segLen;
@@ -209,11 +208,16 @@ export function drawHighway(ctx, view, playerZ, playerX, theme) {
     strips.push({ n: n, i: i, z1: z1, z2: z2, p1: p1, p2: p2, fog: fogAlpha(n, ROAD.draw) });
   }
 
+  const far = strips.length ? strips[strips.length - 1] : null;
+  const horizon = far ? far.p2.y : h * (h > w ? 0.36 : 0.42);
+  if (typeof theme.paintSky === "function") theme.paintSky(ctx, view, playerZ, { horizon: horizon, strips: strips, cam: cam });
+  else drawSky(ctx, view, playerZ, theme);
+
   for (let s = strips.length - 1; s >= 0; s--) {
     const strip = strips[s];
     const p1 = strip.p1;
     const p2 = strip.p2;
-    if (theme.kind !== "bridge") {
+    if (theme.kind !== "bridge" && !theme.openGround) {
       ctx.fillStyle = rumbleColor(strip.i, theme.grassDark, theme.grassLight);
       ctx.fillRect(0, p2.y, w, p1.y - p2.y + 1);
     }
@@ -235,6 +239,13 @@ export function drawHighway(ctx, view, playerZ, playerX, theme) {
       drawTrap(ctx, p1.x, p1.y, laneW1 * 1.15, p2.x, p2.y, laneW2 * 1.15, theme.center);
     }
 
+    if (theme.rails) {
+      const rail = Math.max(2, p1.w * 0.028);
+      const railColor = theme.rail || "#3cf0ff";
+      drawTrap(ctx, p1.x - p1.w * 1.08, p1.y, rail, p2.x - p2.w * 1.08, p2.y, Math.max(1, p2.w * 0.028), railColor);
+      drawTrap(ctx, p1.x + p1.w * 1.08, p1.y, rail, p2.x + p2.w * 1.08, p2.y, Math.max(1, p2.w * 0.028), railColor);
+    }
+
     if (theme.kind === "bridge") {
       const rail = Math.max(2, p1.w * 0.03);
       drawTrap(ctx, p1.x - p1.w * 1.12, p1.y, rail, p2.x - p2.w * 1.12, p2.y, Math.max(1, p2.w * 0.03), theme.rail || "#d9e7f5");
@@ -247,7 +258,9 @@ export function drawHighway(ctx, view, playerZ, playerX, theme) {
     }
 
     if (strip.fog > 0.08) {
-      ctx.fillStyle = theme.kind === "synth"
+      ctx.fillStyle = theme.fogRgb
+        ? "rgba(" + theme.fogRgb + ", " + (strip.fog * 0.28) + ")"
+        : theme.kind === "synth"
         ? "rgba(40, 10, 70, " + (strip.fog * 0.28) + ")"
         : "rgba(180, 220, 245, " + (strip.fog * 0.2) + ")";
       ctx.fillRect(0, p2.y, w, Math.max(1, p1.y - p2.y + 2));
