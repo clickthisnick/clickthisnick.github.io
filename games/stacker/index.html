@@ -20,7 +20,7 @@ import { mountGame } from "/games/shared/shell.js";
 import { PALETTE, halo } from "/games/shared/theme.js";
 import { readInputMode } from "/games/shared/face.js";
 
-const PERFECT_SLIP = 0.02;
+const PERFECT_SLIP = 0.035;
 
 const game = {
   pieces: [],
@@ -118,6 +118,8 @@ const game = {
       }
       view.add(points, fx, y, perfect ? PALETTE.amber : PALETTE.mint);
       if (perfect) {
+        view.play("level");
+        view.fx.burst(fx, y, PALETTE.amber, 12);
         view.fx.pop(fx, y - 28, "PERFECT \u00d7" + this.perfects, PALETTE.amber, 1 + Math.min(this.perfects, 6) * 0.1);
         this.flash = 0.22;
       } else if (prev) {
@@ -170,6 +172,10 @@ const game = {
       ctx.fillStyle = g;
       ctx.fillRect(m.left + piece.x * m.width, y, piece.w * m.width, bh - 3);
     }
+    ctx.fillStyle = "#243056";
+    ctx.fillRect(m.left, m.base, m.width, 10);
+    ctx.fillStyle = "rgba(125, 255, 232, 0.35)";
+    ctx.fillRect(m.left, m.base, m.width, 3);
     for (let i = 0; i < this.pieces.length; i++) {
       rect(this.pieces[i], m.base - (i + 1) * bh, i % 2 ? "#3ad0ea" : "#1a8eaa");
     }

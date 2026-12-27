@@ -24,7 +24,8 @@ export function faceSteerAllowed(slug) {
 export function faceFollow(current, stickX, dt, min, max) {
   const mid = (min + max) / 2;
   const span = (max - min) / 2;
-  const stick = Math.max(-1, Math.min(1, Number(stickX) || 0));
+  const raw = Math.max(-1, Math.min(1, Number(stickX) || 0));
+  const stick = Math.abs(raw) < 0.04 ? 0 : raw;
   const target = Math.max(min, Math.min(max, mid + stick * span));
   const follow = 1 - Math.exp(-Math.max(0, Number(dt) || 0) / 0.055);
   return current + (target - current) * follow;
