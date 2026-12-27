@@ -443,7 +443,7 @@ const game = {
         view.add(8, thing.x, thing.y, PALETTE.amber);
         view.fx.burst(thing.x, thing.y, PALETTE.amber, 16);
         view.fx.burst(thing.x, thing.y, PALETTE.cyan, 10);
-        view.fx.pop(thing.x, thing.y - 28, "+8 BOOST!", PALETTE.amber, 1.12);
+        view.fx.pop(Math.max(78, Math.min(view.w - 78, thing.x)), thing.y - 28, "+8 BOOST!", PALETTE.amber, 1.12);
         this.boost = 2;
       } else if (hit && thing.kind !== "ring" && this.hurt === 0) {
         thing.nearEligible = false;
@@ -457,9 +457,9 @@ const game = {
         if (this.lives <= 0) {
           this.lives = 3;
           view.add(-10, px, py - 24);
-          view.fx.pop(px, py - 48, "RESET  -10", PALETTE.amber, 1.05);
+          view.fx.pop(Math.max(78, Math.min(view.w - 78, px)), py - 48, "RESET  -10", PALETTE.amber, 1.05);
         } else {
-          view.fx.pop(px, py - 40, "-25  -1 LIFE", PALETTE.red, 1.08);
+          view.fx.pop(Math.max(88, Math.min(view.w - 88, px)), py - 40, "-25  -1 LIFE", PALETTE.red, 1.08);
         }
       } else {
         if (thing.kind !== "ring" && trackNearMiss(thing, dist, nearR, this.hurt === 0)) {
