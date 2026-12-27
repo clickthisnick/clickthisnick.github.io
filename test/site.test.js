@@ -345,7 +345,7 @@ test("playfield tap pauses and end game uses the summary", async function () {
 
 test("rounds recenter after the 3-2-1 countdown", function () {
   const shell = read("games/shared/shell.js");
-  const playStart = shell.indexOf("function startRound(");
+  const playStart = shell.indexOf("function beginCountdown(");
   const againStart = shell.indexOf('getElementById("againBtn").addEventListener("click"');
   assert.ok(playStart !== -1 && againStart > playStart);
   const play = shell.slice(playStart, againStart);
@@ -353,7 +353,7 @@ test("rounds recenter after the 3-2-1 countdown", function () {
   const engageFn = shell.slice(shell.indexOf("function engage("), playStart);
   assert.ok(engageFn.includes("tilt.start()"), "motion starts before the countdown so samples are fresh");
   assert.ok(engageFn.includes("if (recenter) tilt.recenter()"));
-  assert.ok(play.includes("engage(false)"), "Play starts sensors without capturing the baseline yet");
+  assert.ok(shell.includes("engage(false)"), "Play starts sensors without capturing the baseline yet");
   assert.equal(play.includes("engage(true)"), false);
   assert.ok(shell.includes('getElementById("startBtn").addEventListener("click"'));
   assert.ok(shell.includes("startRound();"));
@@ -3446,7 +3446,7 @@ test("games pages install as an offline app scoped to /games/", function () {
   assert.equal(register.includes("<script"), false);
 
   const worker = read("games/sw.js");
-  assert.ok(worker.includes('const CACHE = "games-offline-v3"'));
+  assert.ok(worker.includes('const CACHE = "games-offline-v4"'));
   assert.ok(worker.includes("skipWaiting"));
   assert.ok(worker.includes("clients.claim"));
   assert.ok(worker.includes("caches.delete"));
@@ -3663,6 +3663,14 @@ test("createTilt Face Mode keeps the stick contract and Board stays default", as
   assert.ok(shell.includes("tilt.stopFace()"));
   assert.ok(css.includes(".face-align"));
   assert.ok(css.includes(".face-video"));
+  assert.equal(/\.face-video\s*\{[^}]*opacity:\s*0/.test(css), false);
+  assert.ok(/\.face-video\s*\{[^}]*opacity:\s*1/.test(css));
+  assert.ok(css.includes("object-fit: cover"));
+  assert.ok(shell.includes('id="faceVideo"'));
+  assert.ok(read("games/shared/face.js").includes('getElementById("faceAlign")'));
+  assert.ok(read("games/shared/face.js").includes("webkit-playsinline"));
+  assert.ok(read("games/shared/face.js").includes("video.videoWidth > 0"));
+  assert.ok(read("games/shared/face.js").includes("loadedmetadata"));
   assert.ok(read("games/sw.js").includes("/games/shared/face.js"));
   assert.ok(read("games/core-pilot/index.html").includes("media-src 'self' blob:"));
 });
@@ -3672,22 +3680,25 @@ test("Face Mode instructions stay hidden in Board Mode and landscape mapping sta
   const shell = read("games/shared/shell.js");
   const css = read("games/shared/game.css");
   const menu = read("games/index.html");
-  assert.equal(face.FACE_HELP.length, 3);
-  assert.ok(face.FACE_HELP[0].includes("flat on the floor"));
-  assert.ok(face.FACE_HELP[1].includes("centered"));
-  assert.ok(face.FACE_HELP[2].includes("Recenter"));
-  assert.ok(shell.includes('id="faceHelp"'));
+  assert.ok(face.FACE_HELP.includes("flat under your face"));
+  assert.ok(face.FACE_HELP.includes("Center your face"));
+  assert.ok(face.FACE_HELP.includes("Lean to steer"));
+  assert.equal(shell.includes('id="faceHelp"'), false);
+  assert.ok(shell.includes('id="faceWait"'));
+  assert.ok(shell.includes("Waiting for face in ring"));
+  assert.ok(shell.includes("Start anyway"));
+  assert.ok(shell.includes("waitForFace"));
   assert.ok(shell.includes('id="faceCalPrompt"'));
   assert.ok(shell.includes("Center your face"));
   assert.ok(shell.includes("face-calibrating"));
   assert.ok(shell.includes('stage.classList.remove("face-calibrating")'));
-  assert.ok(css.includes(".face-help"));
+  assert.ok(css.includes(".face-wait"));
   assert.ok(css.includes("#stage.face-calibrating .face-align"));
-  assert.ok(css.includes("#stage.face-mode #startScreen"));
   assert.ok(css.includes("orientation: landscape"));
   assert.equal(face.faceFrameAngle({ videoWidth: 160, videoHeight: 120 }, { innerWidth: 852, innerHeight: 393, screen: { orientation: { angle: 90 } } }), 0);
   assert.equal(face.faceFrameAngle({ videoWidth: 120, videoHeight: 160 }, { innerWidth: 852, innerHeight: 393, screen: { orientation: { angle: 90 } } }), 90);
-  assert.ok(menu.includes('id="faceMenuHelp"'));
+  assert.equal(menu.includes('id="faceMenuHelp"'), false);
+  assert.equal(menu.includes("Face Mode:"), false);
   assert.equal(face.FACE_STICK.rangeX, face.FACE_STICK.rangeY);
   assert.deepEqual(face.faceAxes(4, 3), { x: 4, y: 4 });
   assert.deepEqual(face.mapFaceStick(6, 0, 0, 0), { x: 6, y: 0 });
@@ -3706,6 +3717,23 @@ test("Face Mode instructions stay hidden in Board Mode and landscape mapping sta
   assert.equal(left.x, 0);
   const landRight = face.faceStick(face.mapFaceStick(9, 0, 90, 0).x, face.mapFaceStick(9, 0, 90, 0).y);
   assert.ok(Math.abs(landRight.y) > 0.5, JSON.stringify(landRight));
+  const flat = new Float32Array(64 * 48);
+  flat.fill(40);
+  assert.equal(face.centerSubject(flat, 64, 48), false);
+  const dark = new Float32Array(64 * 48);
+  dark.fill(6);
+  assert.equal(face.centerSubject(dark, 64, 48), false);
+  const faceBlob = new Float32Array(64 * 48);
+  faceBlob.fill(30);
+  for (let y = 14; y < 34; y++) {
+    for (let x = 22; x < 42; x++) faceBlob[y * 64 + x] = 90 + ((x * 5 + y * 3) % 40);
+  }
+  assert.equal(face.centerSubject(faceBlob, 64, 48), true);
+  const hold = face.createFaceHold(500);
+  assert.equal(hold.update(true, 1000), false);
+  assert.equal(hold.update(true, 1400), false);
+  assert.equal(hold.update(true, 1500), true);
+  assert.equal(hold.update(false, 1600), false);
 });
 
 
