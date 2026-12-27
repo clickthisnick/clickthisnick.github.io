@@ -26,14 +26,14 @@ import { ROAD, project } from "/games/shared/road.js";
 const tune = tuningFor("math-gate");
 const START_ARMY = 5;
 const MAX_DRAW = 12;
-const ART = { bg: null, marine: null, swarmer: null, boss: null };
+const ART = { bg: null, bgLand: null, marine: null, swarmer: null, boss: null };
 
 function artReady(img) {
   return !!(img && img.complete && img.naturalWidth > 0);
 }
 
 function loadArt() {
-  const files = { bg: "bg.jpg", marine: "marine.png", swarmer: "swarmer.png", boss: "boss.png" };
+  const files = { bg: "bg.jpg", bgLand: "bg-landscape.jpg", marine: "marine.png", swarmer: "swarmer.png", boss: "boss.png" };
   Object.keys(files).forEach(function (key) {
     const img = new Image();
     img.decoding = "async";
@@ -322,12 +322,15 @@ function drawDeck(ctx, view, playerZ, playerX) {
   const w = view.w;
   const h = view.h;
   const cam = deckCamera(playerZ, playerX);
-  if (artReady(ART.bg)) {
-    const img = ART.bg;
+  const landscape = w > h;
+  const backdrop = landscape && artReady(ART.bgLand) ? ART.bgLand : ART.bg;
+  if (artReady(backdrop)) {
+    const img = backdrop;
     const scale = Math.max(w / img.naturalWidth, h / img.naturalHeight);
     const dw = img.naturalWidth * scale;
     const dh = img.naturalHeight * scale;
-    ctx.drawImage(img, (w - dw) / 2, 0, dw, dh);
+    const dy = landscape ? (h - dh) / 2 : 0;
+    ctx.drawImage(img, (w - dw) / 2, dy, dw, dh);
   } else {
     const sky = ctx.createLinearGradient(0, 0, 0, h);
     sky.addColorStop(0, "#070b16");
