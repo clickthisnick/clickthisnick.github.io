@@ -237,7 +237,9 @@ const game = {
           view.add(-30, ix, item.y);
         } else {
           this.fruit += 1;
-          view.add(12, ix, item.y, item.kind === "apple" ? "#ff6b57" : "#f18a12");
+          const perfect = Math.abs(ix - bx) < 18;
+          view.add(perfect ? 18 : 12, ix, item.y, item.kind === "apple" ? "#ff6b57" : "#f18a12");
+          if (perfect) view.fx.pop(ix, item.y - 26, "PERFECT", PALETTE.amber, 1.1);
         }
       } else if (item.y >= view.h - 8 && item.kind !== "bomb") {
         this.drops += 1;
@@ -254,6 +256,10 @@ const game = {
     }
     this.items = next;
     const ctx = view.ctx;
+    ctx.fillStyle = "rgba(18, 28, 52, 0.72)";
+    ctx.fillRect(0, view.h - 34, view.w, 34);
+    ctx.fillStyle = "rgba(125, 255, 232, 0.28)";
+    ctx.fillRect(0, view.h - 36, view.w, 3);
     const r = Math.max(22, Math.min(view.w, view.h) * 0.058);
     for (let j = 0; j < this.items.length; j++) {
       const item = this.items[j];

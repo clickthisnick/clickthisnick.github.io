@@ -3446,7 +3446,7 @@ test("games pages install as an offline app scoped to /games/", function () {
   assert.equal(register.includes("<script"), false);
 
   const worker = read("games/sw.js");
-  assert.ok(worker.includes('const CACHE = "games-offline-v9"'));
+  assert.ok(worker.includes('const CACHE = "games-offline-v10"'));
   assert.ok(worker.includes("skipWaiting"));
   assert.ok(worker.includes("clients.claim"));
   assert.ok(worker.includes("caches.delete"));
@@ -3740,6 +3740,9 @@ test("Face Mode instructions stay hidden in Board Mode and landscape mapping sta
   const colorGame = read("games/color-runner/index.html");
   assert.ok(colorGame.includes("colorAt"));
   assert.ok(colorGame.includes("plannedColor"));
+  assert.ok(read("games/math-gate/index.html").includes("goodGate(pair.left)"));
+  assert.ok(read("games/basket-catch/index.html").includes("PERFECT"));
+  assert.ok(read("games/stacker/index.html").includes("PERFECT_SLIP = 0.035"));
   assert.equal(colorGame.includes("fitRows"), false);
   assert.ok(colorGame.includes("faceDrive"));
   assert.ok(colorGame.includes("brake: 14"));

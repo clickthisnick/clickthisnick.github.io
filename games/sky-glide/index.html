@@ -273,6 +273,7 @@ const game = {
       if (hit && thing.kind === "ring") {
         this.rings += 1;
         view.add(8, thing.x, thing.y, PALETTE.amber);
+        view.fx.pop(thing.x, thing.y - 24, "RING", PALETTE.amber, 1.05);
         this.boost = 2;
       } else if (hit && thing.kind !== "ring" && this.hurt === 0) {
         thing.nearEligible = false;

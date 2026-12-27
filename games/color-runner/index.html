@@ -283,6 +283,10 @@ const game = {
           const bonus = view.streak >= 4 ? 5 : 0;
           view.add(10 + bonus, px, py, colorOf(orbColor).hex);
           if ((view.streak || 0) >= 4) view.fx.pop(px, py - 28, "\u00d7" + view.streak + " STREAK", PALETTE.amber, 1.15);
+          if (this.matches > 0 && this.matches % 8 === 0) {
+            view.play("level");
+            view.fx.pop(px, py - 52, this.matches + " MATCHES", PALETTE.mint, 1.1);
+          }
         } else if (this.invuln <= 0) {
           this.misses += 1;
           this.invuln = 0.7;
@@ -306,6 +310,13 @@ const game = {
       if (s.kind === "gate") drawGate(ctx, s.p, colorOf(s.gate.color), this.time);
       else {
         const rad = Math.max(5, Math.min(s.p.w * 0.15, Math.min(view.w, view.h) * 0.085));
+        if (s.color === this.color) {
+          ctx.strokeStyle = "rgba(255,255,255,0.85)";
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.arc(s.p.x, s.p.y - rad * 0.85, rad * 1.28, 0, Math.PI * 2);
+          ctx.stroke();
+        }
         drawOrb(ctx, s.p.x, s.p.y - rad * 0.85, rad, colorOf(s.color));
       }
     }
