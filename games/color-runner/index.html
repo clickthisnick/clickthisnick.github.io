@@ -20,6 +20,7 @@ import { mountGame } from "/games/shared/shell.js";
 import { PALETTE, halo, rgba } from "/games/shared/theme.js";
 import { rampSpeed, containSpeed } from "/games/shared/tilt.js";
 import { tuningFor } from "/games/shared/tuning.js";
+import { readInputMode } from "/games/shared/face.js";
 import { ROAD, laneOffset, nearestLane, drawHighway, placeOnRoad, COLOR_THEME } from "/games/shared/road.js";
 
 const tune = tuningFor("color-runner");
@@ -175,19 +176,56 @@ const game = {
     this.shifts = 0;
     this.spawnAhead();
   },
+  fitRows: function (color, fromX, fromZ) {
+    const speed = Math.max(1800, this.speed || 2100);
+    let x = fromX;
+    let z = fromZ;
+    for (let i = 0; i < this.rows.length; i++) {
+      const row = this.rows[i];
+      if (row.hit || row.z < fromZ) continue;
+      const seconds = Math.max(0.4, (row.z - z) / speed);
+      const reach = 1.15 * seconds + 0.28;
+      let lane = nearestLane(x);
+      let found = -1;
+      for (let n = 0; n < 3; n++) {
+        if (row.colors[n] !== color) continue;
+        if (Math.abs(laneOffset(n) - x) > reach) continue;
+        if (found < 0 || Math.abs(laneOffset(n) - x) < Math.abs(laneOffset(found) - x)) found = n;
+      }
+      if (found < 0) {
+        let bestDist = 99;
+        for (let n = 0; n < 3; n++) {
+          const dist = Math.abs(laneOffset(n) - x);
+          if (dist <= reach && dist < bestDist) {
+            lane = n;
+            bestDist = dist;
+          }
+        }
+        row.colors[lane] = color;
+        found = lane;
+      }
+      x = laneOffset(found);
+      z = row.z;
+    }
+  },
   spawnAhead: function () {
     while (this.nextRow < this.z + ROAD.segLen * ROAD.draw) {
       const colors = [pickColor(), pickColor(), pickColor()];
       if (colors[0] !== this.color && colors[1] !== this.color && colors[2] !== this.color) {
-        colors[Math.floor(Math.random() * 3)] = this.color;
+        colors[1] = this.color;
       }
       this.rows.push({ z: this.nextRow, colors: colors, hit: false });
-      this.nextRow += 1480 + Math.random() * 280;
+      this.nextRow += 1900 + Math.random() * 280;
     }
     while (this.nextGate < this.z + ROAD.segLen * ROAD.draw) {
-      this.gates.push({ z: this.nextGate, color: pickColor(this.color), hit: false });
-      this.nextGate += 6200 + Math.random() * 1600;
+      let gateZ = this.nextGate;
+      for (let i = 0; i < this.rows.length; i++) {
+        if (Math.abs(this.rows[i].z - gateZ) < 1600) gateZ = this.rows[i].z + 1700;
+      }
+      this.gates.push({ z: gateZ, color: pickColor(this.color), hit: false });
+      this.nextGate = gateZ + 6200 + Math.random() * 1600;
     }
+    this.fitRows(this.color, this.x, this.z);
   },
   step: function (view) {
     const dt = view.dt;
@@ -195,10 +233,20 @@ const game = {
     const heat = Math.min(1, this.time / 80);
     this.speed = 2100 + heat * 1400;
     this.z += this.speed * dt;
-    this.vx = rampSpeed(this.vx, view.stick.x, dt, 1.55 * tune.boost, tune);
-    const moved = containSpeed(this.x + this.vx * dt, this.vx, -0.86, 0.86);
-    this.x = moved.pos;
-    this.vx = moved.velocity;
+    const faceDrive = readInputMode() === "face" && !view.manual;
+    if (faceDrive) {
+      const target = Math.max(-0.86, Math.min(0.86, (view.stick.x || 0) * 0.86));
+      const follow = 1 - Math.exp(-dt / 0.055);
+      this.x += (target - this.x) * follow;
+      this.vx = 0;
+    } else {
+      const boardTune = { power: tune.power, dead: tune.dead, accel: 2.4, brake: 14 };
+      this.vx = rampSpeed(this.vx, view.stick.x, dt, 1.15 * tune.boost, boardTune);
+      const moved = containSpeed(this.x + this.vx * dt, this.vx, -0.86, 0.86);
+      this.x = moved.pos;
+      this.vx = moved.velocity;
+      if (Math.abs(view.stick.x || 0) < 0.08) this.vx *= Math.exp(-dt / 0.05);
+    }
     this.invuln = Math.max(0, this.invuln - dt);
     this.flash = Math.max(0, this.flash - dt);
     this.spawnAhead();
@@ -216,6 +264,7 @@ const game = {
       if (!gate.hit && this.z >= gate.z - 40) {
         gate.hit = true;
         this.color = gate.color;
+        this.fitRows(this.color, this.x, this.z);
         this.flash = 0.28;
         this.shifts += 1;
         view.boost(view.w / 2, view.h * 0.62, colorOf(gate.color).hex);
@@ -233,8 +282,14 @@ const game = {
       const row = this.rows[r];
       if (!row.hit && this.z >= row.z - 50) {
         row.hit = true;
-        const lane = nearestLane(this.x);
-        const orbColor = row.colors[lane];
+        let lane = nearestLane(this.x);
+        let orbColor = row.colors[lane];
+        for (let near = 0; near < 3; near++) {
+          if (row.colors[near] === this.color && Math.abs(laneOffset(near) - this.x) < 0.34) {
+            lane = near;
+            orbColor = this.color;
+          }
+        }
         const p = placeOnRoad(laneOffset(lane), row.z, this.z, highway, view.w, view.h);
         const px = p ? p.x : view.w / 2;
         const py = p ? p.y : view.h * 0.72;
@@ -302,6 +357,8 @@ const game = {
     drawPlayer(view.ctx, px, py, pr, colorOf(this.color || "green"), false);
   }
 };
+
+window.__colorRunner = game;
 
 mountGame({
   slug: "color-runner",
