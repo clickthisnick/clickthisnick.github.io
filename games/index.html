@@ -120,16 +120,27 @@
   const boardBtn = document.getElementById("hubBoard");
   const faceBtn = document.getElementById("hubFace");
   const hint = document.getElementById("faceHubHint");
+  const grid = document.querySelector(".grid");
   const tiles = document.querySelectorAll(".grid > li");
+  const BOARD_ORDER = ["core-pilot", "marble-maze", "tilt-snake", "trace", "lean-simon", "spirit-level", "beat-lean", "lock-on", "spotlight-hunt", "color-runner", "math-gate", "sky-glide", "basket-catch", "stacker"];
+  const FACE_ORDER = ["color-runner", "math-gate", "sky-glide", "basket-catch", "stacker"];
+  function tileSlug(tile) {
+    const link = tile.querySelector("a");
+    return link ? link.getAttribute("href").split("/").filter(Boolean).pop() : "";
+  }
   function paintInput() {
     const face = readInputMode() === "face";
+    const order = face ? FACE_ORDER : BOARD_ORDER;
     boardBtn.setAttribute("aria-pressed", face ? "false" : "true");
     faceBtn.setAttribute("aria-pressed", face ? "true" : "false");
     hint.hidden = !face;
+    for (let i = 0; i < order.length; i++) {
+      for (let t = 0; t < tiles.length; t++) {
+        if (tileSlug(tiles[t]) === order[i]) grid.appendChild(tiles[t]);
+      }
+    }
     for (let i = 0; i < tiles.length; i++) {
-      const link = tiles[i].querySelector("a");
-      const slug = link ? link.getAttribute("href").split("/").filter(Boolean).pop() : "";
-      tiles[i].hidden = face && !faceSteerAllowed(slug);
+      tiles[i].hidden = face && !faceSteerAllowed(tileSlug(tiles[i]));
     }
   }
   boardBtn.addEventListener("click", function () {

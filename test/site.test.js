@@ -3446,7 +3446,7 @@ test("games pages install as an offline app scoped to /games/", function () {
   assert.equal(register.includes("<script"), false);
 
   const worker = read("games/sw.js");
-  assert.ok(worker.includes('const CACHE = "games-offline-v7"'));
+  assert.ok(worker.includes('const CACHE = "games-offline-v8"'));
   assert.ok(worker.includes("skipWaiting"));
   assert.ok(worker.includes("clients.claim"));
   assert.ok(worker.includes("caches.delete"));
@@ -3733,10 +3733,13 @@ test("Face Mode instructions stay hidden in Board Mode and landscape mapping sta
   assert.ok(read("games/shared/menu.js").includes("faceSteerAllowed(slug)"));
   assert.ok(menu.includes('data-steer="lateral"'));
   assert.ok(menu.includes('data-steer="2d"'));
-  const lateralOrder = [];
-  for (const match of menu.matchAll(/data-steer="lateral"[\s\S]*?tile-name">([^<]+)/g)) lateralOrder.push(match[1]);
-  assert.deepEqual(lateralOrder, ["Math Gate Runner", "Color Runner", "Sky Glide", "Basket Catch", "Stacker"]);
-  assert.deepEqual(face.LATERAL_GAMES, ["math-gate", "color-runner", "sky-glide", "basket-catch", "stacker"]);
+  assert.deepEqual(face.LATERAL_GAMES, ["color-runner", "math-gate", "sky-glide", "basket-catch", "stacker"]);
+  assert.ok(menu.includes('FACE_ORDER = ["color-runner", "math-gate", "sky-glide", "basket-catch", "stacker"]'));
+  assert.ok(menu.includes('BOARD_ORDER = ["core-pilot"'));
+  const colorGame = read("games/color-runner/index.html");
+  assert.ok(colorGame.includes("fitRows"));
+  assert.ok(colorGame.includes("faceDrive"));
+  assert.ok(colorGame.includes("brake: 14"));
   assert.equal(face.FACE_STICK.rangeX, face.FACE_STICK.rangeY);
   assert.deepEqual(face.faceAxes(4, 3), { x: 4, y: 4 });
   assert.deepEqual(face.mapFaceStick(6, 0, 0, 0), { x: 6, y: 0 });
