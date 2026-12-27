@@ -20,11 +20,8 @@ export const FACE_STICK = {
   sensitivityX: 1,
   sensitivityY: 1
 };
-export const FACE_HELP = [
-  "Put the phone flat on the floor under your face.",
-  "Keep your face centered in the preview crosshair before starting. Stay in frame.",
-  "Lean your head and shoulders to steer. Tap Recenter on pause to re-lock neutral."
-];
+export const FACE_HELP = "Put phone flat under your face · Center your face in the ring · Lean to steer";
+export const FACE_HOLD_MS = 500;
 
 function clamp(n) {
   return Math.max(-1, Math.min(1, n));
@@ -107,6 +104,53 @@ export function frameStats(gray) {
 export function frameUsable(gray) {
   const stats = frameStats(gray);
   return stats.mean >= 14 && stats.variance >= 18;
+}
+
+/** True when the center ring has a real subject, not a flat ceiling or darkness. */
+export function centerSubject(gray, w, h) {
+  const width = w || FACE_W;
+  const height = h || FACE_H;
+  if (!gray || gray.length < width * height) return false;
+  const x0 = Math.round(width * 0.28);
+  const y0 = Math.round(height * 0.22);
+  const x1 = Math.round(width * 0.72);
+  const y1 = Math.round(height * 0.78);
+  let sum = 0;
+  let sum2 = 0;
+  let n = 0;
+  let min = 255;
+  let max = 0;
+  for (let y = y0; y < y1; y++) {
+    for (let x = x0; x < x1; x++) {
+      const v = gray[y * width + x];
+      sum += v;
+      sum2 += v * v;
+      if (v < min) min = v;
+      if (v > max) max = v;
+      n += 1;
+    }
+  }
+  if (!n) return false;
+  const mean = sum / n;
+  const variance = Math.max(0, sum2 / n - mean * mean);
+  return mean >= 22 && mean <= 230 && variance >= 36 && (max - min) >= 28;
+}
+
+export function createFaceHold(holdMs) {
+  const need = holdMs == null ? FACE_HOLD_MS : holdMs;
+  let since = 0;
+  return {
+    update: function (present, now) {
+      const t = Number(now) || 0;
+      if (!present) {
+        since = 0;
+        return false;
+      }
+      if (!since) since = t;
+      return t - since >= need;
+    },
+    reset: function () { since = 0; }
+  };
 }
 
 function patchMean(gray, w, x0, y0, tw, th) {
@@ -381,27 +425,53 @@ export function createFaceInput(options) {
     if (typeof opts.onStatus === "function") opts.onStatus(next);
   }
 
+  function kickPlay() {
+    if (!video) return;
+    if (!video.paused && video.readyState >= 2 && video.videoWidth > 0) return;
+    try {
+      const play = video.play();
+      if (play && typeof play.catch === "function") play.catch(function () {});
+    } catch (err) { /* autoplay policies */ }
+  }
+
+  function mountVideo() {
+    if (!doc || !video) return;
+    const host = doc.getElementById && doc.getElementById("faceAlign");
+    if (host) {
+      if (video.parentNode !== host) host.insertBefore(video, host.firstChild);
+      return;
+    }
+    if (doc.body && video.parentNode !== doc.body) doc.body.appendChild(video);
+  }
+
   function ensureNodes() {
-    if (!doc || video) return !!video;
-    video = doc.createElement("video");
-    video.setAttribute("playsinline", "");
-    video.setAttribute("muted", "");
-    video.setAttribute("autoplay", "");
-    video.playsInline = true;
-    video.muted = true;
-    video.autoplay = true;
-    video.className = "face-video";
-    video.setAttribute("aria-hidden", "true");
-    canvas = doc.createElement("canvas");
-    canvas.width = FACE_W;
-    canvas.height = FACE_H;
-    ctx = canvas.getContext("2d", { willReadFrequently: true });
-    if (doc.body) doc.body.appendChild(video);
+    if (!doc) return false;
+    if (!video) {
+      video = (doc.getElementById && doc.getElementById("faceVideo")) || doc.createElement("video");
+      video.setAttribute("playsinline", "");
+      video.setAttribute("webkit-playsinline", "");
+      video.setAttribute("muted", "");
+      video.setAttribute("autoplay", "");
+      video.playsInline = true;
+      video.muted = true;
+      video.autoplay = true;
+      video.className = "face-video";
+      video.setAttribute("aria-hidden", "true");
+      video.addEventListener("loadedmetadata", kickPlay);
+      video.addEventListener("canplay", kickPlay);
+    }
+    if (!canvas) {
+      canvas = doc.createElement("canvas");
+      canvas.width = FACE_W;
+      canvas.height = FACE_H;
+      ctx = canvas.getContext("2d", { willReadFrequently: true });
+    }
+    mountVideo();
     return true;
   }
 
   function sample() {
-    if (!video || !ctx || video.readyState < 2) return null;
+    if (!video || !ctx || video.readyState < 2 || !(video.videoWidth > 0) || !(video.videoHeight > 0)) return null;
     ctx.drawImage(video, 0, 0, FACE_W, FACE_H);
     const pixels = ctx.getImageData(0, 0, FACE_W, FACE_H);
     gray = rgbaToGray(pixels.data, FACE_W, FACE_H);
@@ -412,6 +482,7 @@ export function createFaceInput(options) {
   function tick() {
     raf = 0;
     if (!wanted || !live) return;
+    if (video && video.paused && stream && stream.active) kickPlay();
     const frame = sample();
     if (frame) {
       if (pendingCal) {
@@ -512,11 +583,9 @@ export function createFaceInput(options) {
       return false;
     }
     if (video) {
+      mountVideo();
       video.srcObject = stream;
-      try {
-        const play = video.play();
-        if (play && typeof play.catch === "function") play.catch(function () {});
-      } catch (err) { /* autoplay policies */ }
+      kickPlay();
     }
     live = true;
     pendingCal = true;
@@ -556,20 +625,12 @@ export function createFaceInput(options) {
 }
 
 export function paintFaceAlign(canvas, video, pose, angle, layout) {
-  if (!canvas || !video) return;
+  if (!canvas) return;
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
   const w = canvas.width;
   const h = canvas.height;
-  const frameAngle = angle == null ? faceFrameAngle(video) : angle;
-  const turn = ((((Number(frameAngle) || 0) + layoutTurn(layout)) % 360) + 360) % 360;
-  ctx.save();
   ctx.clearRect(0, 0, w, h);
-  ctx.translate(w / 2, h / 2);
-  ctx.rotate(-turn * Math.PI / 180);
-  ctx.scale(-1, 1);
-  try { ctx.drawImage(video, -w / 2, -h / 2, w, h); } catch (err) { /* video not ready */ }
-  ctx.restore();
   const ring = Math.max(10, Math.min(w, h) * 0.28);
   ctx.strokeStyle = "rgba(125, 255, 232, 0.9)";
   ctx.lineWidth = Math.max(1.2, Math.min(w, h) * 0.018);

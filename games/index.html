@@ -26,7 +26,6 @@
   .bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 10px; }
   h1 { margin: 0; font-size: 26px; }
   #consoleRotate { min-width: 48px; min-height: 48px; border: 0; border-radius: 999px; background: #fff; color: #111; display: inline-flex; align-items: center; justify-content: center; }
-  #faceMenuHelp { margin: 0 0 10px; color: #c9e7ff; font-size: 14px; font-weight: 700; line-height: 1.35; }
   .grid {
     display: grid;
     grid-template-columns: 1fr 1fr;
@@ -69,7 +68,6 @@
     <h1>Games</h1>
     <button type="button" id="consoleRotate" aria-label="Rotate"></button>
   </div>
-  <p id="faceMenuHelp" hidden>Face Mode: phone flat under your face, stay centered, lean to steer.</p>
   <ul class="grid">
     <li><a class="tile" href="/games/core-pilot/" data-best-prefix="games.core-pilot.best."><img class="shot-port" src="/games/shots/core-pilot.webp" alt="" width="400" height="866" loading="lazy" decoding="async"><img class="shot-land" src="/games/shots/core-pilot-land.webp" alt="" width="400" height="185" loading="lazy" decoding="async"><h2 class="tile-name">Core Pilot</h2><p class="tile-best">Best <span data-best>None yet</span></p></a></li>
     <li><a class="tile" href="/games/marble-maze/" data-best-prefix="games.marble-maze.best."><img class="shot-port" src="/games/shots/marble-maze.webp" alt="" width="400" height="866" loading="lazy" decoding="async"><img class="shot-land" src="/games/shots/marble-maze-land.webp" alt="" width="400" height="185" loading="lazy" decoding="async"><h2 class="tile-name">Marble Maze</h2><p class="tile-best">Best <span data-best>None yet</span></p></a></li>
@@ -91,7 +89,6 @@
 <script type="module">
   import { applyStage } from "/games/shared/tilt.js";
   import { readConsoleRotation, writeConsoleRotation, nextRotation, ROTATE_ICON } from "/games/shared/menu.js";
-  import { readInputMode } from "/games/shared/face.js";
   const stage = document.getElementById("stage");
   const button = document.getElementById("consoleRotate");
   button.innerHTML = ROTATE_ICON;
@@ -110,8 +107,6 @@
     paint();
   });
   paint();
-  const faceHelp = document.getElementById("faceMenuHelp");
-  if (faceHelp) faceHelp.hidden = readInputMode() !== "face";
 </script>
 <script>
   (function () {

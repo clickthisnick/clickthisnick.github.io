@@ -381,10 +381,6 @@ button:focus-visible, a:focus-visible { outline: 3px solid #fff; outline-offset:
 #stage[data-layout="270"] #startScreen .choices { gap: 6px; }
 #stage[data-layout="90"] #startScreen .choices button,
 #stage[data-layout="270"] #startScreen .choices button { padding: 8px 10px; font-size: 16px; }
-#stage[data-layout="90"] .face-help,
-#stage[data-layout="270"] .face-help { width: 100%; padding: 6px 8px 6px 10px; }
-#stage[data-layout="90"] .face-help ol,
-#stage[data-layout="270"] .face-help ol { font-size: 12px; }
 #stage[data-layout="90"].face-calibrating .face-align,
 #stage[data-layout="270"].face-calibrating .face-align {
   width: min(46vh, 260px);
@@ -414,39 +410,47 @@ button:focus-visible, a:focus-visible { outline: 3px solid #fff; outline-offset:
 .rotate-row { width: 100%; min-height: 56px; font-size: 20px; }
 .rotate-btn svg, .rotate-row svg { display: block; }
 .face-video {
-  position: fixed;
-  width: 2px;
-  height: 2px;
-  opacity: 0;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 1;
   pointer-events: none;
-  left: 0;
-  bottom: 0;
+  transform: scaleX(-1);
+  background: #05060f;
 }
-.face-help {
-  width: min(100%, 360px);
-  margin: 2px 0 0;
-  padding: 8px 10px 8px 12px;
-  border-radius: 14px;
-  text-align: left;
-  color: #f4f7ff;
-  background: rgba(8, 10, 22, 0.72);
-  border: 1px solid rgba(255, 255, 255, 0.16);
+.face-wait {
+  position: absolute;
+  left: max(12px, env(safe-area-inset-left));
+  right: max(12px, env(safe-area-inset-right));
+  bottom: max(12px, env(safe-area-inset-bottom));
+  z-index: 28;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
 }
-.face-help-title {
-  margin: 0 0 4px;
-  font-size: 14px;
-  font-weight: 800;
-  letter-spacing: 0.02em;
-  color: var(--g-mint);
-}
-.face-help ol {
+.face-wait-help,
+.face-wait-status {
   margin: 0;
-  padding: 0 0 0 1.15em;
-  font-size: 13px;
+  max-width: 36rem;
+  padding: 8px 12px;
+  border-radius: 12px;
+  text-align: center;
+  color: #ffffff;
+  background: rgba(8, 10, 22, 0.88);
   font-weight: 700;
   line-height: 1.35;
 }
-.face-help li + li { margin-top: 3px; }
+.face-wait-help { font-size: 14px; }
+.face-wait-status { font-size: 16px; color: var(--g-mint); }
+#faceStartAnyway {
+  pointer-events: auto;
+  min-height: 44px;
+  min-width: 140px;
+}
 .face-align {
   position: absolute;
   right: max(8px, env(safe-area-inset-right));
@@ -462,7 +466,18 @@ button:focus-visible, a:focus-visible { outline: 3px solid #fff; outline-offset:
   box-shadow: 0 6px 16px rgba(0, 0, 0, 0.28);
   transition: width 0.38s ease, height 0.38s ease, top 0.38s ease, right 0.38s ease, bottom 0.38s ease, left 0.38s ease, border-radius 0.38s ease, transform 0.38s ease;
 }
-.face-align canvas { display: block; width: 100%; height: 100%; }
+.face-align canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: transparent;
+  z-index: 1;
+}
+.face-align[data-turn="90"] .face-video { transform: scaleX(-1) rotate(-90deg); }
+.face-align[data-turn="180"] .face-video { transform: scaleX(-1) rotate(180deg); }
+.face-align[data-turn="270"] .face-video { transform: scaleX(-1) rotate(-270deg); }
 .face-cal-prompt {
   display: none;
   margin: 0;
@@ -760,15 +775,6 @@ button:focus-visible, a:focus-visible { outline: 3px solid #fff; outline-offset:
   #startScreen h1 { font-size: 24px; }
   #startScreen .play-btn { min-height: 48px; font-size: 22px; }
   #optionChips p { margin: 2px 0; }
-  #stage.face-mode #startScreen {
-    display: grid;
-    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
-    align-items: center;
-    align-content: center;
-    gap: 6px 12px;
-  }
-  #stage.face-mode .face-help { width: 100%; }
-  #stage.face-mode .face-help ol { font-size: 12px; }
   #stage.face-calibrating .face-align {
     width: min(38vw, 220px);
     height: min(28vw, 164px);
@@ -788,7 +794,9 @@ button:focus-visible, a:focus-visible { outline: 3px solid #fff; outline-offset:
     font-size: 13px;
     padding: 8px 10px;
   }
-  #stage.face-mode #startScreen { padding-bottom: 52px; }
+  #stage.face-waiting .face-wait,
+  #stage.face-calibrating .face-wait { bottom: max(8px, env(safe-area-inset-bottom)); }
+  .face-wait-help { font-size: 12px; padding: 6px 8px; }
   #summaryScreen {
     justify-content: center;
     justify-content: safe center;

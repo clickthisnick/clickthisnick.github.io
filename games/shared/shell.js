@@ -1,5 +1,5 @@
 import { createTilt, applyStage } from "./tilt.js";
-import { FACE_HELP, faceFrameAngle, faceNoticeText, paintFaceAlign } from "./face.js";
+import { FACE_HELP, centerSubject, createFaceHold, faceFrameAngle, faceNoticeText, paintFaceAlign } from "./face.js";
 import { tuningFor } from "./tuning.js";
 import { clockParts, modeName } from "./modes.js";
 import { bestKey, readBest, recordScore, restoreBest, clearGameBests } from "./best.js";
@@ -21,7 +21,7 @@ export function shouldPauseOnTap(state) {
 }
 
 /** Taps that start on these controls or screens never pause the round. */
-export const TAP_PAUSE_IGNORE = "button, a, input, select, textarea, label, [role='button'], #startScreen, #countOverlay, #pauseSheet, #summaryScreen";
+export const TAP_PAUSE_IGNORE = "button, a, input, select, textarea, label, [role='button'], #startScreen, #countOverlay, #pauseSheet, #summaryScreen, #faceWait";
 
 export function wakeLockSupported(nav) {
   const host = nav || (typeof navigator !== "undefined" ? navigator : null);
@@ -193,8 +193,9 @@ export function mountGame(opts) {
     '<button type="button" id="startBtn" class="play-btn">Play</button>' +
     '<button type="button" id="soundBtn" class="sound-btn" aria-pressed="true" aria-label="Sound on"></button>' +
     '<button type="button" id="hapticBtn" class="haptic-btn" aria-pressed="true" aria-label="Haptics on"></button></div></div>' +
-    '<div class="start-options"><label id="themePick" class="theme-pick" hidden>Theme <select id="themeSelect" aria-label="Theme"></select></label><div id="optionChips"></div><div id="faceHelp" class="face-help" hidden><p class="face-help-title">Face Mode</p><ol><li></li><li></li><li></li></ol></div></div></div>' +
-    '<div id="faceAlign" class="face-align" hidden aria-hidden="true"><canvas id="faceThumb" width="160" height="120"></canvas><p id="faceCalPrompt" class="face-cal-prompt">Center your face</p></div>' +
+    '<div class="start-options"><label id="themePick" class="theme-pick" hidden>Theme <select id="themeSelect" aria-label="Theme"></select></label><div id="optionChips"></div></div></div>' +
+    '<div id="faceAlign" class="face-align" hidden aria-hidden="true"><video id="faceVideo" class="face-video" playsinline webkit-playsinline muted autoplay></video><canvas id="faceThumb" width="160" height="120"></canvas><p id="faceCalPrompt" class="face-cal-prompt">Center your face</p></div>' +
+    '<div id="faceWait" class="face-wait" hidden><p id="faceWaitHelp" class="face-wait-help"></p><p id="faceWaitStatus" class="face-wait-status" role="status">Waiting for face in ring…</p><button type="button" id="faceStartAnyway">Start anyway</button></div>' +
     '<p id="faceNotice" class="face-notice" hidden role="status"></p>' +
     '<div id="countOverlay" class="count-overlay" hidden><p id="countNum">3</p></div>' +
     '<div id="hud" hidden aria-hidden="true">' +
@@ -487,33 +488,40 @@ export function mountGame(opts) {
   writeConsoleRotation(saved.rotation);
   markGameOpened();
 
+  let faceWaiting = false;
+
   function paintFaceHelp() {
-    const help = document.getElementById("faceHelp");
-    if (!help) return;
-    const faceOn = tilt.inputMode() === "face";
-    help.hidden = !faceOn;
-    stage.classList.toggle("face-mode", faceOn);
-    const items = help.querySelectorAll("li");
-    for (let i = 0; i < items.length && i < FACE_HELP.length; i++) items[i].textContent = FACE_HELP[i];
+    const help = document.getElementById("faceWaitHelp");
+    if (help) help.textContent = FACE_HELP;
+    stage.classList.toggle("face-mode", tilt.inputMode() === "face");
   }
 
   function paintFaceUi() {
     const align = document.getElementById("faceAlign");
     const notice = document.getElementById("faceNotice");
     const prompt = document.getElementById("faceCalPrompt");
+    const wait = document.getElementById("faceWait");
     const faceOn = tilt.inputMode() === "face";
     const status = tilt.faceStatus();
-    const calibrating = faceOn && countingDown();
+    const calibrating = faceOn && (countingDown() || faceWaiting);
     const text = faceOn ? faceNoticeText(status) : "";
     paintFaceHelp();
-    stage.classList.toggle("face-calibrating", calibrating && status === "live");
+    stage.classList.toggle("face-calibrating", calibrating && (status === "live" || faceWaiting));
+    stage.classList.toggle("face-waiting", faceWaiting);
+    if (wait) wait.hidden = !faceWaiting;
     if (notice) {
       notice.hidden = !text;
       notice.textContent = text;
     }
-    if (prompt) prompt.hidden = !calibrating;
-    const showPreview = faceOn && status === "live" && (calibrating || running);
-    if (align) align.hidden = !showPreview;
+    if (prompt) prompt.hidden = !(faceOn && countingDown());
+    const showPreview = faceOn && (status === "live" || faceWaiting);
+    if (align) {
+      align.hidden = !showPreview;
+      const face = tilt.faceInput();
+      const video = face.video();
+      const turn = ((((Number(faceFrameAngle(video, window)) || 0) + (Number(tilt.layout()) || 0)) % 360) + 360) % 360;
+      align.setAttribute("data-turn", String(turn));
+    }
     if (showPreview) {
       const face = tilt.faceInput();
       const video = face.video();
@@ -941,6 +949,60 @@ export function mountGame(opts) {
     if (haptics.enabled()) haptics.good();
   });
   paintHaptic();
+  function beginCountdown() {
+    runCountdown(document.getElementById("countOverlay"), document.getElementById("countNum"), function () {
+      audio.play("go");
+      tilt.recenter();
+      stage.classList.remove("face-calibrating");
+      stage.classList.remove("face-waiting");
+      begin();
+      requestAnimationFrame(function () {
+        requestAnimationFrame(function () { suppressTapPause = false; });
+      });
+    }, function () { audio.play("beep"); });
+  }
+
+  function waitForFace(done) {
+    faceWaiting = true;
+    const hold = createFaceHold();
+    const wait = document.getElementById("faceWait");
+    const statusEl = document.getElementById("faceWaitStatus");
+    const anyway = document.getElementById("faceStartAnyway");
+    let lastStamp = -1;
+    let sawAdvance = false;
+    let finished = false;
+    paintFaceUi();
+    function finish() {
+      if (finished) return;
+      finished = true;
+      faceWaiting = false;
+      if (wait) wait.hidden = true;
+      stage.classList.remove("face-waiting");
+      done();
+    }
+    function onAnyway() { finish(); }
+    if (anyway) anyway.addEventListener("click", onAnyway, { once: true });
+    function tick(now) {
+      if (finished) return;
+      paintFaceUi();
+      const face = tilt.faceInput();
+      const video = face.video();
+      const live = !!(video && video.readyState >= 2 && video.videoWidth > 0 && !video.paused);
+      if (live && lastStamp >= 0 && video.currentTime !== lastStamp) sawAdvance = true;
+      if (live) lastStamp = video.currentTime;
+      const gray = face.gray();
+      const present = live && sawAdvance && centerSubject(gray);
+      if (statusEl) statusEl.textContent = present ? "Face found. Hold still…" : "Waiting for face in ring…";
+      if (hold.update(present, now)) {
+        if (anyway) anyway.removeEventListener("click", onAnyway);
+        finish();
+        return;
+      }
+      requestAnimationFrame(tick);
+    }
+    requestAnimationFrame(tick);
+  }
+
   function startRound(themePick) {
     audio.unlock();
     holdScreen();
@@ -954,15 +1016,8 @@ export function mountGame(opts) {
     engage(false).then(function () {
       audio.unlock();
       resize();
-      runCountdown(document.getElementById("countOverlay"), document.getElementById("countNum"), function () {
-        audio.play("go");
-        tilt.recenter();
-        stage.classList.remove("face-calibrating");
-        begin();
-        requestAnimationFrame(function () {
-          requestAnimationFrame(function () { suppressTapPause = false; });
-        });
-      }, function () { audio.play("beep"); });
+      if (tilt.inputMode() === "face") waitForFace(beginCountdown);
+      else beginCountdown();
     }, function () {
       suppressTapPause = false;
       freeScreen();
