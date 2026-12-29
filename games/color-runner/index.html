@@ -21,7 +21,7 @@ import { PALETTE, halo, rgba } from "/games/shared/theme.js";
 import { rampSpeed, containSpeed } from "/games/shared/tilt.js";
 import { tuningFor } from "/games/shared/tuning.js";
 import { readInputMode } from "/games/shared/face.js";
-import { ROAD, laneOffset, nearestLane, drawHighway, placeOnRoad, COLOR_THEME } from "/games/shared/road.js";
+import { ROAD, laneOffset, drawHighway, placeOnRoad, COLOR_THEME } from "/games/shared/road.js";
 
 const tune = tuningFor("color-runner");
 const COLORS = [
@@ -211,13 +211,72 @@ function runTheme(activeHex) {
     roadDark: "rgba(8, 14, 26, 0.88)",
     roadLight: "rgba(14, 24, 40, 0.82)",
     lane: "rgba(180, 246, 255, 0.88)",
-    center: activeHex || "#3cf0ff",
+    center: "rgba(180, 246, 255, 0.88)",
     openGround: true,
     rails: true,
     rail: activeHex || "#3cf0ff",
     fogRgb: "8, 16, 36",
     paintSky: drawNeoTokyoSky
   };
+}
+
+// Use the same alignment for scoring and for the highlighted track.
+// The middle 68% of each gem lane counts as aligned.
+const LANE_WIDTH = 0.52;
+const LANE_TOLERANCE = LANE_WIDTH * 0.34;
+
+function alignedLane(x) {
+  let best = -1;
+  let distance = Infinity;
+  for (let lane = 0; lane < 3; lane++) {
+    const d = Math.abs(x - laneOffset(lane));
+    if (d <= LANE_TOLERANCE + 1e-9 && d < distance) {
+      best = lane;
+      distance = d;
+    }
+  }
+  return best;
+}
+
+function drawLaneHighlight(ctx, strip, lane, spec) {
+  const center = laneOffset(lane);
+  const a = strip.p1;
+  const b = strip.p2;
+  const alpha = Math.max(0.25, 1 - strip.fog * 0.75);
+  const left = center - LANE_TOLERANCE;
+  const right = center + LANE_TOLERANCE;
+  ctx.save();
+  ctx.fillStyle = rgba(spec.hex, 0.34 * alpha);
+  ctx.beginPath();
+  ctx.moveTo(a.x + a.w * left, a.y);
+  ctx.lineTo(a.x + a.w * right, a.y);
+  ctx.lineTo(b.x + b.w * right, b.y);
+  ctx.lineTo(b.x + b.w * left, b.y);
+  ctx.closePath();
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(a.x + a.w * left, a.y);
+  ctx.lineTo(b.x + b.w * left, b.y);
+  ctx.moveTo(a.x + a.w * right, a.y);
+  ctx.lineTo(b.x + b.w * right, b.y);
+  ctx.lineCap = "round";
+  ctx.strokeStyle = rgba(spec.hex, 0.25 * alpha);
+  ctx.lineWidth = 9;
+  ctx.stroke();
+  ctx.strokeStyle = rgba(spec.hex, alpha);
+  ctx.lineWidth = 3;
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawColorHighway(view, state, z, spec) {
+  const theme = runTheme(spec.hex);
+  const lane = alignedLane(state.x);
+  state.highlightedLane = lane;
+  if (lane >= 0) {
+    theme.paintLane = function (ctx, strip) { drawLaneHighlight(ctx, strip, lane, spec); };
+  }
+  return drawHighway(view.ctx, view, z, state.x, theme);
 }
 
 function drawOrb(ctx, x, y, r, spec, glow, time, match) {
@@ -453,6 +512,23 @@ function drawGate(ctx, p, spec, time) {
   ctx.restore();
 }
 
+// Draw the racer on the same curved road used for lane highlights and scoring.
+function racerX(view, highway, x) {
+  const pr = Math.max(26, Math.min(view.w, view.h) * 0.072);
+  const py = view.h - Math.max(pr + 28, view.h * 0.14);
+  let px = view.w / 2 + x * view.w * 0.30;
+  for (let i = 0; i < highway.strips.length; i++) {
+    const a = highway.strips[i].p1;
+    const b = highway.strips[i].p2;
+    if (a.y >= py && b.y <= py && a.y !== b.y) {
+      const f = (a.y - py) / (a.y - b.y);
+      px = a.x + (b.x - a.x) * f + (a.w + (b.w - a.w) * f) * x;
+      break;
+    }
+  }
+  return Math.max(pr + 10, Math.min(view.w - pr - 10, px));
+}
+
 const game = {
   x: 0,
   vx: 0,
@@ -472,6 +548,8 @@ const game = {
   lastFeedback: "",
   matches: 0,
   misses: 0,
+  wrongColors: 0,
+  highlightedLane: -1,
   shifts: 0,
   begin: function () {
     this.x = 0;
@@ -494,6 +572,8 @@ const game = {
     this.lastFeedback = "";
     this.matches = 0;
     this.misses = 0;
+    this.wrongColors = 0;
+    this.highlightedLane = 1;
     this.shifts = 0;
     this.spawnAhead();
   },
@@ -563,7 +643,12 @@ const game = {
     }
 
     const specNow = colorOf(this.color);
-    const highway = drawHighway(view.ctx, view, this.z, this.x, runTheme(specNow.hex));
+    let renderSpec = specNow;
+    for (let i = 0; i < this.gates.length; i++) {
+      const gate = this.gates[i];
+      if (!gate.hit && this.z >= gate.z - 40) renderSpec = colorOf(gate.color);
+    }
+    const highway = drawColorHighway(view, this, this.z, renderSpec);
     const ctx = view.ctx;
     const sprites = [];
 
@@ -593,14 +678,18 @@ const game = {
       const row = this.rows[r];
       if (!row.hit && this.z >= row.z - 50) {
         row.hit = true;
-        let lane = nearestLane(this.x);
-        let orbColor = row.colors[lane];
-        for (let near = 0; near < 3; near++) {
-          if (row.colors[near] === this.color && Math.abs(laneOffset(near) - this.x) < 0.34) {
-            lane = near;
-            orbColor = this.color;
-          }
+        const lane = alignedLane(this.x);
+        if (lane < 0) {
+          this.misses += 1;
+          this.lastFeedback = "MISS";
+          view.miss();
+          const mr = Math.max(26, Math.min(view.w, view.h) * 0.072);
+          const mx = racerX(view, highway, this.x);
+          const my = view.h - Math.max(mr + 28, view.h * 0.14);
+          view.fx.pop(mx, my - mr * 2.4, "MISS", "#ffffff", 1.2);
+          continue;
         }
+        const orbColor = row.colors[lane];
         const p = placeOnRoad(laneOffset(lane), row.z, this.z, highway, view.w, view.h);
         const px = p ? p.x : view.w / 2;
         const py = p ? p.y : view.h * 0.72;
@@ -617,7 +706,7 @@ const game = {
             view.fx.pop(px, py - 52, this.matches + " MATCHES", PALETTE.mint, 1.1);
           }
         } else if (this.invuln <= 0) {
-          this.misses += 1;
+          this.wrongColors += 1;
           this.invuln = 0.7;
           this.lastFeedback = "WRONG COLOR! -10";
           view.add(-10, px, py);
@@ -648,7 +737,7 @@ const game = {
     }
 
     const pr = Math.max(26, Math.min(view.w, view.h) * 0.072);
-    const px = Math.max(pr + 10, Math.min(view.w - pr - 10, view.w / 2 + this.x * view.w * 0.30));
+    const px = racerX(view, highway, this.x);
     const py = view.h - Math.max(pr + 28, view.h * 0.14);
     this.trail.push({ x: px, y: py });
     if (this.trail.length > 20) this.trail.shift();
@@ -684,9 +773,9 @@ const game = {
     this.x = Math.sin(this.z * 0.0012) * 0.35;
     this.time = (this.time || 0) + (view.dt || 0);
     const spec = colorOf(this.color || "green");
-    drawHighway(view.ctx, view, this.z || 400, this.x, runTheme(spec.hex));
+    const highway = drawColorHighway(view, this, this.z || 400, spec);
     const pr = Math.max(26, Math.min(view.w, view.h) * 0.072);
-    const px = Math.max(pr + 10, Math.min(view.w - pr - 10, view.w / 2 + this.x * view.w * 0.30));
+    const px = racerX(view, highway, this.x);
     const py = view.h - Math.max(pr + 28, view.h * 0.14);
     drawPlayer(view.ctx, px, py, pr, spec, false, this.time, this.x, 0);
     drawColorHud(view.ctx, view, spec, 0, this.time);
@@ -698,11 +787,12 @@ window.__colorRunner = game;
 mountGame({
   slug: "color-runner",
   title: "Color Runner",
-  blurb: "Steer the glowing ball. Smash the matching orb. Color gates change your ball, and a miss costs points while the plank keeps going.",
+  blurb: "Steer the glowing ball. Smash the matching orb. Color gates change your ball, Match the gems in your highlighted track. Between tracks is a neutral miss; a wrong color costs points.",
   summary: function () {
     return [
       { label: "Matches", value: game.matches },
       { label: "Misses", value: game.misses },
+      { label: "Wrong colors", value: game.wrongColors },
       { label: "Gates", value: game.shifts }
     ];
   },
