@@ -257,6 +257,8 @@ export function drawHighway(ctx, view, playerZ, playerX, theme) {
       }
     }
 
+    if (typeof theme.paintLane === "function") theme.paintLane(ctx, strip);
+
     if (strip.fog > 0.08) {
       ctx.fillStyle = theme.fogRgb
         ? "rgba(" + theme.fogRgb + ", " + (strip.fog * 0.28) + ")"
