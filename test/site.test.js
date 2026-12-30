@@ -3975,7 +3975,17 @@ test("reader stays local, phone-sized, and remembers a library", async function 
   assert.equal(fixturePdf.subarray(0, 5).toString(), "%PDF-");
   assert.equal((fixturePdf.toString("latin1").match(/PAGE-MARKER-\d+/g) || []).length, 55);
   assert.ok(read("test/reader.e2e.mjs").includes("reader-long.pdf"));
-  assert.ok(read("reader/sw.js").includes('reader-v2'));
+  assert.ok(read("reader/sw.js").includes('reader-v3'));
+  assert.ok(html.includes('id="stripBox"'));
+  assert.ok(html.includes('id="cleanBtn"'));
+  assert.ok(app.includes("applyStripRules"));
+  assert.ok(app.includes("reflowKeepingAnchor"));
+  const stripped = parseMod.applyStripRules("Keep this\nWATERMARK\nAnd watermark inline\nTail", ["watermark"]);
+  assert.equal(stripped.text.includes("WATERMARK"), false);
+  assert.equal(stripped.text.includes("watermark"), false);
+  assert.ok(stripped.text.includes("Keep this"));
+  assert.ok(stripped.text.includes("And  inline") || stripped.text.includes("And inline"));
+  assert.ok(stripped.text.includes("Tail"));
 });
 
 

@@ -492,6 +492,127 @@ async function pageTurnSuite(browser, engine, fixture) {
   return { fixture, opened, afterButtons };
 }
 
+async function visiblePassage(page) {
+  return page.evaluate(() => {
+    const book = document.getElementById("book");
+    const text = document.getElementById("bookText").textContent || "";
+    const offset = Number(document.getElementById("readerScreen").dataset.offset || "0");
+    const view = book.getBoundingClientRect();
+    const clip = Number(book.dataset.clipBottom || 0);
+    return {
+      offset,
+      snippet: (text.slice(offset, offset + 80).match(/PARA-MARKER-\d+|PAGE-MARKER-\d+|marker \d+/) || [text.slice(offset, offset + 24)])[0],
+      visibleText: text,
+      top: view.top,
+      bottom: view.bottom - clip
+    };
+  });
+}
+
+async function assertAnchorVisible(page, anchor, label) {
+  await waitReady(page);
+  const mode = await page.getAttribute("#readerScreen", "data-mode");
+  const report = await lineReport(page);
+  if (mode === "pages" && report.split) fail(label + " split a line");
+  const onPage = await page.evaluate((anchor) => {
+    const book = document.getElementById("book");
+    const node = document.getElementById("bookText").firstChild;
+    if (!node || !anchor) return false;
+    const at = Math.min(node.data.length - 1, Math.max(0, anchor.offset));
+    const range = document.createRange();
+    range.setStart(node, at);
+    range.setEnd(node, Math.min(node.data.length, at + 1));
+    const rect = range.getBoundingClientRect();
+    const view = book.getBoundingClientRect();
+    const clip = Number(book.dataset.clipBottom || 0);
+    return rect.height > 0 && rect.bottom > view.top && rect.top < view.bottom - clip;
+  }, anchor);
+  if (!onPage) fail(label + " passage not on current page: " + anchor.snippet);
+}
+
+async function stripAndReflowSuite(browser, engine, fixture) {
+  const context = await browser.newContext({
+    viewport: VIEWPORT,
+    deviceScaleFactor: 2,
+    isMobile: true,
+    hasTouch: true
+  });
+  const bucket = { console: [], pageerror: [], failed: [], remote: [] };
+  const page = await context.newPage();
+  attachGuards(page, bucket);
+  const label = engine + " " + fixture + " strip/reflow";
+  const phrase = fixture === "pdf" ? "reader PDF fixture" : "long pasted fixture";
+
+  if (fixture === "text") await openPaste(page, LONG_TEXT);
+  else await openPdf(page);
+  await setMode(page, "pages");
+  for (let i = 0; i < 3; i++) {
+    await page.click("#nextBtn");
+    await delay(220);
+  }
+  await waitReady(page);
+
+  const beforeStrip = await page.locator("#bookText").innerText();
+  if (!beforeStrip.toLowerCase().includes(phrase.toLowerCase())) fail(label + " fixture missing phrase");
+  await page.click("#cleanBtn");
+  await page.fill("#stripBox", phrase);
+  await page.click("#applyStripBtn");
+  await waitReady(page);
+  const afterStrip = await page.locator("#bookText").innerText();
+  if (afterStrip.toLowerCase().includes(phrase.toLowerCase())) fail(label + " strip left the phrase");
+  const url = bookUrl(page);
+
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await waitReady(page);
+  const reloaded = await page.locator("#bookText").innerText();
+  if (reloaded.toLowerCase().includes(phrase.toLowerCase())) fail(label + " reload restored stripped phrase");
+
+  await page.goto(url, { waitUntil: "domcontentloaded" });
+  await waitReady(page);
+  const reopened = await page.locator("#bookText").innerText();
+  if (reopened.toLowerCase().includes(phrase.toLowerCase())) fail(label + " book url restored stripped phrase");
+
+  await page.click("#cleanBtn");
+  await page.click("#clearStripBtn");
+  await waitReady(page);
+  const restoredText = await page.locator("#bookText").innerText();
+  if (!restoredText.toLowerCase().includes(phrase.toLowerCase())) fail(label + " clearing rules did not restore phrase");
+
+  for (const mode of ["pages", "scroll"]) {
+    await setMode(page, mode);
+    for (let i = 0; i < 2; i++) {
+      await page.click("#nextBtn");
+      await delay(220);
+    }
+    await waitReady(page);
+    let passage = await visiblePassage(page);
+    await page.click("#largerBtn");
+    await waitReady(page);
+    await assertAnchorVisible(page, passage, label + " " + mode + " larger");
+    passage = await visiblePassage(page);
+    await page.click("#largerBtn");
+    await waitReady(page);
+    await assertAnchorVisible(page, passage, label + " " + mode + " larger again");
+    passage = await visiblePassage(page);
+    await page.click("#smallerBtn");
+    await waitReady(page);
+    await assertAnchorVisible(page, passage, label + " " + mode + " smaller");
+    passage = await visiblePassage(page);
+    await page.setViewportSize({ width: 852, height: 393 });
+    await delay(350);
+    await waitReady(page);
+    await assertAnchorVisible(page, passage, label + " " + mode + " landscape");
+    passage = await visiblePassage(page);
+    await page.setViewportSize(VIEWPORT);
+    await delay(350);
+    await waitReady(page);
+    await assertAnchorVisible(page, passage, label + " " + mode + " portrait");
+  }
+
+  assertClean(label, bucket);
+  await context.close();
+}
+
 async function runEngine(engine, launcher) {
   const browser = await launcher.launch({ headless: true });
   const results = [];
@@ -502,6 +623,7 @@ async function runEngine(engine, launcher) {
         results.push(await restoreMatrix(browser, engine, fixture, mode));
       }
       turns.push(await pageTurnSuite(browser, engine, fixture));
+      await stripAndReflowSuite(browser, engine, fixture);
     }
     await edgeCases(browser, engine);
   } finally {

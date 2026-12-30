@@ -1,4 +1,11 @@
-import { parseFile, parsePaste } from "/reader/parse.js";
+import {
+  applyStripRules,
+  displayOffsetToOriginal,
+  normalizeStripRules,
+  originalOffsetToDisplay,
+  parseFile,
+  parsePaste
+} from "/reader/parse.js";
 import {
   clearPosition,
   deleteDocument,
@@ -33,6 +40,8 @@ const themeBtn = document.getElementById("themeBtn");
 const modeBtn = document.getElementById("modeBtn");
 const prevPageBtn = document.getElementById("prevPageBtn");
 const nextPageBtn = document.getElementById("nextPageBtn");
+const cleanSheet = document.getElementById("cleanSheet");
+const stripBox = document.getElementById("stripBox");
 
 const THEMES = ["light", "dark", "sepia"];
 const MISSING_BOOK = "That book is not saved in this browser. It may be on another device, or this browser's data was cleared.";
@@ -46,6 +55,8 @@ let userMoved = false;
 let turnLock = 0;
 let fileOpenSeq = 0;
 let pageStarts = [0];
+let stripMap = [];
+let reflowing = false;
 
 function setStatus(message) {
   libraryStatus.textContent = message || "";
@@ -359,6 +370,7 @@ function saveProgress() {
     applyPageClip();
   }
   updateProgress(textOffsetAtTop());
+  current.originalOffset = displayOffsetToOriginal(stripMap, current.charOffset || 0);
   current.updatedAt = Date.now();
   persistLibrary();
   saveDocument({
@@ -368,6 +380,9 @@ function saveProgress() {
     text: current.text,
     charCount: current.charCount,
     charOffset: current.charOffset,
+    originalText: current.originalText || current.text,
+    originalOffset: current.originalOffset || 0,
+    stripRules: current.stripRules || [],
     updatedAt: current.updatedAt
   }).catch((error) => {
     setStatus(storageMessage(error));
@@ -442,12 +457,16 @@ async function restoreWhenReady(charOffset) {
   if (!current) return;
   applyScrollForOffset(restoreOffsetTarget);
   updateProgress(restoreOffsetTarget);
-  requestAnimationFrame(() => {
-    if (!current) return;
-    applyScrollForOffset(restoreOffsetTarget);
-    updateProgress(textOffsetAtTop() || restoreOffsetTarget);
-    restoring = false;
-    readerScreen.dataset.ready = "1";
+  await new Promise((resolve) => {
+    requestAnimationFrame(() => {
+      if (current) {
+        applyScrollForOffset(restoreOffsetTarget);
+        updateProgress(textOffsetAtTop() || restoreOffsetTarget);
+      }
+      restoring = false;
+      readerScreen.dataset.ready = "1";
+      resolve();
+    });
   });
 }
 
@@ -469,8 +488,11 @@ async function openParsed(parsed) {
     title: parsed.title,
     kind: parsed.kind,
     text: parsed.text,
+    originalText: parsed.text,
+    stripRules: [],
     charCount: parsed.text.length,
     charOffset: 0,
+    originalOffset: 0,
     updatedAt: now
   };
   try {
@@ -481,10 +503,31 @@ async function openParsed(parsed) {
   persistAndOpen(doc);
 }
 
+function originalTextOf(doc) {
+  return doc.originalText || doc.text || "";
+}
+
+function renderDocText(doc) {
+  const applied = applyStripRules(originalTextOf(doc), doc.stripRules || []);
+  stripMap = applied.map;
+  doc.originalText = originalTextOf(doc);
+  doc.text = applied.text;
+  doc.charCount = applied.text.length;
+  doc.stripRules = normalizeStripRules(doc.stripRules || []);
+  return applied;
+}
+
+function displayOffsetForDoc(doc) {
+  if (Number.isFinite(doc.originalOffset)) return originalOffsetToDisplay(stripMap, doc.originalOffset);
+  return savedOffset(doc);
+}
+
 function persistAndOpen(doc) {
   current = doc;
-  const offset = savedOffset(doc);
+  renderDocText(doc);
+  const offset = displayOffsetForDoc(doc);
   doc.charOffset = offset;
+  doc.originalOffset = displayOffsetToOriginal(stripMap, offset);
   const list = readLibrary().filter((item) => item.id !== doc.id);
   list.push(libraryEntry(doc));
   try {
@@ -621,14 +664,14 @@ document.getElementById("smallerBtn").addEventListener("click", () => {
   settings.fontSize = Math.max(16, settings.fontSize - 2);
   writeSettings(settings);
   applySettings();
-  if (current) restoreWhenReady(offset);
+  if (current) reflowKeepingAnchor(offset);
 });
 document.getElementById("largerBtn").addEventListener("click", () => {
   const offset = current ? textOffsetAtTop() : 0;
   settings.fontSize = Math.min(32, settings.fontSize + 2);
   writeSettings(settings);
   applySettings();
-  if (current) restoreWhenReady(offset);
+  if (current) reflowKeepingAnchor(offset);
 });
 themeBtn.addEventListener("click", () => {
   const index = THEMES.indexOf(settings.theme);
@@ -642,6 +685,38 @@ modeBtn.addEventListener("click", () => {
   writeSettings(settings);
   applySettings();
   if (current) restoreWhenReady(offset);
+});
+function openCleanSheet() {
+  if (!current) return;
+  stripBox.value = (current.stripRules || []).join("\n");
+  cleanSheet.hidden = false;
+  stripBox.focus();
+}
+
+async function applyStripFromSheet(rules) {
+  if (!current) return;
+  const displayOffset = textOffsetAtTop();
+  const originalOffset = displayOffsetToOriginal(stripMap, displayOffset);
+  current.stripRules = normalizeStripRules(rules);
+  renderDocText(current);
+  bookText.textContent = current.text;
+  const nextOffset = originalOffsetToDisplay(stripMap, originalOffset);
+  current.charOffset = nextOffset;
+  current.originalOffset = originalOffset;
+  cleanSheet.hidden = true;
+  await reflowKeepingAnchor(nextOffset);
+}
+
+document.getElementById("cleanBtn").addEventListener("click", openCleanSheet);
+document.getElementById("closeCleanBtn").addEventListener("click", () => {
+  cleanSheet.hidden = true;
+});
+document.getElementById("applyStripBtn").addEventListener("click", () => {
+  applyStripFromSheet(stripBox.value);
+});
+document.getElementById("clearStripBtn").addEventListener("click", () => {
+  stripBox.value = "";
+  applyStripFromSheet([]);
 });
 document.getElementById("prevBtn").addEventListener("click", () => turnPage(-1));
 document.getElementById("nextBtn").addEventListener("click", () => turnPage(1));
@@ -660,15 +735,72 @@ window.addEventListener("pageshow", (event) => {
   if (!event.persisted || !current) return;
   restoreWhenReady(savedOffset(current));
 });
-function onViewportChange() {
+function anchorOffset() {
+  if (!current) return 0;
+  if (Number.isFinite(current.charOffset)) return current.charOffset;
+  return textOffsetAtTop();
+}
+
+function showAnchorAtTop(offset) {
   if (!current) return;
-  if (settings.mode === "pages") {
-    const offset = userMoved ? textOffsetAtTop() : (restoreOffsetTarget || current.charOffset || 0);
-    layoutPages();
-    applyScrollForOffset(offset);
+  restoreOffsetTarget = offset || 0;
+  if (settings.mode !== "pages") {
+    applyScrollForOffset(restoreOffsetTarget);
+    updateProgress(restoreOffsetTarget);
     return;
   }
-  reapplyRestoreIfNeeded();
+  const range = rangeAtOffset(restoreOffsetTarget);
+  const marker = document.createElement("span");
+  marker.textContent = "\u200b";
+  range.insertNode(marker);
+  const bookRect = book.getBoundingClientRect();
+  const markerRect = marker.getBoundingClientRect();
+  const lineTop = markerRect.top - bookRect.top + book.scrollTop;
+  marker.remove();
+  bookText.normalize();
+  layoutPages();
+  book.scrollTop = Math.max(0, lineTop);
+  applyClipFromScroll();
+  updateProgress(restoreOffsetTarget);
+}
+
+function applyClipFromScroll() {
+  if (settings.mode !== "pages") {
+    applyPageClip();
+    return;
+  }
+  const lines = measureLines();
+  const start = book.scrollTop;
+  const view = pageHeight();
+  let lastBottom = start;
+  for (const line of lines) {
+    if (line.bottom <= start + 0.5) continue;
+    if (line.top < start - 0.6) continue;
+    if (line.bottom <= start + view + 0.6) lastBottom = line.bottom;
+    else break;
+  }
+  const visible = Math.max(1, lastBottom - start);
+  const clip = Math.max(0, view - visible);
+  book.style.setProperty("--page-clip-bottom", clip + "px");
+  book.dataset.clipBottom = String(clip);
+}
+
+async function reflowKeepingAnchor(offset) {
+  if (!current || reflowing) return;
+  reflowing = true;
+  const anchor = offset == null ? anchorOffset() : offset;
+  current.charOffset = anchor;
+  current.originalOffset = displayOffsetToOriginal(stripMap, anchor);
+  await restoreWhenReady(anchor);
+  if (!current) return;
+  showAnchorAtTop(anchor);
+  saveProgress();
+  reflowing = false;
+}
+
+function onViewportChange() {
+  if (!current || restoring) return;
+  reflowKeepingAnchor(anchorOffset());
 }
 window.addEventListener("resize", onViewportChange);
 window.addEventListener("orientationchange", onViewportChange);
