@@ -300,11 +300,15 @@ async function edgeCases(browser, engine) {
 
   await openPaste(page, LONG_TEXT);
   await setMode(page, "pages");
+  const beforeTurns = await firstVisibleMarker(page);
   await page.click("#nextBtn");
+  await delay(220);
   await page.click("#nextBtn");
+  await delay(220);
   await page.click("#nextBtn");
-  await delay(250);
+  await delay(220);
   const turned = await firstVisibleMarker(page);
+  if (!turned || turned === beforeTurns) fail(engine + " rapid page turns did not move from " + beforeTurns);
   await page.reload({ waitUntil: "domcontentloaded" });
   await assertMarker(page, turned, engine + " rapid page turns");
 
@@ -334,20 +338,110 @@ async function edgeCases(browser, engine) {
   await context.close();
 }
 
+async function markerNow(page) {
+  await waitReady(page);
+  const marker = await firstVisibleMarker(page);
+  if (!marker) fail("no visible marker");
+  return marker;
+}
+
+async function turnAndExpectChange(page, action, before, label) {
+  await action();
+  await delay(220);
+  const after = await markerNow(page);
+  if (after === before) fail(label + " did not change marker from " + before);
+  return after;
+}
+
+async function swipeBook(page, direction) {
+  const box = await page.locator("#book").boundingBox();
+  if (!box) fail("book has no box for swipe");
+  const y = box.y + box.height / 2;
+  const startX = box.x + box.width * (direction > 0 ? 0.72 : 0.28);
+  const endX = box.x + box.width * (direction > 0 ? 0.28 : 0.72);
+  await page.evaluate(({ startX, endX, y }) => {
+    const target = document.getElementById("bookShell");
+    const fire = (type, x, active) => {
+      const touch = { identifier: 1, target, clientX: x, clientY: y, pageX: x, pageY: y };
+      const event = new Event(type, { bubbles: true, cancelable: true });
+      Object.defineProperty(event, "changedTouches", { value: [touch] });
+      Object.defineProperty(event, "touches", { value: active ? [touch] : [] });
+      target.dispatchEvent(event);
+    };
+    fire("touchstart", startX, true);
+    fire("touchend", endX, false);
+  }, { startX, endX, y });
+}
+
+async function pageTurnSuite(browser, engine, fixture) {
+  const context = await browser.newContext({
+    viewport: VIEWPORT,
+    deviceScaleFactor: 2,
+    isMobile: true,
+    hasTouch: true
+  });
+  const bucket = { console: [], pageerror: [], failed: [], remote: [] };
+  const page = await context.newPage();
+  attachGuards(page, bucket);
+  const label = engine + " " + fixture + " pages";
+
+  if (fixture === "text") await openPaste(page, LONG_TEXT);
+  else await openPdf(page);
+  await setMode(page, "pages");
+
+  let marker = await markerNow(page);
+  const opened = marker;
+  marker = await turnAndExpectChange(page, () => page.click("#nextBtn"), marker, label + " next right after open");
+  marker = await turnAndExpectChange(page, () => page.click("#nextBtn"), marker, label + " second next");
+  marker = await turnAndExpectChange(page, () => page.click("#prevBtn"), marker, label + " prev");
+  const afterButtons = marker;
+
+  marker = await turnAndExpectChange(page, () => swipeBook(page, 1), marker, label + " swipe left");
+  marker = await turnAndExpectChange(page, () => swipeBook(page, -1), marker, label + " swipe right");
+  if (marker !== afterButtons) fail(label + " swipe did not return to " + afterButtons + ", saw " + marker);
+
+  marker = await turnAndExpectChange(page, () => page.keyboard.press("ArrowRight"), marker, label + " arrow right");
+  marker = await turnAndExpectChange(page, () => page.keyboard.press("ArrowLeft"), marker, label + " arrow left");
+
+  const url = bookUrl(page);
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await waitReady(page);
+  const restored = await markerNow(page);
+  marker = await turnAndExpectChange(page, () => page.click("#nextBtn"), restored, label + " next right after restore");
+  marker = await turnAndExpectChange(page, () => page.click("#prevBtn"), marker, label + " prev after restore");
+  if (marker !== restored) fail(label + " prev after restore expected " + restored + " saw " + marker);
+
+  await page.goto(url, { waitUntil: "domcontentloaded" });
+  await waitReady(page);
+  const reopened = await markerNow(page);
+  await turnAndExpectChange(page, () => swipeBook(page, 1), reopened, label + " swipe after url reopen");
+
+  await setMode(page, "scroll");
+  const scrollStart = await markerNow(page);
+  await turnAndExpectChange(page, () => page.click("#nextBtn"), scrollStart, engine + " " + fixture + " scroll next");
+
+  if (opened === afterButtons) fail(label + " buttons never left the opening marker");
+  assertClean(label, bucket);
+  await context.close();
+  return { fixture, opened, afterButtons };
+}
+
 async function runEngine(engine, launcher) {
   const browser = await launcher.launch({ headless: true });
   const results = [];
+  const turns = [];
   try {
     for (const fixture of ["text", "pdf"]) {
       for (const mode of ["scroll", "pages"]) {
         results.push(await restoreMatrix(browser, engine, fixture, mode));
       }
+      turns.push(await pageTurnSuite(browser, engine, fixture));
     }
     await edgeCases(browser, engine);
   } finally {
     await browser.close();
   }
-  return { engine, results };
+  return { engine, results, turns };
 }
 
 const server = spawn("python3", [join(ROOT, "test/reader-server.py"), String(PORT)], { stdio: "ignore" });

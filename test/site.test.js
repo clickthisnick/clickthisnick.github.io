@@ -3923,6 +3923,9 @@ test("reader stays local, phone-sized, and remembers a library", async function 
   assert.equal(css.includes("100vh"), false);
   assert.ok(app.includes("history.replaceState"));
   assert.ok(app.includes("fileOpenSeq"));
+  assert.ok(app.includes("currentPage + direction"));
+  assert.ok(app.includes("ArrowRight"));
+  assert.ok(read("test/reader.e2e.mjs").includes("swipeBook"));
   assert.ok(app.includes("document.fonts.ready"));
   assert.ok(app.includes("writePosition"));
   assert.ok(app.includes("pageshow"));

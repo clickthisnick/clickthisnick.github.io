@@ -195,10 +195,16 @@ function pageHeight() {
   return Math.max(1, book.clientHeight);
 }
 
+function maxScroll() {
+  return Math.max(0, book.scrollHeight - pageHeight());
+}
+
 function snapToPage(scrollTop, nearest) {
   const height = pageHeight();
+  const max = maxScroll();
+  if (scrollTop >= max - 2) return max;
   const page = nearest ? Math.round(scrollTop / height) : Math.floor((scrollTop + 1) / height);
-  return Math.max(0, page * height);
+  return Math.min(max, Math.max(0, page * height));
 }
 
 function applyScrollForOffset(charOffset) {
@@ -450,9 +456,14 @@ function turnPage(direction) {
   const now = Date.now();
   if (now - turnLock < 180) return;
   turnLock = now;
-  const delta = Math.max(120, pageHeight() - 24) * direction;
-  book.scrollTop = Math.max(0, book.scrollTop + delta);
-  if (settings.mode === "pages") book.scrollTop = snapToPage(book.scrollTop);
+  if (settings.mode === "pages") {
+    const height = pageHeight();
+    const currentPage = Math.round(book.scrollTop / height);
+    book.scrollTop = Math.min(maxScroll(), Math.max(0, (currentPage + direction) * height));
+  } else {
+    const delta = Math.max(120, pageHeight() - 24) * direction;
+    book.scrollTop = Math.min(maxScroll(), Math.max(0, book.scrollTop + delta));
+  }
   userMoved = true;
   saveProgress();
 }
@@ -538,15 +549,23 @@ if (typeof ResizeObserver === "function") {
 }
 
 let touchX = 0;
-book.addEventListener("touchstart", (event) => {
+const bookShell = document.getElementById("bookShell");
+bookShell.addEventListener("touchstart", (event) => {
   touchX = event.changedTouches[0].clientX;
 }, { passive: true });
-book.addEventListener("touchend", (event) => {
+bookShell.addEventListener("touchend", (event) => {
   if (settings.mode !== "pages") return;
   const dx = event.changedTouches[0].clientX - touchX;
   if (Math.abs(dx) < 40) return;
   turnPage(dx < 0 ? 1 : -1);
 }, { passive: true });
+
+window.addEventListener("keydown", (event) => {
+  if (!current || readerScreen.hidden) return;
+  if (event.key !== "ArrowRight" && event.key !== "ArrowLeft" && event.key !== "PageDown" && event.key !== "PageUp") return;
+  event.preventDefault();
+  turnPage(event.key === "ArrowRight" || event.key === "PageDown" ? 1 : -1);
+});
 
 if (!storageAvailable()) {
   setStatus("This browser is not saving library data. You can still read, but books may disappear when the page closes.");
