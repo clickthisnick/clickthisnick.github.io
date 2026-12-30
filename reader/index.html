@@ -7,8 +7,11 @@
 <title>Reader</title>
 <meta name="description" content="A local book reader for pasted text, PDF, TXT, and EPUB files. Documents stay in this browser.">
 <link rel="canonical" href="/reader/">
-<meta name="theme-color" content="#000000">
+<meta name="theme-color" content="#ffffff">
 <meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Reader">
+<link rel="apple-touch-icon" href="/reader/icons/apple-touch-icon.png">
 <link rel="manifest" href="/reader/manifest.webmanifest">
 <link rel="stylesheet" href="/reader/app.css">
 </head>
@@ -25,6 +28,8 @@
       <button type="button" data-theme-choice="dark">Dark</button>
       <button type="button" data-theme-choice="sepia">Sepia</button>
       <button type="button" data-theme-choice="light">Light</button>
+      <button type="button" class="install-btn" data-install-btn>Add to Home Screen</button>
+      <button type="button" data-wake-btn>Keep screen awake</button>
     </div>
     <div class="menu-chrome" id="libraryMenuChrome" hidden>
       <div class="menu-track" id="libraryMenuTrack"><div class="menu-thumb" id="libraryMenuThumb"></div></div>
@@ -78,6 +83,8 @@
         <button type="button" id="nextBtn">Next</button>
       </div>
       <p class="muted" id="progressLabel">0%</p>
+      <button type="button" class="install-btn" data-install-btn>Add to Home Screen</button>
+      <button type="button" data-wake-btn>Keep screen awake</button>
     </div>
     <div class="menu-chrome" id="readerMenuChrome" hidden>
       <div class="menu-track" id="readerMenuTrack"><div class="menu-thumb" id="readerMenuThumb"></div></div>
@@ -109,6 +116,18 @@
       </div>
     </div>
   </section>
+</div>
+<div id="installSheet" hidden>
+  <div class="clean-card">
+    <h2 id="installTitle">Add to Home Screen</h2>
+    <p class="clean-help" id="installHelp">On iPhone, tap Share, then Add to Home Screen. The reader then opens full screen, works offline, keeps your local library, and can hold the screen awake.</p>
+    <p class="clean-help" id="installStatus"></p>
+    <button type="button" id="closeInstallBtn">Close</button>
+  </div>
+</div>
+<div id="updateBanner" hidden>
+  <span>Update ready</span>
+  <button type="button" id="reloadUpdateBtn">Reload</button>
 </div>
 <script type="module" src="/reader/app.js"></script>
 <script src="/reader/pwa.js"></script>

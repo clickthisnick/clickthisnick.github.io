@@ -1238,6 +1238,135 @@ async function menuScrollSuite(browser, engine) {
   await context.close();
 }
 
+async function pwaSuite(browser, engine) {
+  const context = await browser.newContext({
+    viewport: VIEWPORT,
+    deviceScaleFactor: 2,
+    isMobile: true,
+    hasTouch: true
+  });
+  await context.addInitScript(() => {
+    window.__wakeRequests = 0;
+    window.__wakeReleases = 0;
+    const lock = {
+      released: false,
+      release() {
+        this.released = true;
+        window.__wakeReleases += 1;
+        return Promise.resolve();
+      },
+      addEventListener() {}
+    };
+    Object.defineProperty(navigator, "wakeLock", {
+      configurable: true,
+      value: {
+        request() {
+          window.__wakeRequests += 1;
+          return Promise.resolve(lock);
+        }
+      }
+    });
+    Object.defineProperty(window, "launchQueue", {
+      configurable: true,
+      value: {
+        setConsumer(consumer) {
+          window.__launchConsumer = consumer;
+        }
+      }
+    });
+  });
+  const bucket = { console: [], pageerror: [], failed: [], remote: [] };
+  const page = await context.newPage();
+  attachGuards(page, bucket);
+  const label = engine + " pwa";
+
+  await page.goto(BASE + "/reader/", { waitUntil: "domcontentloaded" });
+  await page.click("#libraryMoreBtn");
+  await page.click('#libraryMenu [data-theme-choice="dark"]');
+  if ((await page.getAttribute('meta[name="theme-color"]', "content")) !== "#111111") fail(label + " dark theme-color");
+  await page.click('#libraryMenu [data-theme-choice="sepia"]');
+  if ((await page.getAttribute('meta[name="theme-color"]', "content")) !== "#f4ecd8") fail(label + " sepia theme-color");
+  await page.click('#libraryMenu [data-theme-choice="light"]');
+  if ((await page.getAttribute('meta[name="theme-color"]', "content")) !== "#ffffff") fail(label + " light theme-color");
+
+  if (await page.locator("#libraryMenu").isHidden()) await page.click("#libraryMoreBtn");
+  await page.click("#libraryMenu [data-install-btn]");
+  if (await page.locator("#installSheet").isHidden()) fail(label + " install guide did not open");
+  const help = await page.locator("#installHelp").innerText();
+  if (!/Share/.test(help) || !/Add to Home Screen/.test(help)) fail(label + " install guide missing steps");
+  await page.click("#closeInstallBtn");
+
+  await page.evaluate(() => {
+    const event = new Event("beforeinstallprompt");
+    event.prompt = () => {
+      window.__installPrompted = true;
+    };
+    event.userChoice = Promise.resolve({ outcome: "accepted" });
+    window.dispatchEvent(event);
+  });
+  await page.click("#libraryMoreBtn");
+  const installLabel = await page.locator("#libraryMenu [data-install-btn]").innerText();
+  if (installLabel !== "Install app") fail(label + " install button did not switch to native prompt: " + installLabel);
+  await page.click("#libraryMenu [data-install-btn]");
+  if (!(await page.evaluate(() => window.__installPrompted))) fail(label + " native install prompt was not called");
+
+  if (await page.locator("#libraryMenu").isHidden()) await page.click("#libraryMoreBtn");
+  await page.click("#libraryMenu [data-wake-btn]");
+  const wakeOn = await page.evaluate(() => JSON.parse(localStorage.getItem("reader.settings")).keepAwake);
+  if (wakeOn !== true) fail(label + " wake setting did not persist");
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await page.click("#libraryMoreBtn");
+  const wakeLabel = await page.locator("#libraryMenu [data-wake-btn]").innerText();
+  if (!/on/.test(wakeLabel)) fail(label + " wake toggle did not survive reload: " + wakeLabel);
+
+  await page.evaluate(async () => {
+    const file = new File(["Launch queue book\nOpened from a file handler."], "launch.txt", { type: "text/plain" });
+    await window.__launchConsumer({ files: [{ getFile: async () => file }] });
+  });
+  await page.waitForSelector("#readerScreen:not([hidden])");
+  const launched = await page.locator("#bookText").innerText();
+  if (!launched.includes("Launch queue book")) fail(label + " launchQueue did not open the file");
+  const wakeRequests = await page.evaluate(() => window.__wakeRequests);
+  if (wakeRequests < 1) fail(label + " wake lock was not requested in the reader");
+
+  const standalonePage = await context.newPage();
+  attachGuards(standalonePage, bucket);
+  await standalonePage.addInitScript(() => {
+    Object.defineProperty(navigator, "standalone", { configurable: true, value: true });
+  });
+  await standalonePage.goto(BASE + "/reader/", { waitUntil: "domcontentloaded" });
+  await standalonePage.waitForSelector("#readerScreen:not([hidden])");
+  await standalonePage.click("#readerMoreBtn");
+  const installed = await standalonePage.locator("#readerMenu [data-install-btn]").innerText();
+  if (installed !== "Installed as app") fail(label + " standalone menu state: " + installed);
+  await standalonePage.close();
+
+  const header = await page.evaluate(() => document.getElementById("readerBar").getBoundingClientRect().height);
+  if (header > 76) fail(label + " header wrapped");
+
+  assertClean(label, bucket);
+  await context.close();
+
+  const plain = await browser.newContext({
+    viewport: VIEWPORT,
+    deviceScaleFactor: 2,
+    isMobile: true,
+    hasTouch: true
+  });
+  await plain.addInitScript(() => {
+    Object.defineProperty(navigator, "wakeLock", { configurable: true, value: undefined });
+  });
+  const plainPage = await plain.newPage();
+  const plainBucket = { console: [], pageerror: [], failed: [], remote: [] };
+  attachGuards(plainPage, plainBucket);
+  await plainPage.goto(BASE + "/reader/", { waitUntil: "domcontentloaded" });
+  await plainPage.click("#libraryMoreBtn");
+  const unavailable = await plainPage.locator("#libraryMenu [data-wake-btn]").innerText();
+  if (!/unavailable/.test(unavailable)) fail(label + " missing wake lock was not marked unavailable");
+  assertClean(label + " no wake lock", plainBucket);
+  await plain.close();
+}
+
 async function runEngine(engine, launcher) {
   const browser = await launcher.launch({ headless: true });
   const results = [];
@@ -1255,6 +1384,7 @@ async function runEngine(engine, launcher) {
     await multiCleanSuite(browser, engine);
     await pageCountSuite(browser, engine);
     await menuScrollSuite(browser, engine);
+    await pwaSuite(browser, engine);
     await edgeCases(browser, engine);
   } finally {
     await browser.close();

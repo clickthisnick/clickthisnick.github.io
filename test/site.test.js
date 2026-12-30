@@ -3975,7 +3975,22 @@ test("reader stays local, phone-sized, and remembers a library", async function 
   assert.equal(fixturePdf.subarray(0, 5).toString(), "%PDF-");
   assert.equal((fixturePdf.toString("latin1").match(/PAGE-MARKER-\d+/g) || []).length, 55);
   assert.ok(read("test/reader.e2e.mjs").includes("reader-long.pdf"));
-  assert.ok(read("reader/sw.js").includes('reader-v8'));
+  assert.ok(read("reader/sw.js").includes('reader-v9'));
+  const readerManifest = JSON.parse(read("reader/manifest.webmanifest"));
+  assert.equal(readerManifest.start_url, "/reader/");
+  assert.equal(readerManifest.scope, "/reader/");
+  assert.equal(readerManifest.display, "standalone");
+  assert.ok(readerManifest.name && readerManifest.short_name && readerManifest.description);
+  assert.ok(readerManifest.background_color && readerManifest.theme_color);
+  assert.ok(readerManifest.file_handlers && readerManifest.file_handlers.length);
+  assert.ok(readerManifest.shortcuts && readerManifest.shortcuts.length >= 2);
+  for (const icon of readerManifest.icons) {
+    assert.ok(fs.existsSync(path.join(root, icon.src.replace(/^\//, ""))), icon.src);
+  }
+  assert.ok(html.includes('rel="apple-touch-icon"'));
+  assert.ok(html.includes("viewport-fit=cover"));
+  assert.ok(html.includes("apple-mobile-web-app-status-bar-style"));
+  assert.ok(html.includes("apple-mobile-web-app-title"));
   assert.ok(html.includes('id="readerMenuTrack"'));
   assert.ok(html.includes("More below"));
   assert.ok(html.includes('id="pageLabel"'));

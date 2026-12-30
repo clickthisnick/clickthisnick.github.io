@@ -9,7 +9,8 @@ const POS_PREFIX = "reader.pos.";
 export const DEFAULT_SETTINGS = {
   fontSize: 20,
   theme: "light",
-  mode: "scroll"
+  mode: "scroll",
+  keepAwake: false
 };
 
 function readJson(key, fallback) {
@@ -75,7 +76,8 @@ export function readSettings() {
   return {
     fontSize: Number.isFinite(fontSize) ? Math.min(32, Math.max(16, Math.round(fontSize))) : DEFAULT_SETTINGS.fontSize,
     theme,
-    mode
+    mode,
+    keepAwake: stored.keepAwake === true
   };
 }
 
@@ -83,7 +85,8 @@ export function writeSettings(settings) {
   writeJson(SETTINGS_KEY, {
     fontSize: settings.fontSize,
     theme: settings.theme,
-    mode: settings.mode
+    mode: settings.mode,
+    keepAwake: settings.keepAwake === true
   });
 }
 
