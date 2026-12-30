@@ -36,8 +36,12 @@ const progressLabel = document.getElementById("progressLabel");
 const progressBar = document.getElementById("progressBar");
 const book = document.getElementById("book");
 const bookText = document.getElementById("bookText");
-const themeBtn = document.getElementById("themeBtn");
 const modeBtn = document.getElementById("modeBtn");
+const readerMoreBtn = document.getElementById("readerMoreBtn");
+const libraryMoreBtn = document.getElementById("libraryMoreBtn");
+const readerMenu = document.getElementById("readerMenu");
+const libraryMenu = document.getElementById("libraryMenu");
+const fontSizeLabel = document.getElementById("fontSizeLabel");
 const prevPageBtn = document.getElementById("prevPageBtn");
 const nextPageBtn = document.getElementById("nextPageBtn");
 const cleanSheet = document.getElementById("cleanSheet");
@@ -63,11 +67,15 @@ function setStatus(message) {
 }
 
 function applySettings() {
+  document.body.dataset.theme = settings.theme;
   readerScreen.dataset.theme = settings.theme;
   readerScreen.dataset.mode = settings.mode;
   readerScreen.style.setProperty("--reader-size", settings.fontSize + "px");
-  themeBtn.textContent = settings.theme === "light" ? "Light" : settings.theme === "dark" ? "Dark" : "Sepia";
+  fontSizeLabel.textContent = String(settings.fontSize);
   modeBtn.textContent = settings.mode === "pages" ? "Pages" : "Scroll";
+  document.querySelectorAll("[data-theme-choice]").forEach((button) => {
+    button.setAttribute("aria-pressed", button.dataset.themeChoice === settings.theme ? "true" : "false");
+  });
   const paging = settings.mode === "pages";
   prevPageBtn.hidden = !paging;
   nextPageBtn.hidden = !paging;
@@ -190,18 +198,23 @@ function firstVisibleMarker() {
   return match ? match[0] : slice.split("\n").find(Boolean) || "";
 }
 
-function rangeAtOffset(charOffset) {
+function rectAtOffset(charOffset) {
   const node = textNode();
+  if (!node || !node.data.length) return null;
+  const start = Math.min(node.data.length - 1, Math.max(0, charOffset));
   const range = document.createRange();
-  if (!node) {
-    range.selectNodeContents(bookText);
-    range.collapse(true);
-    return range;
-  }
-  const clamped = Math.min(node.data.length, Math.max(0, charOffset));
-  range.setStart(node, clamped);
-  range.collapse(true);
-  return range;
+  range.setStart(node, start);
+  range.setEnd(node, Math.min(node.data.length, start + 1));
+  const rect = range.getBoundingClientRect();
+  if (rect.height || rect.width) return rect;
+  return null;
+}
+
+function lineTopAtOffset(charOffset) {
+  const rect = rectAtOffset(charOffset);
+  if (!rect) return book.scrollTop;
+  const bookRect = book.getBoundingClientRect();
+  return rect.top - bookRect.top + book.scrollTop;
 }
 
 function pageHeight() {
@@ -308,25 +321,17 @@ function pageIndexForContentY(y) {
 }
 
 function applyScrollForOffset(charOffset) {
-  const range = rangeAtOffset(charOffset);
-  const marker = document.createElement("span");
-  marker.textContent = "\u200b";
-  range.insertNode(marker);
   const bookRect = book.getBoundingClientRect();
-  const markerRect = marker.getBoundingClientRect();
+  const charRect = rectAtOffset(charOffset);
   const pad = parseFloat(getComputedStyle(book).paddingTop) || 0;
-  const lineTop = markerRect.top - bookRect.top + book.scrollTop;
+  const lineTop = lineTopAtOffset(charOffset);
   if (settings.mode === "pages") {
-    marker.remove();
-    bookText.normalize();
     layoutPages();
     book.scrollTop = pageStarts[pageIndexForContentY(lineTop)] || 0;
     applyPageClip();
     return;
   }
-  book.scrollTop += markerRect.top - (bookRect.top + pad);
-  marker.remove();
-  bookText.normalize();
+  if (charRect) book.scrollTop += charRect.top - (bookRect.top + pad);
 }
 
 function updateProgress(charOffset) {
@@ -673,11 +678,51 @@ document.getElementById("largerBtn").addEventListener("click", () => {
   applySettings();
   if (current) reflowKeepingAnchor(offset);
 });
-themeBtn.addEventListener("click", () => {
-  const index = THEMES.indexOf(settings.theme);
-  settings.theme = THEMES[(index + 1) % THEMES.length];
-  writeSettings(settings);
-  applySettings();
+function closeMenus() {
+  readerMenu.hidden = true;
+  libraryMenu.hidden = true;
+  readerMoreBtn.setAttribute("aria-expanded", "false");
+  libraryMoreBtn.setAttribute("aria-expanded", "false");
+}
+
+function toggleMenu(button, menu) {
+  const open = menu.hidden;
+  closeMenus();
+  if (!open) return;
+  menu.hidden = false;
+  button.setAttribute("aria-expanded", "true");
+}
+
+readerMoreBtn.addEventListener("click", (event) => {
+  event.stopPropagation();
+  toggleMenu(readerMoreBtn, readerMenu);
+});
+libraryMoreBtn.addEventListener("click", (event) => {
+  event.stopPropagation();
+  toggleMenu(libraryMoreBtn, libraryMenu);
+});
+document.addEventListener("click", (event) => {
+  if (event.target.closest(".menu") || event.target.closest(".more-btn")) return;
+  closeMenus();
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") closeMenus();
+});
+document.querySelectorAll("[data-theme-choice]").forEach((button) => {
+  button.addEventListener("click", () => {
+    settings.theme = button.dataset.themeChoice;
+    writeSettings(settings);
+    applySettings();
+  });
+});
+document.getElementById("copyLinkBtn").addEventListener("click", async () => {
+  const link = location.href;
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) await navigator.clipboard.writeText(link);
+  } catch {
+    // Clipboard can be unavailable; the address bar still has the book URL.
+  }
+  closeMenus();
 });
 modeBtn.addEventListener("click", () => {
   const offset = current ? textOffsetAtTop() : 0;
@@ -688,6 +733,7 @@ modeBtn.addEventListener("click", () => {
 });
 function openCleanSheet() {
   if (!current) return;
+  closeMenus();
   stripBox.value = (current.stripRules || []).join("\n");
   cleanSheet.hidden = false;
   stripBox.focus();
@@ -749,15 +795,7 @@ function showAnchorAtTop(offset) {
     updateProgress(restoreOffsetTarget);
     return;
   }
-  const range = rangeAtOffset(restoreOffsetTarget);
-  const marker = document.createElement("span");
-  marker.textContent = "\u200b";
-  range.insertNode(marker);
-  const bookRect = book.getBoundingClientRect();
-  const markerRect = marker.getBoundingClientRect();
-  const lineTop = markerRect.top - bookRect.top + book.scrollTop;
-  marker.remove();
-  bookText.normalize();
+  const lineTop = lineTopAtOffset(restoreOffsetTarget);
   layoutPages();
   book.scrollTop = Math.max(0, lineTop);
   applyClipFromScroll();
@@ -815,7 +853,7 @@ bookShell.addEventListener("touchstart", (event) => {
   touchX = event.changedTouches[0].clientX;
 }, { passive: true });
 bookShell.addEventListener("touchend", (event) => {
-  if (settings.mode !== "pages") return;
+  if (settings.mode !== "pages" || !readerMenu.hidden) return;
   const dx = event.changedTouches[0].clientX - touchX;
   if (Math.abs(dx) < 40) return;
   turnPage(dx < 0 ? 1 : -1);
