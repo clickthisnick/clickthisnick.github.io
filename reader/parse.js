@@ -236,6 +236,76 @@ export async function parseFile(file) {
   throw new Error("Open a PDF, TXT, or EPUB file.");
 }
 
+export function normalizeStripRules(rules) {
+  const list = Array.isArray(rules) ? rules : String(rules || "").split(/\r?\n/);
+  const seen = new Set();
+  const out = [];
+  for (const rule of list) {
+    const text = String(rule || "").trim();
+    if (!text) continue;
+    const key = text.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(text);
+  }
+  return out;
+}
+
+export function applyStripRules(original, rules) {
+  const source = String(original || "");
+  const active = normalizeStripRules(rules);
+  const lines = source.split("\n");
+  const kept = [];
+  let offset = 0;
+  let wrote = 0;
+  for (const line of lines) {
+    let chars = Array.from(line, (ch, i) => ({ ch, i: offset + i }));
+    for (const rule of active) {
+      const needle = rule.toLowerCase();
+      const hay = chars.map((item) => item.ch).join("").toLowerCase();
+      const next = [];
+      let pos = 0;
+      while (pos < chars.length) {
+        const hit = hay.indexOf(needle, pos);
+        if (hit === -1) {
+          next.push(...chars.slice(pos));
+          break;
+        }
+        next.push(...chars.slice(pos, hit));
+        pos = hit + needle.length;
+      }
+      chars = next;
+    }
+    const originalHasText = /\S/.test(line);
+    const keptHasText = chars.some((item) => /\S/.test(item.ch));
+    if (!active.length || keptHasText || !originalHasText) {
+      if (wrote) kept.push({ ch: "\n", i: Math.max(0, offset - 1) });
+      kept.push(...chars);
+      wrote += 1;
+    }
+    offset += line.length + 1;
+  }
+  return {
+    text: kept.map((item) => item.ch).join(""),
+    map: kept.map((item) => item.i)
+  };
+}
+
+export function displayOffsetToOriginal(map, displayOffset) {
+  if (!map || !map.length) return Math.max(0, displayOffset || 0);
+  const index = Math.min(map.length - 1, Math.max(0, displayOffset || 0));
+  return map[index];
+}
+
+export function originalOffsetToDisplay(map, originalOffset) {
+  if (!map || !map.length) return 0;
+  const target = Math.max(0, originalOffset || 0);
+  for (let i = 0; i < map.length; i++) {
+    if (map[i] >= target) return i;
+  }
+  return map.length ? map.length - 1 : 0;
+}
+
 export function parsePaste(text) {
   const clean = normalizeText(text);
   if (!clean) throw new Error("Paste some text first.");

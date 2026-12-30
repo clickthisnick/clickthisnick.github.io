@@ -58,8 +58,22 @@
       <button type="button" id="largerBtn" aria-label="Larger text">A+</button>
       <button type="button" id="themeBtn">Light</button>
       <button type="button" id="modeBtn">Scroll</button>
+      <button type="button" id="cleanBtn">Clean</button>
       <button type="button" id="prevBtn">Prev</button>
       <button type="button" id="nextBtn">Next</button>
+    </div>
+    <div id="cleanSheet" hidden>
+      <div class="clean-card">
+        <h2>Strip text</h2>
+        <p class="clean-help">One phrase per line. Matching ignores case. The original book stays saved.</p>
+        <label class="field" for="stripBox">Text to strip</label>
+        <textarea id="stripBox" rows="5" placeholder="Watermark or repeated header"></textarea>
+        <div class="row">
+          <button type="button" class="primary" id="applyStripBtn">Apply</button>
+          <button type="button" id="clearStripBtn">Clear</button>
+          <button type="button" id="closeCleanBtn">Close</button>
+        </div>
+      </div>
     </div>
   </section>
 </div>
