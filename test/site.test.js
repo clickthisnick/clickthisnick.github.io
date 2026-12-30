@@ -3531,7 +3531,8 @@ test("ci pins actions and uses node 26", function () {
   assert.ok(workflow.includes("actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0"));
   assert.ok(workflow.includes("persist-credentials: false"));
   assert.ok(workflow.includes("cancel-in-progress: true"));
-  assert.ok(workflow.includes("timeout-minutes: 15"));
+  assert.ok(workflow.includes("timeout-minutes: 30"));
+  assert.ok(workflow.includes("playwright install --with-deps chromium webkit"));
   assert.equal(workflow.includes("actions/checkout@v"), false);
   assert.equal(workflow.includes("actions/setup-node@v"), false);
 });
@@ -3920,7 +3921,15 @@ test("reader stays local, phone-sized, and remembers a library", async function 
   assert.ok(css.includes("font-size: 16px"));
   assert.ok(css.includes("min-height: 44px"));
   assert.equal(css.includes("100vh"), false);
-  assert.ok(app.includes("caretRangeFromPoint") || app.includes("caretPositionFromPoint"));
+  assert.ok(app.includes("history.replaceState"));
+  assert.ok(app.includes("document.fonts.ready"));
+  assert.ok(app.includes("writePosition"));
+  assert.ok(app.includes("pageshow"));
+  assert.ok(app.includes("visibilitychange"));
+  assert.ok(app.includes("pagehide"));
+  assert.ok(app.includes("#doc="));
+  assert.equal(app.includes("history.pushState"), false);
+  assert.equal(/#doc=.*offset|#doc=.*page=/.test(app), false);
   assert.ok(store.includes("indexedDB.open"));
   assert.ok(store.includes("localStorage"));
   assert.ok(store.includes("reader.library"));
@@ -3951,6 +3960,15 @@ test("reader stays local, phone-sized, and remembers a library", async function 
   const parsed = await parseMod.parseEpub(epub);
   assert.equal(parsed.title, "Sample Epub");
   assert.ok(parsed.text.includes("The lamp was still burning."));
+
+  const fixtureText = read("test/fixtures/reader-long.txt");
+  assert.equal((fixtureText.match(/PARA-MARKER-\d+/g) || []).length, 220);
+  const fixturePdf = fs.readFileSync(path.join(root, "test/fixtures/reader-long.pdf"));
+  assert.ok(fixturePdf.length > 1000);
+  assert.equal(fixturePdf.subarray(0, 5).toString(), "%PDF-");
+  assert.equal((fixturePdf.toString("latin1").match(/PAGE-MARKER-\d+/g) || []).length, 55);
+  assert.ok(read("test/reader.e2e.mjs").includes("reader-long.pdf"));
+  assert.ok(read("reader/sw.js").includes('reader-v2'));
 });
 
 

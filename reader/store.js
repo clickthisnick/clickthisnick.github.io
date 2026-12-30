@@ -4,6 +4,7 @@ const DOC_STORE = "docs";
 const SETTINGS_KEY = "reader.settings";
 const LIBRARY_KEY = "reader.library";
 const LAST_KEY = "reader.lastId";
+const POS_PREFIX = "reader.pos.";
 
 export const DEFAULT_SETTINGS = {
   fontSize: 20,
@@ -23,6 +24,47 @@ function readJson(key, fallback) {
 
 function writeJson(key, value) {
   localStorage.setItem(key, JSON.stringify(value));
+}
+
+export function writePosition(id, offset) {
+  if (!id) return;
+  try {
+    localStorage.setItem(POS_PREFIX + id, String(Math.max(0, Math.round(offset) || 0)));
+  } catch {
+    // Private mode or quota: IndexedDB may still hold the document.
+  }
+}
+
+export function readPosition(id) {
+  if (!id) return null;
+  try {
+    const raw = localStorage.getItem(POS_PREFIX + id);
+    if (raw == null || raw === "") return null;
+    const value = Number(raw);
+    return Number.isFinite(value) ? Math.max(0, value) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function clearPosition(id) {
+  if (!id) return;
+  try {
+    localStorage.removeItem(POS_PREFIX + id);
+  } catch {
+    // Ignore storage failures while deleting.
+  }
+}
+
+export function storageAvailable() {
+  try {
+    const key = "reader.storageProbe";
+    localStorage.setItem(key, "1");
+    localStorage.removeItem(key);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export function readSettings() {
@@ -69,6 +111,10 @@ export function writeLastId(id) {
 
 function openDb() {
   return new Promise((resolve, reject) => {
+    if (!globalThis.indexedDB) {
+      reject(new Error("This browser cannot store books in IndexedDB."));
+      return;
+    }
     const request = indexedDB.open(DB_NAME, DB_VERSION);
     request.onupgradeneeded = () => {
       const db = request.result;

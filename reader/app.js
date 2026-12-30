@@ -1,15 +1,19 @@
 import { parseFile, parsePaste } from "/reader/parse.js";
 import {
+  clearPosition,
   deleteDocument,
   loadDocument,
   newId,
   progressPercent,
   readLastId,
   readLibrary,
+  readPosition,
   readSettings,
   saveDocument,
+  storageAvailable,
   writeLastId,
   writeLibrary,
+  writePosition,
   writeSettings
 } from "/reader/store.js";
 
@@ -31,10 +35,15 @@ const prevPageBtn = document.getElementById("prevPageBtn");
 const nextPageBtn = document.getElementById("nextPageBtn");
 
 const THEMES = ["light", "dark", "sepia"];
+const MISSING_BOOK = "That book is not saved in this browser. It may be on another device, or this browser's data was cleared.";
 let settings = readSettings();
 let current = null;
 let saveTimer = 0;
 let restoring = false;
+let restoreOffsetTarget = 0;
+let restoreUntil = 0;
+let userMoved = false;
+let turnLock = 0;
 
 function setStatus(message) {
   libraryStatus.textContent = message || "";
@@ -73,7 +82,6 @@ function renderLibrary() {
     open.type = "button";
     open.className = "open";
     open.dataset.id = item.id;
-    open.innerHTML = "";
     const title = document.createElement("span");
     title.textContent = item.title;
     const meta = document.createElement("span");
@@ -92,13 +100,29 @@ function renderLibrary() {
   }
 }
 
-function showLibrary() {
+function docIdFromHash() {
+  const raw = String(location.hash || "").replace(/^#/, "");
+  if (!raw) return "";
+  const params = new URLSearchParams(raw);
+  return (params.get("doc") || "").trim();
+}
+
+function syncDocUrl(id) {
+  const next = location.pathname + location.search + (id ? "#doc=" + encodeURIComponent(id) : "");
+  const now = location.pathname + location.search + location.hash;
+  if (now !== next) history.replaceState(null, "", next);
+}
+
+function showLibrary(note, keepLast) {
   saveProgress();
   current = null;
-  writeLastId("");
+  restoring = false;
+  if (!keepLast) writeLastId("");
+  syncDocUrl("");
   readerScreen.hidden = true;
   libraryScreen.hidden = false;
   renderLibrary();
+  setStatus(note || "");
 }
 
 function showReader() {
@@ -106,74 +130,88 @@ function showReader() {
   readerScreen.hidden = false;
 }
 
-function textOffsetAtTop() {
+function textNode() {
+  return bookText.firstChild && bookText.firstChild.nodeType === Node.TEXT_NODE
+    ? bookText.firstChild
+    : null;
+}
+
+function contentTop() {
   const rect = book.getBoundingClientRect();
-  const x = Math.min(rect.right - 8, rect.left + 24);
-  const y = Math.min(rect.bottom - 8, rect.top + 10);
-  let range = null;
-  if (document.caretRangeFromPoint) range = document.caretRangeFromPoint(x, y);
-  else if (document.caretPositionFromPoint) {
-    const pos = document.caretPositionFromPoint(x, y);
-    if (pos) {
-      range = document.createRange();
-      range.setStart(pos.offsetNode, pos.offset);
-    }
-  }
-  if (!range || !bookText.contains(range.startContainer) && range.startContainer !== bookText) {
-    const max = Math.max(1, book.scrollHeight - book.clientHeight);
-    return Math.round((book.scrollTop / max) * (current ? current.charCount : 0));
-  }
-  return offsetIn(bookText, range.startContainer, range.startOffset);
+  const pad = parseFloat(getComputedStyle(book).paddingTop) || 0;
+  return rect.top + pad + 1;
 }
 
-function offsetIn(root, node, offset) {
-  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-  let total = 0;
-  let currentNode = walker.nextNode();
-  while (currentNode) {
-    if (currentNode === node) return total + offset;
-    total += currentNode.data.length;
-    currentNode = walker.nextNode();
+function offsetAtY(targetY) {
+  const node = textNode();
+  if (!node || !node.data.length) return 0;
+  let lo = 0;
+  let hi = node.data.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    const range = document.createRange();
+    range.setStart(node, mid);
+    range.setEnd(node, Math.min(node.data.length, mid + 1));
+    const rect = range.getBoundingClientRect();
+    if (!rect.height && !rect.width) {
+      lo = mid + 1;
+      continue;
+    }
+    if (rect.bottom < targetY) lo = mid + 1;
+    else hi = mid;
   }
-  if (node === root) return Math.min(total, offset);
-  return total;
+  return lo;
 }
 
-function rangeAtOffset(root, charOffset) {
-  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-  let remaining = Math.max(0, charOffset);
-  let node = walker.nextNode();
-  while (node) {
-    if (remaining <= node.data.length) {
-      const range = document.createRange();
-      range.setStart(node, remaining);
-      range.collapse(true);
-      return range;
-    }
-    remaining -= node.data.length;
-    node = walker.nextNode();
-  }
+function textOffsetAtTop() {
+  if (!current) return 0;
+  return Math.min(current.charCount, Math.max(0, offsetAtY(contentTop())));
+}
+
+function firstVisibleMarker() {
+  const text = bookText.textContent || "";
+  const offset = textOffsetAtTop();
+  const slice = text.slice(offset, offset + 240);
+  const match = slice.match(/(?:PARA-MARKER|PAGE-MARKER|Alpha|Bravo|Marker)-\d+|(?:PARA-MARKER|PAGE-MARKER)-\d+|Marker \d+|Alpha \d+|Bravo \d+/);
+  return match ? match[0] : slice.split("\n").find(Boolean) || "";
+}
+
+function rangeAtOffset(charOffset) {
+  const node = textNode();
   const range = document.createRange();
-  range.selectNodeContents(root);
-  range.collapse(false);
+  if (!node) {
+    range.selectNodeContents(bookText);
+    range.collapse(true);
+    return range;
+  }
+  const clamped = Math.min(node.data.length, Math.max(0, charOffset));
+  range.setStart(node, clamped);
+  range.collapse(true);
   return range;
 }
 
-function restoreOffset(charOffset) {
-  restoring = true;
-  const range = rangeAtOffset(bookText, charOffset);
+function pageHeight() {
+  return Math.max(1, book.clientHeight);
+}
+
+function snapToPage(scrollTop, nearest) {
+  const height = pageHeight();
+  const page = nearest ? Math.round(scrollTop / height) : Math.floor((scrollTop + 1) / height);
+  return Math.max(0, page * height);
+}
+
+function applyScrollForOffset(charOffset) {
+  const range = rangeAtOffset(charOffset);
   const marker = document.createElement("span");
   marker.textContent = "\u200b";
   range.insertNode(marker);
   const bookRect = book.getBoundingClientRect();
   const markerRect = marker.getBoundingClientRect();
-  book.scrollTop += markerRect.top - bookRect.top;
+  const pad = parseFloat(getComputedStyle(book).paddingTop) || 0;
+  book.scrollTop += markerRect.top - (bookRect.top + pad);
   marker.remove();
   bookText.normalize();
-  updateProgress(charOffset);
-  requestAnimationFrame(() => {
-    restoring = false;
-  });
+  if (settings.mode === "pages") book.scrollTop = snapToPage(book.scrollTop, true);
 }
 
 function updateProgress(charOffset) {
@@ -185,18 +223,33 @@ function updateProgress(charOffset) {
   progressBar.style.width = pct + "%";
   readerScreen.dataset.offset = String(offset);
   readerScreen.dataset.progress = String(pct);
+  readerScreen.dataset.marker = firstVisibleMarker();
 }
 
 function persistLibrary() {
   if (!current) return;
   const list = readLibrary().filter((item) => item.id !== current.id);
   list.push(libraryEntry(current));
-  writeLibrary(list);
-  writeLastId(current.id);
+  try {
+    writeLibrary(list);
+    writeLastId(current.id);
+    writePosition(current.id, current.charOffset || 0);
+  } catch (error) {
+    setStatus(storageMessage(error));
+  }
+}
+
+function storageMessage(error) {
+  const name = error && error.name;
+  if (name === "QuotaExceededError" || /quota/i.test(String(error && error.message))) {
+    return "This browser is out of storage, so the book could not be saved.";
+  }
+  return "This browser could not save the book locally.";
 }
 
 function saveProgress() {
   if (!current || restoring) return;
+  if (settings.mode === "pages") book.scrollTop = snapToPage(book.scrollTop);
   updateProgress(textOffsetAtTop());
   current.updatedAt = Date.now();
   persistLibrary();
@@ -208,14 +261,93 @@ function saveProgress() {
     charCount: current.charCount,
     charOffset: current.charOffset,
     updatedAt: current.updatedAt
-  }).catch(() => {});
+  }).catch((error) => {
+    setStatus(storageMessage(error));
+  });
 }
 
 function scheduleSave() {
-  if (restoring) return;
+  if (restoring || !current) return;
+  userMoved = true;
+  if (settings.mode === "pages") book.scrollTop = snapToPage(book.scrollTop);
   updateProgress(textOffsetAtTop());
+  persistLibrary();
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(saveProgress, 120);
+  saveTimer = setTimeout(saveProgress, 80);
+}
+
+function savedOffset(doc) {
+  const local = readPosition(doc.id);
+  if (local != null) return local;
+  const entry = readLibrary().find((item) => item.id === doc.id);
+  if (entry && Number.isFinite(entry.charOffset)) return entry.charOffset;
+  return doc.charOffset || 0;
+}
+
+async function waitForLayout() {
+  if (document.fonts && document.fonts.ready) {
+    try {
+      await document.fonts.ready;
+    } catch {
+      // Continue with fallback fonts.
+    }
+  }
+  await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  if (typeof ResizeObserver === "function") {
+    await new Promise((resolve) => {
+      let last = "";
+      let frames = 0;
+      const observer = new ResizeObserver(() => {
+        const next = book.clientWidth + "x" + book.clientHeight + "x" + book.scrollHeight;
+        if (next === last) frames += 1;
+        else {
+          last = next;
+          frames = 0;
+        }
+        if (frames >= 2) {
+          observer.disconnect();
+          resolve();
+        }
+      });
+      observer.observe(book);
+      observer.observe(bookText);
+      setTimeout(() => {
+        observer.disconnect();
+        resolve();
+      }, 400);
+    });
+  }
+}
+
+async function restoreWhenReady(charOffset) {
+  restoring = true;
+  userMoved = false;
+  restoreOffsetTarget = charOffset || 0;
+  restoreUntil = Date.now() + 1500;
+  readerScreen.dataset.ready = "0";
+  updateProgress(restoreOffsetTarget);
+  await waitForLayout();
+  if (!current) return;
+  applyScrollForOffset(restoreOffsetTarget);
+  updateProgress(restoreOffsetTarget);
+  requestAnimationFrame(() => {
+    if (!current) return;
+    applyScrollForOffset(restoreOffsetTarget);
+    updateProgress(textOffsetAtTop() || restoreOffsetTarget);
+    restoring = false;
+    readerScreen.dataset.ready = "1";
+  });
+}
+
+function reapplyRestoreIfNeeded() {
+  if (!current || userMoved) return;
+  if (!restoring && Date.now() > restoreUntil) return;
+  restoring = true;
+  applyScrollForOffset(restoreOffsetTarget);
+  updateProgress(restoreOffsetTarget);
+  requestAnimationFrame(() => {
+    restoring = false;
+  });
 }
 
 async function openParsed(parsed) {
@@ -229,47 +361,99 @@ async function openParsed(parsed) {
     charOffset: 0,
     updatedAt: now
   };
-  await saveDocument(doc);
+  try {
+    await saveDocument(doc);
+  } catch (error) {
+    setStatus(storageMessage(error) + " You can still read it until this page is closed.");
+  }
   persistAndOpen(doc);
 }
 
 function persistAndOpen(doc) {
   current = doc;
+  const offset = savedOffset(doc);
+  doc.charOffset = offset;
   const list = readLibrary().filter((item) => item.id !== doc.id);
   list.push(libraryEntry(doc));
-  writeLibrary(list);
-  writeLastId(doc.id);
+  try {
+    writeLibrary(list);
+    writeLastId(doc.id);
+    writePosition(doc.id, offset);
+  } catch (error) {
+    setStatus(storageMessage(error));
+  }
   readerTitle.textContent = doc.title;
   bookText.textContent = doc.text;
+  readerScreen.dataset.ready = "0";
   showReader();
   applySettings();
-  requestAnimationFrame(() => restoreOffset(doc.charOffset || 0));
+  syncDocUrl(doc.id);
+  restoreWhenReady(offset);
 }
 
-async function openDocument(id) {
+async function openDocument(id, missingNote) {
   setStatus("");
-  const doc = await loadDocument(id);
+  let doc = null;
+  try {
+    doc = await loadDocument(id);
+  } catch (error) {
+    showLibrary(storageMessage(error), true);
+    return false;
+  }
   if (!doc) {
     writeLibrary(readLibrary().filter((item) => item.id !== id));
-    renderLibrary();
-    setStatus("That document is no longer stored on this phone.");
-    return;
+    clearPosition(id);
+    showLibrary(missingNote || "That document is no longer stored on this phone.", Boolean(missingNote));
+    return false;
   }
   persistAndOpen(doc);
+  return true;
+}
+
+async function bootFromUrl() {
+  const hashed = docIdFromHash();
+  if (hashed) {
+    await openDocument(hashed, MISSING_BOOK);
+    return;
+  }
+  const lastId = readLastId();
+  if (!lastId) return;
+  try {
+    await openDocument(lastId);
+  } catch {
+    writeLastId("");
+    showLibrary();
+  }
 }
 
 async function removeDocument(id, title) {
   if (!confirm("Delete “" + title + "” from this phone?")) return;
-  await deleteDocument(id);
+  try {
+    await deleteDocument(id);
+  } catch (error) {
+    setStatus(storageMessage(error));
+    return;
+  }
   writeLibrary(readLibrary().filter((item) => item.id !== id));
+  clearPosition(id);
   if (readLastId() === id) writeLastId("");
+  if (current && current.id === id) {
+    current = null;
+    showLibrary("Deleted “" + title + "”.");
+    return;
+  }
   renderLibrary();
 }
 
 function turnPage(direction) {
-  const delta = Math.max(120, book.clientHeight - 24) * direction;
+  const now = Date.now();
+  if (now - turnLock < 180) return;
+  turnLock = now;
+  const delta = Math.max(120, pageHeight() - 24) * direction;
   book.scrollTop = Math.max(0, book.scrollTop + delta);
-  scheduleSave();
+  if (settings.mode === "pages") book.scrollTop = snapToPage(book.scrollTop);
+  userMoved = true;
+  saveProgress();
 }
 
 document.getElementById("readPasteBtn").addEventListener("click", async () => {
@@ -295,20 +479,20 @@ fileInput.addEventListener("change", async () => {
   }
 });
 
-document.getElementById("backBtn").addEventListener("click", showLibrary);
+document.getElementById("backBtn").addEventListener("click", () => showLibrary());
 document.getElementById("smallerBtn").addEventListener("click", () => {
   const offset = current ? textOffsetAtTop() : 0;
   settings.fontSize = Math.max(16, settings.fontSize - 2);
   writeSettings(settings);
   applySettings();
-  if (current) restoreOffset(offset);
+  if (current) restoreWhenReady(offset);
 });
 document.getElementById("largerBtn").addEventListener("click", () => {
   const offset = current ? textOffsetAtTop() : 0;
   settings.fontSize = Math.min(32, settings.fontSize + 2);
   writeSettings(settings);
   applySettings();
-  if (current) restoreOffset(offset);
+  if (current) restoreWhenReady(offset);
 });
 themeBtn.addEventListener("click", () => {
   const index = THEMES.indexOf(settings.theme);
@@ -321,7 +505,7 @@ modeBtn.addEventListener("click", () => {
   settings.mode = settings.mode === "pages" ? "scroll" : "pages";
   writeSettings(settings);
   applySettings();
-  if (current) restoreOffset(offset);
+  if (current) restoreWhenReady(offset);
 });
 document.getElementById("prevBtn").addEventListener("click", () => turnPage(-1));
 document.getElementById("nextBtn").addEventListener("click", () => turnPage(1));
@@ -329,10 +513,23 @@ prevPageBtn.addEventListener("click", () => turnPage(-1));
 nextPageBtn.addEventListener("click", () => turnPage(1));
 
 book.addEventListener("scroll", scheduleSave, { passive: true });
+book.addEventListener("scrollend", saveProgress);
 window.addEventListener("pagehide", saveProgress);
+window.addEventListener("freeze", saveProgress);
+document.addEventListener("freeze", saveProgress);
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) saveProgress();
 });
+window.addEventListener("pageshow", (event) => {
+  if (!event.persisted || !current) return;
+  restoreWhenReady(savedOffset(current));
+});
+window.addEventListener("resize", reapplyRestoreIfNeeded);
+window.addEventListener("orientationchange", reapplyRestoreIfNeeded);
+if (typeof ResizeObserver === "function") {
+  const observer = new ResizeObserver(() => reapplyRestoreIfNeeded());
+  observer.observe(book);
+}
 
 let touchX = 0;
 book.addEventListener("touchstart", (event) => {
@@ -345,13 +542,22 @@ book.addEventListener("touchend", (event) => {
   turnPage(dx < 0 ? 1 : -1);
 }, { passive: true });
 
+if (!storageAvailable()) {
+  setStatus("This browser is not saving library data. You can still read, but books may disappear when the page closes.");
+}
+
 applySettings();
 renderLibrary();
+bootFromUrl();
 
-const lastId = readLastId();
-if (lastId) {
-  openDocument(lastId).catch(() => {
-    writeLastId("");
-    showLibrary();
+window.addEventListener("hashchange", () => {
+  const hashed = docIdFromHash();
+  if (!hashed) {
+    if (current) showLibrary();
+    return;
+  }
+  if (current && current.id === hashed) return;
+  openDocument(hashed, MISSING_BOOK).catch(() => {
+    showLibrary(MISSING_BOOK, true);
   });
-}
+});

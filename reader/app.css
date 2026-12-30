@@ -300,6 +300,7 @@ textarea {
   border: 0;
   background: transparent;
   min-width: 44px;
+  z-index: 1;
 }
 
 .page-hit.prev { left: 0; }
