@@ -1,0 +1,10 @@
+{
+  "name": "Nick Reader",
+  "short_name": "Reader",
+  "start_url": "/reader/",
+  "scope": "/reader/",
+  "display": "standalone",
+  "background_color": "#000000",
+  "theme_color": "#000000",
+  "lang": "en"
+}

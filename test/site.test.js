@@ -51,6 +51,9 @@ test("pages do not call Google Fonts", function () {
     "games/math-gate/index.html",
     "workouts/index.html",
     "workouts/app.css",
+    "reader/index.html",
+    "reader/app.css",
+    "reader/app.js",
   ];
   for (const file of files) {
     const text = read(file);
@@ -85,6 +88,7 @@ test("pages keep their urls, names, and one stylesheet", function () {
     "404.html": ["Page not found", 'id="back-home" href="/"', "Page not found"],
     "games/index.html": ["Games", 'href="/games/"', "Core Pilot"],
     "workouts/index.html": ["Workouts", 'href="/workouts/"', "Generate workout"],
+    "reader/index.html": ["Reader", 'href="/reader/"', "Read pasted text"],
   };
   assert.equal(fs.existsSync(path.join(root, "foo.html")), false);
   for (const [file, bits] of Object.entries(pages)) {
@@ -92,7 +96,7 @@ test("pages keep their urls, names, and one stylesheet", function () {
     for (const bit of bits) assert.ok(html.includes(bit), file + " missing " + bit);
     assert.equal(html.includes("/style.min.css"), false, file);
     assert.equal(html.includes("/lib/css/bootswatch.css"), false, file);
-    if (file !== "games/index.html" && file !== "workouts/index.html") assert.ok(html.includes('href="/style.css"'), file);
+    if (file !== "games/index.html" && file !== "workouts/index.html" && file !== "reader/index.html") assert.ok(html.includes('href="/style.css"'), file);
   }
   const home = read("index.html");
   assert.ok(home.includes('id="nav-home" href="/" aria-current="page"'));
@@ -109,6 +113,7 @@ test("project apps and local files resolve", function () {
   assert.ok(projects.includes('href="/itinerary/">Itinerary</a>'));
   assert.ok(projects.includes('href="/games/"'));
   assert.ok(projects.includes('href="/workouts/"'));
+  assert.ok(projects.includes('href="/reader/"'));
   assert.equal(projects.includes("Intinerary"), false);
   assert.equal(projects.match(/\/resources\/projects\//g).length, 6);
   const htmlFiles = [
@@ -136,6 +141,7 @@ test("project apps and local files resolve", function () {
     "games/color-runner/index.html",
     "games/math-gate/index.html",
     "workouts/index.html",
+    "reader/index.html",
   ];
   const hostedApps = new Set(["/itinerary/", "/dynamic-release-checklist/"]);
   for (const file of htmlFiles) {
@@ -3840,6 +3846,111 @@ test("Face Mode instructions stay hidden in Board Mode and landscape mapping sta
   assert.equal(hold.update(true, 1400), false);
   assert.equal(hold.update(true, 1500), true);
   assert.equal(hold.update(false, 1600), false);
+});
+
+function storedZip(files) {
+  const chunks = [];
+  const centrals = [];
+  let offset = 0;
+  const encoder = new TextEncoder();
+  for (const [name, content] of Object.entries(files)) {
+    const nameBytes = encoder.encode(name);
+    const data = typeof content === "string" ? encoder.encode(content) : content;
+    const local = new Uint8Array(30 + nameBytes.length + data.length);
+    const localView = new DataView(local.buffer);
+    localView.setUint32(0, 0x04034b50, true);
+    localView.setUint16(8, 0, true);
+    localView.setUint32(18, data.length, true);
+    localView.setUint32(22, data.length, true);
+    localView.setUint16(26, nameBytes.length, true);
+    local.set(nameBytes, 30);
+    local.set(data, 30 + nameBytes.length);
+    chunks.push(local);
+    const central = new Uint8Array(46 + nameBytes.length);
+    const centralView = new DataView(central.buffer);
+    centralView.setUint32(0, 0x02014b50, true);
+    centralView.setUint16(10, 0, true);
+    centralView.setUint32(20, data.length, true);
+    centralView.setUint32(24, data.length, true);
+    centralView.setUint16(28, nameBytes.length, true);
+    centralView.setUint32(42, offset, true);
+    central.set(nameBytes, 46);
+    centrals.push(central);
+    offset += local.length;
+  }
+  const centralSize = centrals.reduce((sum, part) => sum + part.length, 0);
+  const eocd = new Uint8Array(22);
+  const eocdView = new DataView(eocd.buffer);
+  eocdView.setUint32(0, 0x06054b50, true);
+  eocdView.setUint16(8, centrals.length, true);
+  eocdView.setUint16(10, centrals.length, true);
+  eocdView.setUint32(12, centralSize, true);
+  eocdView.setUint32(16, offset, true);
+  const out = new Uint8Array(offset + centralSize + 22);
+  let cursor = 0;
+  for (const part of chunks.concat(centrals, [eocd])) {
+    out.set(part, cursor);
+    cursor += part.length;
+  }
+  return out;
+}
+
+test("reader stays local, phone-sized, and remembers a library", async function () {
+  const html = read("reader/index.html");
+  const css = read("reader/app.css");
+  const app = read("reader/app.js");
+  const store = read("reader/store.js");
+  const parse = read("reader/parse.js");
+  const worker = read("reader/sw.js");
+  assert.ok(html.includes('href="/reader/app.css"'));
+  assert.ok(html.includes('src="/reader/app.js"'));
+  assert.ok(html.includes("viewport-fit=cover"));
+  assert.equal(/maximum-scale|user-scalable\s*=\s*["']?0/i.test(html), false);
+  assert.ok(html.includes("worker-src 'self'"));
+  assert.ok(html.includes('accept="application/pdf,.pdf,text/plain,.txt,application/epub+zip,.epub"'));
+  assert.ok(html.includes('id="pasteBox"'));
+  assert.ok(html.includes('id="libraryList"'));
+  assert.ok(html.includes('id="fileInput"'));
+  assert.equal(html.includes("cdn."), false);
+  assert.equal(html.includes("https://"), false);
+  assert.ok(css.includes("100dvh"));
+  assert.ok(css.includes("overflow: auto"));
+  assert.ok(css.includes("env(safe-area-inset-top)"));
+  assert.ok(css.includes("env(safe-area-inset-bottom)"));
+  assert.ok(css.includes("font-size: 16px"));
+  assert.ok(css.includes("min-height: 44px"));
+  assert.equal(css.includes("100vh"), false);
+  assert.ok(app.includes("caretRangeFromPoint") || app.includes("caretPositionFromPoint"));
+  assert.ok(store.includes("indexedDB.open"));
+  assert.ok(store.includes("localStorage"));
+  assert.ok(store.includes("reader.library"));
+  assert.ok(parse.includes("/reader/pdfjs/pdf.worker.min.js"));
+  assert.ok(parse.includes("/reader/pdfjs/pdf.min.js"));
+  assert.equal(parse.includes("cdn.jsdelivr.net"), false);
+  assert.equal(parse.includes("cdnjs.cloudflare.com"), false);
+  assert.ok(fs.existsSync(path.join(root, "reader/pdfjs/pdf.min.js")));
+  assert.ok(fs.existsSync(path.join(root, "reader/pdfjs/pdf.worker.min.js")));
+  assert.ok(fs.existsSync(path.join(root, "reader/pdfjs/LICENSE")));
+  assert.ok(worker.includes("/reader/pdfjs/pdf.min.js"));
+  assert.ok(worker.includes("/reader/pdfjs/pdf.worker.min.js"));
+  assert.ok(read("reader/pwa.js").includes('scope: "/reader/"'));
+  assert.equal(html.includes("fonts.googleapis.com"), false);
+
+  const parseMod = await import(pathToFileURL(path.join(root, "reader/parse.js")).href);
+  const storeMod = await import(pathToFileURL(path.join(root, "reader/store.js")).href);
+  assert.equal(parseMod.parsePaste("Hello reader\n\nSecond paragraph").kind, "paste");
+  assert.equal(parseMod.titleFromText("A quiet chapter\nMore", "Fallback"), "A quiet chapter");
+  assert.equal(storeMod.progressPercent(25, 100), 25);
+  assert.equal(storeMod.progressPercent(0, 0), 0);
+
+  const epub = storedZip({
+    "META-INF/container.xml": '<?xml version="1.0"?><container><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>',
+    "OEBPS/content.opf": '<?xml version="1.0"?><package><metadata><dc:title>Sample Epub</dc:title></metadata><manifest><item id="c1" href="chap.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="c1"/></spine></package>',
+    "OEBPS/chap.xhtml": "<html><body><h1>Chapter One</h1><p>The lamp was still burning.</p></body></html>"
+  });
+  const parsed = await parseMod.parseEpub(epub);
+  assert.equal(parsed.title, "Sample Epub");
+  assert.ok(parsed.text.includes("The lamp was still burning."));
 });
 
 

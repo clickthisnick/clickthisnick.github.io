@@ -9,6 +9,8 @@ Personal site of Nick Smith, a software developer. The working site is https://w
 - Projects (/projects/) shows project names, screenshots, and short descriptions.
 - Contact (/contact/) shows the email address admin@clickthisnick.com.
 - Recruiter intake (/recruiters/) is a form. Fill every required field and press Submit. The page announces that it is sending, posts the answers, then opens the follow-up page with a resume download and a Calendly link.
+- Reader (/reader/) is a local book reader. Paste text or open a PDF, TXT, or EPUB. Documents and reading position stay in the browser.
+- Games (/games/) and Workouts (/workouts/) are phone apps linked from Projects.
 - Feed: /feed.xml
 - Missing pages use /404.html, which links back home.
 

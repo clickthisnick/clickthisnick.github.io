@@ -1,0 +1,229 @@
+const PDF_WORKER = "/reader/pdfjs/pdf.worker.min.js";
+
+export function titleFromText(text, fallback) {
+  const line = String(text || "")
+    .split(/\r?\n/)
+    .map((part) => part.trim())
+    .find(Boolean);
+  if (!line) return fallback;
+  return line.length > 80 ? line.slice(0, 77) + "..." : line;
+}
+
+export function normalizeText(text) {
+  return String(text || "")
+    .replace(/\r\n/g, "\n")
+    .replace(/\r/g, "\n")
+    .replace(/\u00a0/g, " ")
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+export function decodeEntities(text) {
+  return String(text || "")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n)))
+    .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCharCode(parseInt(n, 16)));
+}
+
+export function htmlToText(html) {
+  const stripped = String(html || "")
+    .replace(/<script[\s\S]*?<\/script>/gi, " ")
+    .replace(/<style[\s\S]*?<\/style>/gi, " ")
+    .replace(/<(br|\/p|\/div|\/h[1-6]|\/li|\/tr|\/section|\/article)[^>]*>/gi, "\n")
+    .replace(/<[^>]+>/g, " ");
+  return normalizeText(decodeEntities(stripped).replace(/[ \t]{2,}/g, " "));
+}
+
+function xmlAttr(tag, name) {
+  const match = tag.match(new RegExp(name + "\\s*=\\s*['\"]([^'\"]+)['\"]", "i"));
+  return match ? match[1] : "";
+}
+
+function dirname(path) {
+  const cut = path.lastIndexOf("/");
+  return cut === -1 ? "" : path.slice(0, cut + 1);
+}
+
+function resolvePath(base, href) {
+  const raw = String(href || "").split("#")[0];
+  if (!raw) return "";
+  if (raw.startsWith("/")) return raw.slice(1);
+  const parts = (base + raw).split("/");
+  const out = [];
+  for (const part of parts) {
+    if (!part || part === ".") continue;
+    if (part === "..") out.pop();
+    else out.push(part);
+  }
+  return out.join("/");
+}
+
+function findEocd(bytes) {
+  const min = Math.max(0, bytes.length - 22 - 65535);
+  for (let i = bytes.length - 22; i >= min; i--) {
+    if (bytes[i] === 0x50 && bytes[i + 1] === 0x4b && bytes[i + 2] === 0x05 && bytes[i + 3] === 0x06) {
+      return i;
+    }
+  }
+  throw new Error("This file is not a readable EPUB archive.");
+}
+
+function u16(bytes, offset) {
+  return bytes[offset] | (bytes[offset + 1] << 8);
+}
+
+function u32(bytes, offset) {
+  return (bytes[offset] | (bytes[offset + 1] << 8) | (bytes[offset + 2] << 16) | (bytes[offset + 3] << 24)) >>> 0;
+}
+
+async function inflateRaw(bytes) {
+  if (typeof DecompressionStream !== "function") {
+    throw new Error("This browser cannot unpack EPUB files.");
+  }
+  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+
+export async function unzip(buffer) {
+  const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
+  const eocd = findEocd(bytes);
+  const count = u16(bytes, eocd + 10);
+  let offset = u32(bytes, eocd + 16);
+  const files = new Map();
+  const decoder = new TextDecoder("utf-8");
+  for (let i = 0; i < count; i++) {
+    if (u32(bytes, offset) !== 0x02014b50) throw new Error("This EPUB archive is damaged.");
+    const method = u16(bytes, offset + 10);
+    const compressed = u32(bytes, offset + 20);
+    const nameLen = u16(bytes, offset + 28);
+    const extraLen = u16(bytes, offset + 30);
+    const commentLen = u16(bytes, offset + 32);
+    const localOff = u32(bytes, offset + 42);
+    const name = decoder.decode(bytes.subarray(offset + 46, offset + 46 + nameLen));
+    const localNameLen = u16(bytes, localOff + 26);
+    const localExtraLen = u16(bytes, localOff + 28);
+    const dataStart = localOff + 30 + localNameLen + localExtraLen;
+    const packed = bytes.subarray(dataStart, dataStart + compressed);
+    let data;
+    if (method === 0) data = packed;
+    else if (method === 8) data = await inflateRaw(packed);
+    else throw new Error("This EPUB uses an unsupported compression method.");
+    files.set(name.replace(/\\/g, "/"), data);
+    offset += 46 + nameLen + extraLen + commentLen;
+  }
+  return files;
+}
+
+function fileText(files, path) {
+  const data = files.get(path) || files.get(decodeURIComponent(path));
+  if (!data) return "";
+  return new TextDecoder("utf-8").decode(data);
+}
+
+export async function parseEpub(buffer) {
+  const files = await unzip(buffer);
+  const container = fileText(files, "META-INF/container.xml");
+  const rootTag = container.match(/<rootfile\b[^>]*>/i);
+  const opfPath = rootTag ? xmlAttr(rootTag[0], "full-path") : "";
+  if (!opfPath) throw new Error("This EPUB is missing its package file.");
+  const opf = fileText(files, opfPath);
+  if (!opf) throw new Error("This EPUB package file could not be read.");
+  const titleMatch = opf.match(/<dc:title\b[^>]*>([\s\S]*?)<\/dc:title>/i);
+  const title = titleMatch ? htmlToText(titleMatch[1]) : "";
+  const manifest = new Map();
+  for (const tag of opf.match(/<item\b[^>]*>/gi) || []) {
+    const id = xmlAttr(tag, "id");
+    const href = xmlAttr(tag, "href");
+    if (id && href) manifest.set(id, href);
+  }
+  const base = dirname(opfPath);
+  const chunks = [];
+  for (const tag of opf.match(/<itemref\b[^>]*>/gi) || []) {
+    const idref = xmlAttr(tag, "idref");
+    const href = manifest.get(idref);
+    if (!href) continue;
+    const html = fileText(files, resolvePath(base, href));
+    const text = htmlToText(html);
+    if (text) chunks.push(text);
+  }
+  const text = normalizeText(chunks.join("\n\n"));
+  if (!text) throw new Error("This EPUB has no readable text.");
+  return { title: title || "EPUB", text, kind: "epub" };
+}
+
+function pageText(items) {
+  let out = "";
+  for (const item of items) {
+    if (!item || typeof item.str !== "string") continue;
+    out += item.str;
+    if (item.hasEOL) out += "\n";
+    else if (item.str && !/\s$/.test(item.str)) out += " ";
+  }
+  return out;
+}
+
+export async function parsePdf(buffer, pdfjs) {
+  const lib = pdfjs || (await import("/reader/pdfjs/pdf.min.js"));
+  lib.GlobalWorkerOptions.workerSrc = PDF_WORKER;
+  const data = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
+  const loading = lib.getDocument({
+    data,
+    disableAutoFetch: true,
+    disableStream: true,
+    isEvalSupported: false,
+    useSystemFonts: true
+  });
+  const pdf = await loading.promise;
+  const pages = [];
+  for (let n = 1; n <= pdf.numPages; n++) {
+    const page = await pdf.getPage(n);
+    const content = await page.getTextContent();
+    pages.push(pageText(content.items).trim());
+  }
+  const text = normalizeText(pages.filter(Boolean).join("\n\n"));
+  if (!text) {
+    throw new Error("This PDF has no extractable text. Scanned or image-only PDFs cannot be read here.");
+  }
+  let title = "";
+  try {
+    const meta = await pdf.getMetadata();
+    title = (meta && meta.info && meta.info.Title) || "";
+  } catch {
+    title = "";
+  }
+  return { title: titleFromText(title, "PDF"), text, kind: "pdf", pages: pdf.numPages };
+}
+
+export async function parseFile(file) {
+  const name = file.name || "Document";
+  const lower = name.toLowerCase();
+  const type = (file.type || "").toLowerCase();
+  if (lower.endsWith(".txt") || type === "text/plain") {
+    const text = normalizeText(await file.text());
+    if (!text) throw new Error("That text file is empty.");
+    return { title: titleFromText(text, name.replace(/\.txt$/i, "")), text, kind: "txt" };
+  }
+  if (lower.endsWith(".epub") || type === "application/epub+zip") {
+    const parsed = await parseEpub(await file.arrayBuffer());
+    if (!parsed.title || parsed.title === "EPUB") parsed.title = name.replace(/\.epub$/i, "");
+    return parsed;
+  }
+  if (lower.endsWith(".pdf") || type === "application/pdf") {
+    const parsed = await parsePdf(await file.arrayBuffer());
+    if (!parsed.title || parsed.title === "PDF") parsed.title = name.replace(/\.pdf$/i, "");
+    return parsed;
+  }
+  throw new Error("Open a PDF, TXT, or EPUB file.");
+}
+
+export function parsePaste(text) {
+  const clean = normalizeText(text);
+  if (!clean) throw new Error("Paste some text first.");
+  return { title: titleFromText(clean, "Pasted text"), text: clean, kind: "paste" };
+}
