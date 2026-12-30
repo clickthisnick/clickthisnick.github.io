@@ -290,6 +290,7 @@ textarea {
 
 #readerScreen[data-mode="pages"] #book {
   overflow: hidden;
+  clip-path: inset(0 0 var(--page-clip-bottom, 0px) 0);
 }
 
 .page-hit {

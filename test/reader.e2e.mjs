@@ -373,6 +373,59 @@ async function swipeBook(page, direction) {
   }, { startX, endX, y });
 }
 
+async function lineReport(page) {
+  return page.evaluate(() => {
+    const book = document.getElementById("book");
+    const bookText = document.getElementById("bookText");
+    const range = document.createRange();
+    range.selectNodeContents(bookText);
+    const view = book.getBoundingClientRect();
+    const clip = Number(book.dataset.clipBottom || 0);
+    const top = view.top;
+    const bottom = view.bottom - clip;
+    const lines = [];
+    for (const rect of range.getClientRects()) {
+      if (rect.height < 1) continue;
+      const id = Math.round((rect.top - view.top + book.scrollTop) * 2);
+      const last = lines[lines.length - 1];
+      if (last && last.id === id) continue;
+      lines.push({ id, top: rect.top, bottom: rect.bottom });
+    }
+    const visible = lines.filter((line) => line.bottom > top + 0.75 && line.top < bottom - 0.75);
+    const split = visible.filter((line) => line.top < top - 0.75 || line.bottom > bottom + 0.75);
+    return {
+      split: split.length,
+      first: visible.length ? visible[0].id : null,
+      last: visible.length ? visible[visible.length - 1].id : null,
+      ids: lines.map((line) => line.id),
+      scrollTop: book.scrollTop,
+      clip
+    };
+  });
+}
+
+async function assertWholePages(page, label, turns) {
+  const pages = [];
+  for (let i = 0; i < turns; i++) {
+    const report = await lineReport(page);
+    if (report.split) fail(label + " page " + i + " splits a line: " + JSON.stringify(report));
+    if (report.first == null) fail(label + " page " + i + " has no visible line");
+    pages.push(report);
+    await page.click("#nextBtn");
+    await delay(220);
+    await waitReady(page);
+  }
+  for (let i = 0; i < pages.length - 1; i++) {
+    const ids = pages[i].ids;
+    const last = pages[i].last;
+    const nextFirst = pages[i + 1].first;
+    const lastIndex = ids.indexOf(last);
+    if (lastIndex < 0 || ids[lastIndex + 1] !== nextFirst) {
+      fail(label + " skipped or repeated a line between pages " + i + " and " + (i + 1) + ": " + last + " then " + nextFirst);
+    }
+  }
+}
+
 async function pageTurnSuite(browser, engine, fixture) {
   const context = await browser.newContext({
     viewport: VIEWPORT,
@@ -388,6 +441,19 @@ async function pageTurnSuite(browser, engine, fixture) {
   if (fixture === "text") await openPaste(page, LONG_TEXT);
   else await openPdf(page);
   await setMode(page, "pages");
+  await assertWholePages(page, label, 4);
+  await page.goto(bookUrl(page), { waitUntil: "domcontentloaded" });
+  await waitReady(page);
+  await page.click("#largerBtn");
+  await waitReady(page);
+  await assertWholePages(page, label + " larger font", 3);
+  await page.setViewportSize({ width: 852, height: 393 });
+  await delay(300);
+  await waitReady(page);
+  await assertWholePages(page, label + " landscape", 3);
+  await page.setViewportSize(VIEWPORT);
+  await delay(300);
+  await waitReady(page);
 
   let marker = await markerNow(page);
   const opened = marker;
