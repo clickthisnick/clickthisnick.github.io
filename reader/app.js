@@ -4,6 +4,7 @@ import {
   normalizeStripRules,
   originalOffsetToDisplay,
   stripRuleMatches,
+  stripRuleText,
   parseFile,
   parsePaste
 } from "/reader/parse.js";
@@ -626,11 +627,11 @@ async function openDocument(id, missingNote) {
 }
 
 async function bootFromUrl() {
-  if (new URLSearchParams(location.search).get("library") === "1") {
+  const hashed = docIdFromHash();
+  if (!hashed && new URLSearchParams(location.search).get("library") === "1") {
     showLibrary();
     return;
   }
-  const hashed = docIdFromHash();
   if (hashed) {
     await openDocument(hashed, MISSING_BOOK);
     return;
@@ -847,7 +848,7 @@ modeBtn.addEventListener("click", () => {
   if (current) restoreWhenReady(offset);
 });
 function previewRule(rule) {
-  const compact = String(rule || "").replace(/\s+/g, " ").trim();
+  const compact = stripRuleText(rule).replace(/\s+/g, " ").trim();
   return compact.length > 42 ? compact.slice(0, 41) + "…" : compact;
 }
 
@@ -866,7 +867,7 @@ function renderStripRules() {
     label.type = "button";
     label.className = "rule-text";
     label.dataset.previewIndex = String(index);
-    label.textContent = rule;
+    label.textContent = stripRuleText(rule);
     const count = document.createElement("span");
     count.className = "rule-count";
     count.textContent = matches.length + " removed";
@@ -879,9 +880,20 @@ function renderStripRules() {
     preview.className = "rule-matches";
     preview.hidden = true;
     preview.textContent = matches.length
-      ? matches.map((match, matchIndex) => (matchIndex + 1) + ". " + match).join("\n\n")
+      ? matches.map((match, matchIndex) => (matchIndex + 1) + ". " + match.replace(/\n/g, "↵\n")).join("\n\n")
       : "No matches in the original book.";
-    item.append(label, count, remove, preview);
+    const flags = document.createElement("div");
+    flags.className = "rule-flags";
+    for (const [flag, title] of [["stripBefore", "Before"], ["stripAfter", "After"]]) {
+      const toggle = document.createElement("button");
+      toggle.type = "button";
+      toggle.dataset.flagIndex = String(index);
+      toggle.dataset.flag = flag;
+      toggle.setAttribute("aria-pressed", rule && rule[flag] ? "true" : "false");
+      toggle.textContent = title + (rule && rule[flag] ? " · on" : "");
+      flags.append(toggle);
+    }
+    item.append(label, count, remove, flags, preview);
     stripRuleList.append(item);
   }
   clearStripBtn.hidden = rules.length === 0;
@@ -981,8 +993,14 @@ document.getElementById("closeCleanBtn").addEventListener("click", () => {
 });
 document.getElementById("addStripBtn").addEventListener("click", () => {
   if (!current) return;
-  const next = stripInput.value;
+  const next = {
+    text: stripInput.value,
+    stripBefore: document.getElementById("stripBeforeNew").checked,
+    stripAfter: document.getElementById("stripAfterNew").checked
+  };
   stripInput.value = "";
+  document.getElementById("stripBeforeNew").checked = false;
+  document.getElementById("stripAfterNew").checked = false;
   applyStripRulesToBook([...(current.stripRules || []), next]);
 });
 clearStripBtn.addEventListener("click", () => {
@@ -995,6 +1013,16 @@ stripRuleList.addEventListener("click", (event) => {
     if (preview) preview.hidden = !preview.hidden;
     return;
   }
+  const flagButton = event.target.closest("button[data-flag]");
+  if (flagButton && current) {
+    const index = Number(flagButton.dataset.flagIndex);
+    const next = (current.stripRules || []).map((rule, ruleIndex) => {
+      if (ruleIndex !== index) return rule;
+      return { ...rule, [flagButton.dataset.flag]: !rule[flagButton.dataset.flag] };
+    });
+    applyStripRulesToBook(next);
+    return;
+  }
   const button = event.target.closest("button[data-rule-index]");
   if (!button || !current) return;
   const index = Number(button.dataset.ruleIndex);
@@ -1005,7 +1033,11 @@ function keepSelectionOnPress(event) {
   holdingSelectionBar = true;
   event.preventDefault();
 }
-for (const button of [document.getElementById("removeSelectionBtn"), document.getElementById("dismissSelectionBtn"), selectAcrossBtn]) {
+const selectionBeforeBtn = document.getElementById("selectionBeforeBtn");
+const selectionAfterBtn = document.getElementById("selectionAfterBtn");
+selectionBeforeBtn.classList.add("chip");
+selectionAfterBtn.classList.add("chip");
+for (const button of [document.getElementById("removeSelectionBtn"), document.getElementById("dismissSelectionBtn"), selectAcrossBtn, selectionBeforeBtn, selectionAfterBtn]) {
   button.addEventListener("pointerdown", keepSelectionOnPress);
   button.addEventListener("mousedown", keepSelectionOnPress);
 }
@@ -1017,8 +1049,22 @@ document.getElementById("removeSelectionBtn").addEventListener("click", async ()
   const selection = window.getSelection();
   if (selection) selection.removeAllRanges();
   if (!text || !current) return;
-  await applyStripRulesToBook([...(current.stripRules || []), text]);
+  await applyStripRulesToBook([...(current.stripRules || []), {
+    text,
+    stripBefore: selectionBeforeBtn.getAttribute("aria-pressed") === "true",
+    stripAfter: selectionAfterBtn.getAttribute("aria-pressed") === "true"
+  }]);
+  selectionBeforeBtn.setAttribute("aria-pressed", "false");
+  selectionAfterBtn.setAttribute("aria-pressed", "false");
   await relockPagesAfterSelection();
+});
+selectionBeforeBtn.addEventListener("click", () => {
+  const on = selectionBeforeBtn.getAttribute("aria-pressed") !== "true";
+  selectionBeforeBtn.setAttribute("aria-pressed", on ? "true" : "false");
+});
+selectionAfterBtn.addEventListener("click", () => {
+  const on = selectionAfterBtn.getAttribute("aria-pressed") !== "true";
+  selectionAfterBtn.setAttribute("aria-pressed", on ? "true" : "false");
 });
 document.getElementById("dismissSelectionBtn").addEventListener("click", async () => {
   cachedSelection = "";

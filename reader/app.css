@@ -530,11 +530,50 @@ textarea {
   font-size: 14px;
 }
 
-.strip-rules button {
+.strip-rules button[data-rule-index] {
   flex: 0 0 44px;
   padding: 0;
   background: #f4d6d6;
   color: #6b1212;
+}
+
+.strip-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+  color: #222;
+  font-size: 16px;
+}
+
+.strip-toggle input {
+  width: 22px;
+  height: 22px;
+}
+
+.rule-flags {
+  flex: 1 1 100%;
+  display: flex;
+  gap: 8px;
+}
+
+.rule-flags button,
+#selectionBar .chip {
+  flex: 1;
+  min-height: 40px;
+  background: #e8e8e8;
+  color: #111;
+}
+
+.rule-flags button[aria-pressed="true"],
+#selectionBar .chip[aria-pressed="true"] {
+  background: #4183c4;
+  color: #fff;
+}
+
+#selectionBar .chip {
+  background: #333;
+  color: #fff;
 }
 
 #stripInput {

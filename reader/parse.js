@@ -238,17 +238,34 @@ export async function parseFile(file) {
 
 export function normalizeStripRules(rules) {
   const list = Array.isArray(rules) ? rules : [rules];
-  const seen = new Set();
+  const seen = new Map();
   const out = [];
   for (const rule of list) {
-    const text = String(rule || "").replace(/\r\n/g, "\n").replace(/\r/g, "\n").trim();
+    const source = rule && typeof rule === "object" ? rule : { text: rule };
+    const text = String(source.text || "")
+      .replace(/\\n/g, "\n")
+      .replace(/\r\n/g, "\n")
+      .replace(/\r/g, "\n")
+      .trim();
     if (!text) continue;
     const key = text.toLowerCase().replace(/\s+/g, " ");
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push(text);
+    const next = {
+      text,
+      stripBefore: source.stripBefore === true,
+      stripAfter: source.stripAfter === true
+    };
+    if (seen.has(key)) {
+      out[seen.get(key)] = next;
+      continue;
+    }
+    seen.set(key, out.length);
+    out.push(next);
   }
   return out;
+}
+
+export function stripRuleText(rule) {
+  return rule && typeof rule === "object" ? String(rule.text || "") : String(rule || "");
 }
 
 function escapeRegExp(text) {
@@ -256,16 +273,35 @@ function escapeRegExp(text) {
 }
 
 function stripPattern(rule) {
-  const parts = String(rule || "").trim().split(/\s+/).filter(Boolean);
+  const parts = stripRuleText(rule).trim().split(/\s+/).filter(Boolean);
   if (!parts.length) return null;
   return new RegExp(parts.map(escapeRegExp).join("\\s+"), "gi");
 }
 
+function expandStripRange(source, start, end, rule) {
+  const flags = rule && typeof rule === "object" ? rule : {};
+  let from = start;
+  let to = end;
+  if (flags.stripBefore) {
+    const before = source.slice(0, start).match(/(?:[ \t]*\n)+[ \t]*$/);
+    if (before) from = start - before[0].length;
+  }
+  if (flags.stripAfter) {
+    const after = source.slice(end).match(/^[ \t]*(?:\n[ \t]*)+/);
+    if (after) to = end + after[0].length;
+  }
+  return { start: from, end: to };
+}
+
 export function stripRuleMatches(original, rule) {
   const source = String(original || "");
-  const pattern = stripPattern(rule);
+  const normalized = normalizeStripRules([rule])[0];
+  const pattern = stripPattern(normalized || rule);
   if (!pattern) return [];
-  return Array.from(source.matchAll(pattern), (match) => match[0]);
+  return Array.from(source.matchAll(pattern), (match) => {
+    const range = expandStripRange(source, match.index, match.index + match[0].length, normalized);
+    return source.slice(range.start, range.end);
+  });
 }
 
 export function applyStripRules(original, rules) {
@@ -278,12 +314,15 @@ export function applyStripRules(original, rules) {
     };
   }
   const removed = new Array(source.length).fill(false);
+  const joins = [];
   for (const rule of active) {
     const pattern = stripPattern(rule);
     if (!pattern) continue;
     let match = pattern.exec(source);
     while (match) {
-      for (let i = match.index; i < match.index + match[0].length; i++) removed[i] = true;
+      const range = expandStripRange(source, match.index, match.index + match[0].length, rule);
+      for (let i = range.start; i < range.end; i++) removed[i] = true;
+      if (rule.stripBefore && rule.stripAfter) joins.push(range);
       if (!match[0].length) pattern.lastIndex += 1;
       match = pattern.exec(source);
     }
@@ -299,17 +338,39 @@ export function applyStripRules(original, rules) {
     }
     const originalHasText = /\S/.test(line);
     const keptHasText = chars.some((item) => /\S/.test(item.ch));
-    if (keptHasText || !originalHasText) {
+    const blankRemoved = !originalHasText && (
+      line.length ? chars.length === 0 : offset > 0 && removed[offset - 1]
+    );
+    if ((keptHasText || !originalHasText) && !blankRemoved) {
       if (wrote) kept.push({ ch: "\n", i: Math.max(0, offset - 1) });
       kept.push(...chars);
       wrote += 1;
     }
     offset += line.length + 1;
   }
-  return {
-    text: kept.map((item) => item.ch).join(""),
-    map: kept.map((item) => item.i)
-  };
+  let text = kept.map((item) => item.ch).join("");
+  let map = kept.map((item) => item.i);
+  for (const range of joins) {
+    let leftIndex = -1;
+    let rightIndex = -1;
+    for (let i = 0; i < map.length; i++) {
+      if (map[i] < range.start) leftIndex = i;
+      if (rightIndex === -1 && map[i] >= range.end) rightIndex = i;
+    }
+    if (leftIndex < 0 || rightIndex < 0) continue;
+    const left = text[leftIndex];
+    const right = text[rightIndex];
+    const gap = text.slice(leftIndex + 1, rightIndex);
+    if (!/^\s*$/.test(gap) && gap !== "") continue;
+    if (!text.slice(0, leftIndex + 1).trim()) continue;
+    let insert = gap;
+    if (/\w/.test(left) && /\w/.test(right)) insert = " ";
+    else if (/\n/.test(gap) || gap === "") insert = "\n";
+    if (insert === gap) continue;
+    text = text.slice(0, leftIndex + 1) + insert + text.slice(rightIndex);
+    map = map.slice(0, leftIndex + 1).concat(Array.from(insert, () => map[leftIndex]), map.slice(rightIndex));
+  }
+  return { text, map };
 }
 
 export function displayOffsetToOriginal(map, displayOffset) {

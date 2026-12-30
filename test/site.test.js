@@ -3975,7 +3975,11 @@ test("reader stays local, phone-sized, and remembers a library", async function 
   assert.equal(fixturePdf.subarray(0, 5).toString(), "%PDF-");
   assert.equal((fixturePdf.toString("latin1").match(/PAGE-MARKER-\d+/g) || []).length, 55);
   assert.ok(read("test/reader.e2e.mjs").includes("reader-long.pdf"));
-  assert.ok(read("reader/sw.js").includes('reader-v9'));
+  assert.ok(read("reader/sw.js").includes('reader-v10'));
+  assert.ok(html.includes("Remove line breaks before"));
+  assert.ok(html.includes("Remove line breaks after"));
+  assert.ok(html.includes('id="selectionBeforeBtn"'));
+  assert.ok(html.includes('id="selectionAfterBtn"'));
   const readerManifest = JSON.parse(read("reader/manifest.webmanifest"));
   assert.equal(readerManifest.start_url, "/reader/");
   assert.equal(readerManifest.scope, "/reader/");
@@ -4028,6 +4032,23 @@ test("reader stays local, phone-sized, and remembers a library", async function 
   const literal = parseMod.applyStripRules("See (draft) and (draft).", ["(draft)"]);
   assert.equal(literal.text.includes("(draft)"), false);
   assert.ok(literal.text.includes("See"));
+  const legacy = parseMod.normalizeStripRules(["WATERMARK"]);
+  assert.equal(legacy[0].text, "WATERMARK");
+  assert.equal(legacy[0].stripBefore, false);
+  assert.equal(legacy[0].stripAfter, false);
+  assert.equal(
+    parseMod.applyStripRules("first half\n\nWATERMARK\n\nsecond half", [{ text: "WATERMARK", stripBefore: true, stripAfter: true }]).text,
+    "first half second half"
+  );
+  assert.equal(
+    parseMod.applyStripRules("end of sentence.\n\nWATERMARK\n\nNext paragraph", [{ text: "WATERMARK", stripBefore: true, stripAfter: true }]).text,
+    "end of sentence.\nNext paragraph"
+  );
+  assert.equal(
+    parseMod.applyStripRules("WATERMARK\n\nBody", [{ text: "WATERMARK", stripBefore: true, stripAfter: true }]).text,
+    "Body"
+  );
+  assert.ok(parseMod.stripRuleMatches("A\n\nWATERMARK\n\nB", { text: "WATERMARK", stripBefore: true, stripAfter: true })[0].includes("\n"));
 });
 
 
