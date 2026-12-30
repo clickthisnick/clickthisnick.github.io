@@ -21,7 +21,7 @@ import { PALETTE, halo, rgba } from "/games/shared/theme.js";
 import { rampSpeed, containSpeed } from "/games/shared/tilt.js";
 import { tuningFor } from "/games/shared/tuning.js";
 import { readInputMode } from "/games/shared/face.js";
-import { ROAD, laneOffset, drawHighway, placeOnRoad, COLOR_THEME } from "/games/shared/road.js";
+import { ROAD, laneOffset, drawHighway, placeOnRoad, cameraFor, COLOR_THEME } from "/games/shared/road.js";
 
 const tune = tuningFor("color-runner");
 const COLORS = [
@@ -512,10 +512,30 @@ function drawGate(ctx, p, spec, time) {
   ctx.restore();
 }
 
+function racerSize(view) {
+  return Math.max(26, Math.min(view.w, view.h) * 0.072);
+}
+
+function racerY(view) {
+  const pr = racerSize(view);
+  return view.h - Math.max(pr + 28, view.h * 0.14);
+}
+
+// The gate crosses the racer when its projected road position reaches the ball.
+function gateCrossed(view, playerZ, playerX, gateZ) {
+  if (playerZ >= gateZ) return true;
+  const look = {
+    cam: cameraFor(playerZ, playerX * 0.18, view.w, view.h),
+    base: Math.floor(playerZ / ROAD.segLen)
+  };
+  const p = placeOnRoad(0, gateZ, playerZ, look, view.w, view.h);
+  return !p || p.y >= racerY(view);
+}
+
 // Draw the racer on the same curved road used for lane highlights and scoring.
 function racerX(view, highway, x) {
-  const pr = Math.max(26, Math.min(view.w, view.h) * 0.072);
-  const py = view.h - Math.max(pr + 28, view.h * 0.14);
+  const pr = racerSize(view);
+  const py = racerY(view);
   let px = view.w / 2 + x * view.w * 0.30;
   for (let i = 0; i < highway.strips.length; i++) {
     const a = highway.strips[i].p1;
@@ -642,19 +662,10 @@ const game = {
       view.audio.drive(dt, "color-runner", energy);
     }
 
-    const specNow = colorOf(this.color);
-    let renderSpec = specNow;
-    for (let i = 0; i < this.gates.length; i++) {
-      const gate = this.gates[i];
-      if (!gate.hit && this.z >= gate.z - 40) renderSpec = colorOf(gate.color);
-    }
-    const highway = drawColorHighway(view, this, this.z, renderSpec);
-    const ctx = view.ctx;
-    const sprites = [];
-
+    // Switch the active color on the crossing frame, before scoring or drawing.
     for (let g = 0; g < this.gates.length; g++) {
       const gate = this.gates[g];
-      if (!gate.hit && this.z >= gate.z - 40) {
+      if (!gate.hit && gateCrossed(view, this.z, this.x, gate.z)) {
         gate.hit = true;
         this.color = gate.color;
         this.flash = 0.28;
@@ -668,6 +679,15 @@ const game = {
         view.fx.burst(view.w / 2, view.h * 0.72, "#ffffff", 12);
         view.fx.pop(view.w / 2, view.h * 0.58, this.lastFeedback, colorOf(gate.color).hex, 1.35);
       }
+    }
+
+    const specNow = colorOf(this.color);
+    const highway = drawColorHighway(view, this, this.z, specNow);
+    const ctx = view.ctx;
+    const sprites = [];
+
+    for (let g = 0; g < this.gates.length; g++) {
+      const gate = this.gates[g];
       if (!gate.hit && gate.z > this.z + 560) {
         const p = placeOnRoad(0, gate.z, this.z, highway, view.w, view.h);
         if (p) sprites.push({ z: gate.z, kind: "gate", gate: gate, p: p });
@@ -683,9 +703,9 @@ const game = {
           this.misses += 1;
           this.lastFeedback = "MISS";
           view.miss();
-          const mr = Math.max(26, Math.min(view.w, view.h) * 0.072);
+          const mr = racerSize(view);
           const mx = racerX(view, highway, this.x);
-          const my = view.h - Math.max(mr + 28, view.h * 0.14);
+          const my = racerY(view);
           view.fx.pop(mx, my - mr * 2.4, "MISS", "#ffffff", 1.2);
           continue;
         }
@@ -736,9 +756,9 @@ const game = {
       }
     }
 
-    const pr = Math.max(26, Math.min(view.w, view.h) * 0.072);
+    const pr = racerSize(view);
     const px = racerX(view, highway, this.x);
-    const py = view.h - Math.max(pr + 28, view.h * 0.14);
+    const py = racerY(view);
     this.trail.push({ x: px, y: py });
     if (this.trail.length > 20) this.trail.shift();
     const spec = colorOf(this.color);
@@ -774,9 +794,9 @@ const game = {
     this.time = (this.time || 0) + (view.dt || 0);
     const spec = colorOf(this.color || "green");
     const highway = drawColorHighway(view, this, this.z || 400, spec);
-    const pr = Math.max(26, Math.min(view.w, view.h) * 0.072);
+    const pr = racerSize(view);
     const px = racerX(view, highway, this.x);
-    const py = view.h - Math.max(pr + 28, view.h * 0.14);
+    const py = racerY(view);
     drawPlayer(view.ctx, px, py, pr, spec, false, this.time, this.x, 0);
     drawColorHud(view.ctx, view, spec, 0, this.time);
   }
