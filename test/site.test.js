@@ -3484,7 +3484,7 @@ test("games pages install as an offline app scoped to /games/", function () {
   assert.equal(register.includes("<script"), false);
 
   const worker = read("games/sw.js");
-  assert.ok(worker.includes('const CACHE = "games-offline-v19"'));
+  assert.ok(worker.includes('const CACHE = "games-offline-v20"'));
   assert.ok(worker.includes("/games/assets/math-gate/bg.jpg"));
   assert.ok(worker.includes("/games/assets/math-gate/bg-landscape.jpg"));
   assert.ok(worker.includes("/games/assets/math-gate/marine.png"));
@@ -4127,13 +4127,14 @@ async function colorRunnerHarness() {
   const html = read("games/color-runner/index.html");
   const script = html.split('<script type="module">')[1].split("</script>")[0]
     .replace(/^import .*;$/gm, "");
-  const events = { scores: [], pops: [], misses: 0, highway: null };
+  const events = { scores: [], pops: [], misses: 0, highway: null, texts: [] };
   const gradient = { addColorStop() {} };
   const ctx = new Proxy({}, {
     get(target, key) {
       if (key in target) return target[key];
       if (key === "createLinearGradient" || key === "createRadialGradient") return () => gradient;
       if (key === "measureText") return () => ({ width: 40 });
+      if (key === "fillText") return (text) => { events.texts.push(String(text)); };
       return function () {};
     },
     set(target, key, value) { target[key] = value; return true; }
@@ -4265,4 +4266,91 @@ test("color runner highlights only the aligned lane in portrait and landscape", 
   h.game.x = 0.26;
   h.frame(0.26);
   assert.equal(h.game.color, "red", "full-width color gates still change the active color");
+});
+
+function colorRunnerRacerY(view) {
+  const pr = Math.max(26, Math.min(view.w, view.h) * 0.072);
+  return view.h - Math.max(pr + 28, view.h * 0.14);
+}
+
+function colorRunnerGateY(road, game, view, gateZ) {
+  const look = {
+    cam: road.cameraFor(game.z, game.x * 0.18, view.w, view.h),
+    base: Math.floor(game.z / road.ROAD.segLen)
+  };
+  const point = road.placeOnRoad(0, gateZ, game.z, look, view.w, view.h);
+  return point ? point.y : Infinity;
+}
+
+test("color runner switches active color on the gate crossing frame", async function () {
+  const h = await colorRunnerHarness();
+  const theme = await import(pathToFileURL(path.join(root, "games/shared/theme.js")).href);
+  const hex = { green: "#3dff9a", red: "#ff3b6a" };
+  for (const [w, height] of [[390, 844], [844, 390]]) {
+    h.view.w = w;
+    h.view.h = height;
+    h.view.dt = 0.016;
+    h.game.begin(h.view);
+    h.game.spawnAhead = function () {};
+    h.game.color = "green";
+    h.game.x = 0;
+    h.game.vx = 0;
+    h.game.rows = [];
+    const gateZ = h.game.z + 4200;
+    h.game.gates = [{ z: gateZ, color: "red", hit: false }];
+    let crossed = false;
+    let framesBefore = 0;
+    for (let i = 0; i < 400; i++) {
+      h.events.texts.length = 0;
+      const beforeY = colorRunnerGateY(h.road, h.game, h.view, gateZ);
+      const beforeCrossed = beforeY >= colorRunnerRacerY(h.view);
+      h.game.x = 0;
+      h.game.vx = 0;
+      h.game.step(h.view);
+      const afterY = colorRunnerGateY(h.road, h.game, h.view, gateZ);
+      const visuallyCrossed = afterY >= colorRunnerRacerY(h.view);
+      if (!visuallyCrossed) {
+        framesBefore += 1;
+        assert.equal(beforeCrossed, false);
+        assert.equal(h.game.color, "green", "color stays put until the gate reaches the racer");
+        assert.equal(h.events.highway.rail, hex.green);
+        assert.ok(h.events.texts.includes("YOU ARE GREEN"));
+        assert.equal(h.game.shifts, 0);
+        continue;
+      }
+      assert.equal(crossed, false, "color switches on the first crossing frame");
+      crossed = true;
+      assert.equal(h.game.color, "red");
+      assert.equal(h.game.shifts, 1);
+      assert.equal(h.game.lastFeedback, "RED!");
+      assert.equal(h.events.highway.rail, hex.red);
+      assert.equal(h.game.highlightedLane, 1);
+      assert.equal(typeof h.events.highway.paintLane, "function");
+      const styles = [];
+      h.events.highway.paintLane({
+        save() {}, restore() {}, beginPath() {}, closePath() {}, stroke() {},
+        moveTo() {}, lineTo() {},
+        fill() { styles.push(this.fillStyle); }
+      }, { p1: { x: 0, y: 100, w: 100 }, p2: { x: 0, y: 0, w: 50 }, fog: 0 });
+      assert.equal(styles[0], theme.rgba(hex.red, 0.34));
+      assert.ok(h.events.texts.includes("YOU ARE RED"));
+      assert.ok(h.events.texts.includes("RED"));
+      assert.ok(framesBefore > 10, "the gate is visible for several frames before the switch");
+      assert.ok(h.game.z < gateZ - 40, "the switch happens at the visual crossing, before the old gate-exit threshold");
+
+      h.game.rows = [{ z: h.game.z + 1450 * h.view.dt + 40, colors: ["red", "red", "red"], hit: false }];
+      h.game.x = 0;
+      h.game.step(h.view);
+      assert.equal(h.game.color, "red");
+      assert.equal(h.game.matches, 1, "a gem right after the gate scores against the new color");
+      assert.equal(h.game.lastFeedback, "+10");
+
+      h.game.invuln = 0;
+      h.game.rows = [{ z: h.game.z + 1450 * h.view.dt + 40, colors: ["green", "green", "green"], hit: false }];
+      h.game.step(h.view);
+      assert.equal(h.game.wrongColors, 1, "the previous color is scored as wrong immediately after the gate");
+      break;
+    }
+    assert.equal(crossed, true, w + "x" + height + " crosses the color gate");
+  }
 });
