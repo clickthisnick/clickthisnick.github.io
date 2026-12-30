@@ -3975,7 +3975,10 @@ test("reader stays local, phone-sized, and remembers a library", async function 
   assert.equal(fixturePdf.subarray(0, 5).toString(), "%PDF-");
   assert.equal((fixturePdf.toString("latin1").match(/PAGE-MARKER-\d+/g) || []).length, 55);
   assert.ok(read("test/reader.e2e.mjs").includes("reader-long.pdf"));
-  assert.ok(read("reader/sw.js").includes('reader-v5'));
+  assert.ok(read("reader/sw.js").includes('reader-v6'));
+  assert.ok(html.includes('id="selectionPreview"'));
+  assert.ok(html.includes('id="selectAcrossBtn"'));
+  assert.ok(app.includes("cachedSelection"));
   assert.ok(html.includes('id="stripInput"'));
   assert.ok(html.includes('id="removeSelectionBtn"'));
   assert.ok(read("reader/app.css").includes("user-select: none"));

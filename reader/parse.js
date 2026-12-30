@@ -261,6 +261,13 @@ function stripPattern(rule) {
   return new RegExp(parts.map(escapeRegExp).join("\\s+"), "gi");
 }
 
+export function stripRuleMatches(original, rule) {
+  const source = String(original || "");
+  const pattern = stripPattern(rule);
+  if (!pattern) return [];
+  return Array.from(source.matchAll(pattern), (match) => match[0]);
+}
+
 export function applyStripRules(original, rules) {
   const source = String(original || "");
   const active = normalizeStripRules(rules);
