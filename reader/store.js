@@ -1,0 +1,128 @@
+const DB_NAME = "nick-reader";
+const DB_VERSION = 1;
+const DOC_STORE = "docs";
+const SETTINGS_KEY = "reader.settings";
+const LIBRARY_KEY = "reader.library";
+const LAST_KEY = "reader.lastId";
+
+export const DEFAULT_SETTINGS = {
+  fontSize: 20,
+  theme: "light",
+  mode: "scroll"
+};
+
+function readJson(key, fallback) {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return fallback;
+    return JSON.parse(raw);
+  } catch {
+    return fallback;
+  }
+}
+
+function writeJson(key, value) {
+  localStorage.setItem(key, JSON.stringify(value));
+}
+
+export function readSettings() {
+  const stored = readJson(SETTINGS_KEY, {});
+  const fontSize = Number(stored.fontSize);
+  const theme = stored.theme === "dark" || stored.theme === "sepia" ? stored.theme : "light";
+  const mode = stored.mode === "pages" ? "pages" : "scroll";
+  return {
+    fontSize: Number.isFinite(fontSize) ? Math.min(32, Math.max(16, Math.round(fontSize))) : DEFAULT_SETTINGS.fontSize,
+    theme,
+    mode
+  };
+}
+
+export function writeSettings(settings) {
+  writeJson(SETTINGS_KEY, {
+    fontSize: settings.fontSize,
+    theme: settings.theme,
+    mode: settings.mode
+  });
+}
+
+export function readLibrary() {
+  const list = readJson(LIBRARY_KEY, []);
+  return Array.isArray(list) ? list : [];
+}
+
+export function writeLibrary(list) {
+  writeJson(LIBRARY_KEY, list);
+}
+
+export function readLastId() {
+  try {
+    return localStorage.getItem(LAST_KEY) || "";
+  } catch {
+    return "";
+  }
+}
+
+export function writeLastId(id) {
+  if (id) localStorage.setItem(LAST_KEY, id);
+  else localStorage.removeItem(LAST_KEY);
+}
+
+function openDb() {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open(DB_NAME, DB_VERSION);
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      if (!db.objectStoreNames.contains(DOC_STORE)) db.createObjectStore(DOC_STORE, { keyPath: "id" });
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error || new Error("Could not open local storage."));
+  });
+}
+
+function requestToPromise(request) {
+  return new Promise((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error || new Error("Local storage request failed."));
+  });
+}
+
+export async function saveDocument(doc) {
+  const db = await openDb();
+  try {
+    const tx = db.transaction(DOC_STORE, "readwrite");
+    await requestToPromise(tx.objectStore(DOC_STORE).put(doc));
+  } finally {
+    db.close();
+  }
+}
+
+export async function loadDocument(id) {
+  const db = await openDb();
+  try {
+    const tx = db.transaction(DOC_STORE, "readonly");
+    return await requestToPromise(tx.objectStore(DOC_STORE).get(id));
+  } finally {
+    db.close();
+  }
+}
+
+export async function deleteDocument(id) {
+  const db = await openDb();
+  try {
+    const tx = db.transaction(DOC_STORE, "readwrite");
+    await requestToPromise(tx.objectStore(DOC_STORE).delete(id));
+  } finally {
+    db.close();
+  }
+}
+
+export function progressPercent(charOffset, charCount) {
+  if (!charCount) return 0;
+  const ratio = Math.min(1, Math.max(0, charOffset / charCount));
+  return Math.round(ratio * 100);
+}
+
+export function newId() {
+  if (crypto.randomUUID) return crypto.randomUUID();
+  return "doc-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8);
+}

@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'self'; object-src 'none'; form-action 'self'; frame-src 'none'; img-src 'self' data: blob:; font-src 'self'; style-src 'self'; script-src 'self'; worker-src 'self' blob:; connect-src 'self' blob:">
+<title>Reader</title>
+<meta name="description" content="A local book reader for pasted text, PDF, TXT, and EPUB files. Documents stay in this browser.">
+<link rel="canonical" href="/reader/">
+<meta name="theme-color" content="#000000">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="manifest" href="/reader/manifest.webmanifest">
+<link rel="stylesheet" href="/reader/app.css">
+</head>
+<body>
+<div id="app">
+  <section id="libraryScreen">
+    <header class="topbar">
+      <p class="brand">Nick <span>Reader</span></p>
+      <a href="/projects/">Projects</a>
+    </header>
+    <div class="panel">
+      <h1>Read on this phone</h1>
+      <p class="lede">Paste text or open a PDF, TXT, or EPUB. Everything stays in this browser. Nothing is uploaded.</p>
+      <label class="field" for="pasteBox">Paste text</label>
+      <textarea id="pasteBox" rows="7" placeholder="Paste a chapter, article, or notes"></textarea>
+      <div class="row">
+        <button type="button" class="primary" id="readPasteBtn">Read pasted text</button>
+        <label class="file-btn">Open file
+          <input id="fileInput" type="file" accept="application/pdf,.pdf,text/plain,.txt,application/epub+zip,.epub">
+        </label>
+      </div>
+      <p class="status" id="libraryStatus" role="status" aria-live="polite"></p>
+    </div>
+    <div class="panel">
+      <h2>Library</h2>
+      <p class="empty" id="libraryEmpty">No saved documents yet.</p>
+      <ul class="library" id="libraryList"></ul>
+    </div>
+  </section>
+
+  <section id="readerScreen" hidden data-theme="light" data-mode="scroll">
+    <div class="reader-bar">
+      <button type="button" id="backBtn">Library</button>
+      <p class="reader-title" id="readerTitle">Document</p>
+      <span class="muted" id="progressLabel">0%</span>
+    </div>
+    <div class="progress-wrap" aria-hidden="true"><div class="progress-bar" id="progressBar"></div></div>
+    <div id="bookShell">
+      <button type="button" class="page-hit prev" id="prevPageBtn" hidden aria-label="Previous page"></button>
+      <div id="book" tabindex="0">
+        <pre id="bookText"></pre>
+      </div>
+      <button type="button" class="page-hit next" id="nextPageBtn" hidden aria-label="Next page"></button>
+    </div>
+    <div class="reader-tools">
+      <button type="button" id="smallerBtn" aria-label="Smaller text">A-</button>
+      <button type="button" id="largerBtn" aria-label="Larger text">A+</button>
+      <button type="button" id="themeBtn">Light</button>
+      <button type="button" id="modeBtn">Scroll</button>
+      <button type="button" id="prevBtn">Prev</button>
+      <button type="button" id="nextBtn">Next</button>
+    </div>
+  </section>
+</div>
+<script type="module" src="/reader/app.js"></script>
+<script src="/reader/pwa.js"></script>
+</body>
+</html>
