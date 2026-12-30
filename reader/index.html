@@ -15,10 +15,17 @@
 <body>
 <div id="app">
   <section id="libraryScreen">
-    <header class="topbar">
+    <header class="topbar" id="libraryBar">
       <p class="brand">Nick <span>Reader</span></p>
       <a href="/projects/">Projects</a>
+      <button type="button" class="more-btn" id="libraryMoreBtn" aria-expanded="false" aria-controls="libraryMenu" aria-label="Display and tools">…</button>
     </header>
+    <div class="menu" id="libraryMenu" hidden>
+      <p class="menu-label">Theme</p>
+      <button type="button" data-theme-choice="dark">Dark</button>
+      <button type="button" data-theme-choice="sepia">Sepia</button>
+      <button type="button" data-theme-choice="light">Light</button>
+    </div>
     <div class="panel">
       <h1>Read on this phone</h1>
       <p class="lede">Paste text or open a PDF, TXT, or EPUB. Everything stays in this browser. Nothing is uploaded.</p>
@@ -40,27 +47,39 @@
   </section>
 
   <section id="readerScreen" hidden data-theme="light" data-mode="scroll">
-    <div class="reader-bar">
+    <div class="reader-bar" id="readerBar">
       <button type="button" id="backBtn">Library</button>
       <p class="reader-title" id="readerTitle">Document</p>
-      <span class="muted" id="progressLabel">0%</span>
+      <button type="button" class="more-btn" id="readerMoreBtn" aria-expanded="false" aria-controls="readerMenu" aria-label="Display and tools">…</button>
     </div>
     <div class="progress-wrap" aria-hidden="true"><div class="progress-bar" id="progressBar"></div></div>
+    <div class="menu" id="readerMenu" hidden>
+      <p class="menu-label">Theme</p>
+      <button type="button" id="themeDarkBtn" data-theme-choice="dark">Dark</button>
+      <button type="button" id="themeSepiaBtn" data-theme-choice="sepia">Sepia</button>
+      <button type="button" id="themeLightBtn" data-theme-choice="light">Light</button>
+      <p class="menu-label">Font size</p>
+      <div class="menu-row">
+        <button type="button" id="smallerBtn" aria-label="Smaller text">A−</button>
+        <span id="fontSizeLabel">20</span>
+        <button type="button" id="largerBtn" aria-label="Larger text">A+</button>
+      </div>
+      <p class="menu-label">View</p>
+      <button type="button" id="modeBtn">Scroll</button>
+      <button type="button" id="cleanBtn">Clean</button>
+      <button type="button" id="copyLinkBtn">Copy link</button>
+      <div class="menu-row">
+        <button type="button" id="prevBtn">Prev</button>
+        <button type="button" id="nextBtn">Next</button>
+      </div>
+      <p class="muted" id="progressLabel">0%</p>
+    </div>
     <div id="bookShell">
       <button type="button" class="page-hit prev" id="prevPageBtn" hidden aria-label="Previous page"></button>
       <div id="book" tabindex="0">
         <pre id="bookText"></pre>
       </div>
       <button type="button" class="page-hit next" id="nextPageBtn" hidden aria-label="Next page"></button>
-    </div>
-    <div class="reader-tools">
-      <button type="button" id="smallerBtn" aria-label="Smaller text">A-</button>
-      <button type="button" id="largerBtn" aria-label="Larger text">A+</button>
-      <button type="button" id="themeBtn">Light</button>
-      <button type="button" id="modeBtn">Scroll</button>
-      <button type="button" id="cleanBtn">Clean</button>
-      <button type="button" id="prevBtn">Prev</button>
-      <button type="button" id="nextBtn">Next</button>
     </div>
     <div id="cleanSheet" hidden>
       <div class="clean-card">

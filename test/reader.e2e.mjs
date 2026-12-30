@@ -126,9 +126,23 @@ async function moveDeep(page) {
   await waitReady(page);
 }
 
+async function openReaderMenu(page) {
+  if (await page.locator("#readerMenu").isHidden()) await page.click("#readerMoreBtn");
+}
+
+async function closeReaderMenu(page) {
+  if (!(await page.locator("#readerMenu").isHidden())) await page.keyboard.press("Escape");
+}
+
+async function clickReaderControl(page, selector) {
+  await openReaderMenu(page);
+  await page.click(selector);
+  await closeReaderMenu(page);
+}
+
 async function setMode(page, mode) {
   const current = await page.getAttribute("#readerScreen", "data-mode");
-  if (current !== mode) await page.click("#modeBtn");
+  if (current !== mode) await clickReaderControl(page, "#modeBtn");
   await waitReady(page);
 }
 
@@ -206,7 +220,7 @@ async function restoreMatrix(browser, engine, fixture, mode) {
   await freshPage.goto(url, { waitUntil: "domcontentloaded" });
   await assertMarker(freshPage, marker, label + " fresh page");
 
-  await freshPage.click("#largerBtn");
+  await clickReaderControl(freshPage, "#largerBtn");
   await waitReady(freshPage);
   const afterFont = await firstVisibleMarker(freshPage);
   if (!afterFont) fail(label + " font change lost the marker");
@@ -301,11 +315,11 @@ async function edgeCases(browser, engine) {
   await openPaste(page, LONG_TEXT);
   await setMode(page, "pages");
   const beforeTurns = await firstVisibleMarker(page);
-  await page.click("#nextBtn");
+  await clickReaderControl(page, "#nextBtn");
   await delay(220);
-  await page.click("#nextBtn");
+  await clickReaderControl(page, "#nextBtn");
   await delay(220);
-  await page.click("#nextBtn");
+  await clickReaderControl(page, "#nextBtn");
   await delay(220);
   const turned = await firstVisibleMarker(page);
   if (!turned || turned === beforeTurns) fail(engine + " rapid page turns did not move from " + beforeTurns);
@@ -411,7 +425,7 @@ async function assertWholePages(page, label, turns) {
     if (report.split) fail(label + " page " + i + " splits a line: " + JSON.stringify(report));
     if (report.first == null) fail(label + " page " + i + " has no visible line");
     pages.push(report);
-    await page.click("#nextBtn");
+    await clickReaderControl(page, "#nextBtn");
     await delay(220);
     await waitReady(page);
   }
@@ -444,7 +458,7 @@ async function pageTurnSuite(browser, engine, fixture) {
   await assertWholePages(page, label, 4);
   await page.goto(bookUrl(page), { waitUntil: "domcontentloaded" });
   await waitReady(page);
-  await page.click("#largerBtn");
+  await clickReaderControl(page, "#largerBtn");
   await waitReady(page);
   await assertWholePages(page, label + " larger font", 3);
   await page.setViewportSize({ width: 852, height: 393 });
@@ -457,9 +471,9 @@ async function pageTurnSuite(browser, engine, fixture) {
 
   let marker = await markerNow(page);
   const opened = marker;
-  marker = await turnAndExpectChange(page, () => page.click("#nextBtn"), marker, label + " next right after open");
-  marker = await turnAndExpectChange(page, () => page.click("#nextBtn"), marker, label + " second next");
-  marker = await turnAndExpectChange(page, () => page.click("#prevBtn"), marker, label + " prev");
+  marker = await turnAndExpectChange(page, () => clickReaderControl(page, "#nextBtn"), marker, label + " next right after open");
+  marker = await turnAndExpectChange(page, () => clickReaderControl(page, "#nextBtn"), marker, label + " second next");
+  marker = await turnAndExpectChange(page, () => clickReaderControl(page, "#prevBtn"), marker, label + " prev");
   const afterButtons = marker;
 
   marker = await turnAndExpectChange(page, () => swipeBook(page, 1), marker, label + " swipe left");
@@ -473,8 +487,8 @@ async function pageTurnSuite(browser, engine, fixture) {
   await page.reload({ waitUntil: "domcontentloaded" });
   await waitReady(page);
   const restored = await markerNow(page);
-  marker = await turnAndExpectChange(page, () => page.click("#nextBtn"), restored, label + " next right after restore");
-  marker = await turnAndExpectChange(page, () => page.click("#prevBtn"), marker, label + " prev after restore");
+  marker = await turnAndExpectChange(page, () => clickReaderControl(page, "#nextBtn"), restored, label + " next right after restore");
+  marker = await turnAndExpectChange(page, () => clickReaderControl(page, "#prevBtn"), marker, label + " prev after restore");
   if (marker !== restored) fail(label + " prev after restore expected " + restored + " saw " + marker);
 
   await page.goto(url, { waitUntil: "domcontentloaded" });
@@ -484,7 +498,7 @@ async function pageTurnSuite(browser, engine, fixture) {
 
   await setMode(page, "scroll");
   const scrollStart = await markerNow(page);
-  await turnAndExpectChange(page, () => page.click("#nextBtn"), scrollStart, engine + " " + fixture + " scroll next");
+  await turnAndExpectChange(page, () => clickReaderControl(page, "#nextBtn"), scrollStart, engine + " " + fixture + " scroll next");
 
   if (opened === afterButtons) fail(label + " buttons never left the opening marker");
   assertClean(label, bucket);
@@ -547,14 +561,14 @@ async function stripAndReflowSuite(browser, engine, fixture) {
   else await openPdf(page);
   await setMode(page, "pages");
   for (let i = 0; i < 3; i++) {
-    await page.click("#nextBtn");
+    await clickReaderControl(page, "#nextBtn");
     await delay(220);
   }
   await waitReady(page);
 
   const beforeStrip = await page.locator("#bookText").innerText();
   if (!beforeStrip.toLowerCase().includes(phrase.toLowerCase())) fail(label + " fixture missing phrase");
-  await page.click("#cleanBtn");
+  await clickReaderControl(page, "#cleanBtn");
   await page.fill("#stripBox", phrase);
   await page.click("#applyStripBtn");
   await waitReady(page);
@@ -572,7 +586,7 @@ async function stripAndReflowSuite(browser, engine, fixture) {
   const reopened = await page.locator("#bookText").innerText();
   if (reopened.toLowerCase().includes(phrase.toLowerCase())) fail(label + " book url restored stripped phrase");
 
-  await page.click("#cleanBtn");
+  await clickReaderControl(page, "#cleanBtn");
   await page.click("#clearStripBtn");
   await waitReady(page);
   const restoredText = await page.locator("#bookText").innerText();
@@ -581,20 +595,20 @@ async function stripAndReflowSuite(browser, engine, fixture) {
   for (const mode of ["pages", "scroll"]) {
     await setMode(page, mode);
     for (let i = 0; i < 2; i++) {
-      await page.click("#nextBtn");
+      await clickReaderControl(page, "#nextBtn");
       await delay(220);
     }
     await waitReady(page);
     let passage = await visiblePassage(page);
-    await page.click("#largerBtn");
+    await clickReaderControl(page, "#largerBtn");
     await waitReady(page);
     await assertAnchorVisible(page, passage, label + " " + mode + " larger");
     passage = await visiblePassage(page);
-    await page.click("#largerBtn");
+    await clickReaderControl(page, "#largerBtn");
     await waitReady(page);
     await assertAnchorVisible(page, passage, label + " " + mode + " larger again");
     passage = await visiblePassage(page);
-    await page.click("#smallerBtn");
+    await clickReaderControl(page, "#smallerBtn");
     await waitReady(page);
     await assertAnchorVisible(page, passage, label + " " + mode + " smaller");
     passage = await visiblePassage(page);
@@ -613,6 +627,128 @@ async function stripAndReflowSuite(browser, engine, fixture) {
   await context.close();
 }
 
+async function assertSingleRow(page, selector, label) {
+  const report = await page.evaluate((selector) => {
+    const bar = document.querySelector(selector);
+    const rect = bar.getBoundingClientRect();
+    const kids = [...bar.children].map((el) => el.getBoundingClientRect()).filter((box) => box.width && box.height);
+    const centers = kids.map((box) => box.top + box.height / 2);
+    return {
+      height: rect.height,
+      spread: Math.max(...centers) - Math.min(...centers),
+      overflow: document.documentElement.scrollWidth > window.innerWidth + 1,
+      right: Math.max(...kids.map((box) => box.right)),
+      width: window.innerWidth
+    };
+  }, selector);
+  if (report.spread > 4) fail(label + " header wrapped: " + JSON.stringify(report));
+  if (report.height > 76) fail(label + " header too tall: " + JSON.stringify(report));
+  if (report.overflow || report.right > report.width + 1) fail(label + " header overflow: " + JSON.stringify(report));
+}
+
+async function toolbarSuite(browser, engine) {
+  const context = await browser.newContext({
+    viewport: VIEWPORT,
+    deviceScaleFactor: 2,
+    isMobile: true,
+    hasTouch: true
+  });
+  const bucket = { console: [], pageerror: [], failed: [], remote: [] };
+  const page = await context.newPage();
+  attachGuards(page, bucket);
+  const label = engine + " toolbar";
+
+  await page.goto(BASE + "/reader/", { waitUntil: "domcontentloaded" });
+  await assertSingleRow(page, "#libraryBar", label + " library");
+  await page.setViewportSize({ width: 375, height: 812 });
+  await assertSingleRow(page, "#libraryBar", label + " library 375");
+  await page.setViewportSize(VIEWPORT);
+
+  await page.click("#libraryMoreBtn");
+  if (await page.locator("#libraryMenu").isHidden()) fail(label + " library menu did not open");
+  await page.click('#libraryMenu [data-theme-choice="dark"]');
+  const libraryTheme = await page.evaluate(() => document.body.dataset.theme);
+  if (libraryTheme !== "dark") fail(label + " library dark mode did not apply");
+  await page.reload({ waitUntil: "domcontentloaded" });
+  const persisted = await page.evaluate(() => document.body.dataset.theme);
+  if (persisted !== "dark") fail(label + " dark mode did not persist");
+
+  await openPaste(page, LONG_TEXT);
+  await assertSingleRow(page, "#readerBar", label + " reader");
+  await page.setViewportSize({ width: 375, height: 812 });
+  await assertSingleRow(page, "#readerBar", label + " reader 375");
+  await page.setViewportSize({ width: 852, height: 393 });
+  await delay(250);
+  await assertSingleRow(page, "#readerBar", label + " reader landscape");
+  await page.setViewportSize(VIEWPORT);
+  await delay(250);
+  await waitReady(page);
+
+  await page.click("#readerMoreBtn");
+  if ((await page.getAttribute("#readerMoreBtn", "aria-expanded")) !== "true") fail(label + " reader menu aria");
+  const menuBox = await page.locator("#readerMenu").boundingBox();
+  if (!menuBox || menuBox.x < 0 || menuBox.x + menuBox.width > 393 + 1) fail(label + " menu clipped");
+  await page.click("#themeSepiaBtn");
+  if ((await page.getAttribute("#readerScreen", "data-theme")) !== "sepia") fail(label + " sepia failed");
+  await page.click("#themeDarkBtn");
+  if ((await page.getAttribute("#readerScreen", "data-theme")) !== "dark") fail(label + " reader dark failed");
+
+  const before = await visiblePassage(page);
+  await page.click("#largerBtn");
+  await waitReady(page);
+  await assertAnchorVisible(page, before, label + " font");
+  await openReaderMenu(page);
+  await page.click("#modeBtn");
+  await waitReady(page);
+  await closeReaderMenu(page);
+  const mode = await page.getAttribute("#readerScreen", "data-mode");
+  if (mode !== "pages" && mode !== "scroll") fail(label + " mode missing");
+
+  await openReaderMenu(page);
+  await page.click("#cleanBtn");
+  if (await page.locator("#cleanSheet").isHidden()) fail(label + " clean did not open");
+  if (!(await page.locator("#readerMenu").isHidden())) fail(label + " menu stayed open over clean");
+  await page.click("#closeCleanBtn");
+
+  await openReaderMenu(page);
+  await page.keyboard.press("Escape");
+  if (!(await page.locator("#readerMenu").isHidden())) fail(label + " escape did not close menu");
+  await openReaderMenu(page);
+  await page.locator("#readerTitle").click();
+  if (!(await page.locator("#readerMenu").isHidden())) fail(label + " outside tap did not close menu");
+
+  await setMode(page, "pages");
+  const beforeSwipe = await firstVisibleMarker(page);
+  await openReaderMenu(page);
+  const menu = await page.locator("#readerMenu").boundingBox();
+  if (menu) {
+    await page.touchscreen.tap(menu.x + menu.width / 2, menu.y + 24);
+  }
+  await page.evaluate(() => {
+    const target = document.getElementById("bookShell");
+    const fire = (type, x, active) => {
+      const touch = { identifier: 1, target, clientX: x, clientY: 220, pageX: x, pageY: 220 };
+      const event = new Event(type, { bubbles: true, cancelable: true });
+      Object.defineProperty(event, "changedTouches", { value: [touch] });
+      Object.defineProperty(event, "touches", { value: active ? [touch] : [] });
+      target.dispatchEvent(event);
+    };
+    fire("touchstart", 280, true);
+    fire("touchend", 80, false);
+  });
+  await delay(250);
+  const afterSwipe = await firstVisibleMarker(page);
+  if (afterSwipe !== beforeSwipe) fail(label + " menu swipe turned the page");
+  await closeReaderMenu(page);
+
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await waitReady(page);
+  if ((await page.getAttribute("#readerScreen", "data-theme")) !== "dark") fail(label + " reader theme did not persist");
+
+  assertClean(label, bucket);
+  await context.close();
+}
+
 async function runEngine(engine, launcher) {
   const browser = await launcher.launch({ headless: true });
   const results = [];
@@ -625,6 +761,7 @@ async function runEngine(engine, launcher) {
       turns.push(await pageTurnSuite(browser, engine, fixture));
       await stripAndReflowSuite(browser, engine, fixture);
     }
+    await toolbarSuite(browser, engine);
     await edgeCases(browser, engine);
   } finally {
     await browser.close();
