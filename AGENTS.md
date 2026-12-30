@@ -9,12 +9,12 @@ npm ci
 npm run check
 ```
 
-`npm run check` is the only CI check. It runs the page tests, html-validate, the link check, and the size budget.
+`npm run check` is the only CI check. It runs the page tests, the reader browser tests, html-validate, the link check, and the size budget. The reader tests need Playwright Chromium and WebKit.
 
 ## Rules
 
 - Keep it simple. One stylesheet, `style.css`. Duplicate the header and footer in each page rather than adding a build tool.
-- Don't add a dependency without a stated reason. html-validate checks markup. linkinator checks links.
+- Don't add a dependency without a stated reason. html-validate checks markup. linkinator checks links. Playwright runs the reader restore tests in Chromium and WebKit.
 - No JavaScript unless that page already needs it (the recruiter redirect and the Calendly embed).
 - Keep archived content (`resources/`, including older resumes and `resources/404.jpg`).
 - Every bug fix gets a test.

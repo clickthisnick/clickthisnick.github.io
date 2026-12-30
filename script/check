@@ -8,6 +8,9 @@ cd "$root"
 echo "== tests =="
 node --test test/site.test.js
 
+echo "== reader e2e =="
+node test/reader.e2e.mjs
+
 echo "== html-validate =="
 mapfile -t pages < <(find . -name '*.html' -not -path './node_modules/*' -not -path './.git/*')
 npx html-validate "${pages[@]}"

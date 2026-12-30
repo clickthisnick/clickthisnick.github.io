@@ -1,0 +1,362 @@
+import { chromium, webkit } from "playwright";
+import { readFileSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { setTimeout as delay } from "node:timers/promises";
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+const PORT = 4173;
+const BASE = "http://127.0.0.1:" + PORT;
+const VIEWPORT = { width: 393, height: 852 };
+const LONG_TEXT = readFileSync(join(ROOT, "test/fixtures/reader-long.txt"), "utf8");
+const LONG_PDF = join(ROOT, "test/fixtures/reader-long.pdf");
+
+function fail(message) {
+  throw new Error(message);
+}
+
+async function waitForServer() {
+  for (let i = 0; i < 50; i++) {
+    try {
+      const res = await fetch(BASE + "/reader/");
+      if (res.ok) return;
+    } catch {}
+    await delay(100);
+  }
+  fail("reader test server did not start");
+}
+
+function attachGuards(page, bucket) {
+  page.on("console", (msg) => {
+    const type = msg.type();
+    if (type === "error" || type === "warning") bucket.console.push(type + ": " + msg.text());
+  });
+  page.on("pageerror", (error) => bucket.pageerror.push(String(error)));
+  page.on("requestfailed", (req) => {
+    const url = req.url();
+    const reason = (req.failure() && req.failure().errorText) || "";
+    if (/cancel|aborted|NS_BINDING_ABORTED/i.test(reason)) return;
+    if (url.startsWith(BASE) || url.startsWith("blob:") || url.startsWith("data:")) {
+      bucket.failed.push(url + " " + reason);
+    }
+  });
+  page.on("request", (req) => {
+    const url = req.url();
+    if (!url.startsWith(BASE) && !url.startsWith("blob:") && !url.startsWith("data:")) bucket.remote.push(url);
+  });
+}
+
+function assertClean(name, bucket) {
+  const problems = [];
+  if (bucket.console.length) problems.push("console " + bucket.console.join(" | "));
+  if (bucket.pageerror.length) problems.push("pageerror " + bucket.pageerror.join(" | "));
+  if (bucket.failed.length) problems.push("failed " + bucket.failed.join(" | "));
+  if (bucket.remote.length) problems.push("remote " + bucket.remote.join(" | "));
+  if (problems.length) fail(name + " browser errors: " + problems.join(" ;; "));
+}
+
+async function firstVisibleMarker(page) {
+  return page.evaluate(() => {
+    const book = document.getElementById("book");
+    const bookText = document.getElementById("bookText");
+    const text = bookText.textContent || "";
+    const node = bookText.firstChild;
+    if (!node || node.nodeType !== Node.TEXT_NODE) return "";
+    const rect = book.getBoundingClientRect();
+    const pad = parseFloat(getComputedStyle(book).paddingTop) || 0;
+    const targetY = rect.top + pad + 1;
+    let lo = 0;
+    let hi = node.data.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      const range = document.createRange();
+      range.setStart(node, mid);
+      range.setEnd(node, Math.min(node.data.length, mid + 1));
+      const box = range.getBoundingClientRect();
+      if (!box.height && !box.width) {
+        lo = mid + 1;
+        continue;
+      }
+      if (box.bottom < targetY) lo = mid + 1;
+      else hi = mid;
+    }
+    const slice = text.slice(lo, lo + 280);
+    const match = slice.match(/PARA-MARKER-\d+|PAGE-MARKER-\d+/);
+    return match ? match[0] : "";
+  });
+}
+
+async function waitReady(page) {
+  await page.waitForSelector("#readerScreen:not([hidden])");
+  await page.waitForFunction(() => document.getElementById("readerScreen").dataset.ready === "1");
+}
+
+async function currentStatus(page) {
+  return page.locator("#libraryStatus").innerText();
+}
+
+async function waitForFileResult(page, before, pattern) {
+  await page.evaluate(() => {
+    document.getElementById("libraryStatus").dataset.changed = "";
+  });
+  await page.waitForFunction(({ before, pattern }) => {
+    const el = document.getElementById("libraryStatus");
+    const text = el.textContent || "";
+    if (text !== before) el.dataset.changed = "1";
+    return el.dataset.changed === "1" && Boolean(text) && !text.startsWith("Opening ") && new RegExp(pattern, "i").test(text);
+  }, { before, pattern });
+  const text = await page.locator("#libraryStatus").innerText();
+  if (!new RegExp(pattern, "i").test(text)) fail("status did not stay on /" + pattern + "/: " + text);
+  return text;
+}
+
+async function moveDeep(page) {
+  await page.evaluate(() => {
+    const book = document.getElementById("book");
+    const max = Math.max(0, book.scrollHeight - book.clientHeight);
+    book.scrollTop = Math.round(max * 0.7);
+    book.dispatchEvent(new Event("scroll"));
+  });
+  await delay(200);
+  await page.evaluate(() => {
+    document.getElementById("book").dispatchEvent(new Event("scrollend"));
+  });
+  await delay(120);
+  await waitReady(page);
+}
+
+async function setMode(page, mode) {
+  const current = await page.getAttribute("#readerScreen", "data-mode");
+  if (current !== mode) await page.click("#modeBtn");
+  await waitReady(page);
+}
+
+async function openPaste(page, text) {
+  await page.goto(BASE + "/reader/", { waitUntil: "domcontentloaded" });
+  await page.waitForSelector("#libraryScreen");
+  await page.fill("#pasteBox", text);
+  await page.click("#readPasteBtn");
+  await waitReady(page);
+}
+
+async function openPdf(page) {
+  await page.goto(BASE + "/reader/", { waitUntil: "domcontentloaded" });
+  await page.waitForSelector("#libraryScreen");
+  await page.setInputFiles("#fileInput", LONG_PDF);
+  await waitReady(page);
+  await page.waitForFunction(() => (document.getElementById("bookText").textContent || "").includes("PAGE-MARKER-01"));
+}
+
+function bookUrl(page) {
+  const url = page.url();
+  if (!/#doc=/.test(url)) fail("open book missing hash url: " + url);
+  if (/offset=|page=/.test(url)) fail("url stored position: " + url);
+  return url;
+}
+
+async function assertMarker(page, expected, label) {
+  await waitReady(page);
+  const marker = await firstVisibleMarker(page);
+  if (marker !== expected) fail(label + " expected " + expected + " but saw " + marker);
+}
+
+async function restoreMatrix(browser, engine, fixture, mode) {
+  const context = await browser.newContext({
+    viewport: VIEWPORT,
+    deviceScaleFactor: 2,
+    isMobile: true,
+    hasTouch: true
+  });
+  const bucket = { console: [], pageerror: [], failed: [], remote: [] };
+  const page = await context.newPage();
+  attachGuards(page, bucket);
+  const label = engine + " " + fixture + " " + mode;
+
+  if (fixture === "text") await openPaste(page, LONG_TEXT);
+  else await openPdf(page);
+  await setMode(page, mode);
+  await moveDeep(page);
+  const marker = await firstVisibleMarker(page);
+  if (!marker) fail(label + " did not reach a deep marker");
+  const markerNum = Number(marker.split("-").pop());
+  if (fixture === "text" && markerNum < 120) fail(label + " did not move deep enough: " + marker);
+  if (fixture === "pdf" && markerNum < 30) fail(label + " did not move deep enough: " + marker);
+  const url = bookUrl(page);
+
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await assertMarker(page, marker, label + " reload");
+
+  await page.goto(BASE + "/projects/", { waitUntil: "domcontentloaded" });
+  await page.goto(url, { waitUntil: "domcontentloaded" });
+  await assertMarker(page, marker, label + " navigate away and back");
+
+  const state = await context.storageState({ indexedDB: true });
+  await context.close();
+  const fresh = await browser.newContext({
+    viewport: VIEWPORT,
+    deviceScaleFactor: 2,
+    isMobile: true,
+    hasTouch: true,
+    storageState: state
+  });
+  const freshPage = await fresh.newPage();
+  const freshBucket = { console: [], pageerror: [], failed: [], remote: [] };
+  attachGuards(freshPage, freshBucket);
+  await freshPage.goto(url, { waitUntil: "domcontentloaded" });
+  await assertMarker(freshPage, marker, label + " fresh page");
+
+  await freshPage.click("#largerBtn");
+  await waitReady(freshPage);
+  const afterFont = await firstVisibleMarker(freshPage);
+  if (!afterFont) fail(label + " font change lost the marker");
+  const fontUrl = bookUrl(freshPage);
+  await freshPage.reload({ waitUntil: "domcontentloaded" });
+  await assertMarker(freshPage, afterFont, label + " font size reopen");
+  await freshPage.goto(fontUrl, { waitUntil: "domcontentloaded" });
+  await assertMarker(freshPage, afterFont, label + " font size url reopen");
+
+  assertClean(label, bucket);
+  assertClean(label + " fresh", freshBucket);
+  await fresh.close();
+  return { fixture, mode, marker, afterFont };
+}
+
+async function edgeCases(browser, engine) {
+  const context = await browser.newContext({
+    viewport: VIEWPORT,
+    deviceScaleFactor: 2,
+    isMobile: true,
+    hasTouch: true
+  });
+  const bucket = { console: [], pageerror: [], failed: [], remote: [] };
+  const page = await context.newPage();
+  attachGuards(page, bucket);
+
+  await page.goto(BASE + "/reader/", { waitUntil: "domcontentloaded" });
+  await page.click("#readPasteBtn");
+  const empty = await page.locator("#libraryStatus").innerText();
+  if (!/paste some text/i.test(empty)) fail(engine + " empty paste: " + empty);
+
+  await page.fill("#pasteBox", LONG_TEXT);
+  await page.click("#readPasteBtn");
+  await waitReady(page);
+  if (!(await page.locator("#bookText").innerText()).includes("PARA-MARKER-220")) {
+    fail(engine + " huge paste missing last marker");
+  }
+
+  await page.click("#backBtn");
+  let before = await currentStatus(page);
+  await page.setInputFiles("#fileInput", {
+    name: "broken.pdf",
+    mimeType: "application/pdf",
+    buffer: Buffer.from("this is not a pdf")
+  });
+  const badPdf = await waitForFileResult(page, before, "This PDF could not be read|damaged or incomplete");
+  if (!/could not be read|damaged/i.test(badPdf)) fail(engine + " corrupt pdf: " + badPdf);
+
+  const encrypted = Buffer.from(
+    "%PDF-1.4\n1 0 obj<< /Type /Catalog /Pages 2 0 R >>endobj\n2 0 obj<< /Type /Pages /Kids [] /Count 0 >>endobj\ntrailer<< /Root 1 0 R /Encrypt 3 0 R >>\n%%EOF\n"
+  );
+  before = await currentStatus(page);
+  await page.setInputFiles("#fileInput", { name: "locked.pdf", mimeType: "application/pdf", buffer: encrypted });
+  const locked = await waitForFileResult(page, before, "locked or encrypted|could not be read|no extractable text");
+  if (!/locked|encrypted|could not be read|no extractable/i.test(locked)) fail(engine + " encrypted pdf: " + locked);
+
+  const imageOnly = Buffer.from(
+    "%PDF-1.4\n1 0 obj<< /Type /Catalog /Pages 2 0 R >>endobj\n2 0 obj<< /Type /Pages /Kids [3 0 R] /Count 1 >>endobj\n3 0 obj<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R >>endobj\n4 0 obj<< /Length 0 >>stream\nendstream\nendobj\nxref\n0 5\n0000000000 65535 f \ntrailer<< /Size 5 /Root 1 0 R >>\nstartxref\n0\n%%EOF\n"
+  );
+  before = await currentStatus(page);
+  await page.setInputFiles("#fileInput", { name: "scan.pdf", mimeType: "application/pdf", buffer: imageOnly });
+  const scanned = await waitForFileResult(page, before, "no extractable text");
+  if (!/no extractable text/i.test(scanned)) fail(engine + " image pdf: " + scanned);
+
+  before = await currentStatus(page);
+  await page.setInputFiles("#fileInput", {
+    name: "bad.epub",
+    mimeType: "application/epub+zip",
+    buffer: Buffer.from("not an epub")
+  });
+  const badEpub = await waitForFileResult(page, before, "not a readable EPUB|EPUB archive|not an EPUB");
+  if (!/EPUB/i.test(badEpub)) fail(engine + " bad epub: " + badEpub);
+
+  await openPaste(page, "Book Keep\n\n" + LONG_TEXT.slice(0, 400));
+  const keepUrl = bookUrl(page);
+  await page.click("#backBtn");
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.locator("#libraryList .delete").first().click();
+  await delay(200);
+  await page.goto(keepUrl, { waitUntil: "domcontentloaded" });
+  await page.waitForSelector("#libraryScreen:not([hidden])");
+  const deletedNote = await page.locator("#libraryStatus").innerText();
+  if (!/not saved in this browser|no longer stored/i.test(deletedNote)) {
+    fail(engine + " deleted book url: " + deletedNote);
+  }
+
+  await page.goto(BASE + "/reader/#doc=missing-book-id", { waitUntil: "domcontentloaded" });
+  await page.waitForSelector("#libraryScreen:not([hidden])");
+  const missing = await page.locator("#libraryStatus").innerText();
+  if (!/not saved in this browser/i.test(missing)) fail(engine + " unknown id: " + missing);
+
+  await openPaste(page, LONG_TEXT);
+  await setMode(page, "pages");
+  await page.click("#nextBtn");
+  await page.click("#nextBtn");
+  await page.click("#nextBtn");
+  await delay(250);
+  const turned = await firstVisibleMarker(page);
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await assertMarker(page, turned, engine + " rapid page turns");
+
+  await page.setViewportSize({ width: 852, height: 393 });
+  await delay(200);
+  await page.setViewportSize(VIEWPORT);
+  await delay(200);
+  const afterRotate = await firstVisibleMarker(page);
+  if (!afterRotate) fail(engine + " rotate lost visible text");
+
+  await page.evaluate(async () => {
+    const reg = await navigator.serviceWorker.ready;
+    if (!reg) throw new Error("no service worker");
+  });
+  await context.setOffline(true);
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await page.waitForFunction(() => {
+    const reader = document.getElementById("readerScreen");
+    const library = document.getElementById("libraryScreen");
+    return Boolean((reader && !reader.hidden) || (library && !library.hidden));
+  });
+  const offlineText = await page.locator("body").innerText();
+  if (!/Reader|PARA-MARKER|Library/i.test(offlineText)) fail(engine + " offline reload lost the reader");
+  await context.setOffline(false);
+
+  assertClean(engine + " edges", bucket);
+  await context.close();
+}
+
+async function runEngine(engine, launcher) {
+  const browser = await launcher.launch({ headless: true });
+  const results = [];
+  try {
+    for (const fixture of ["text", "pdf"]) {
+      for (const mode of ["scroll", "pages"]) {
+        results.push(await restoreMatrix(browser, engine, fixture, mode));
+      }
+    }
+    await edgeCases(browser, engine);
+  } finally {
+    await browser.close();
+  }
+  return { engine, results };
+}
+
+const server = spawn("python3", [join(ROOT, "test/reader-server.py"), String(PORT)], { stdio: "ignore" });
+try {
+  await waitForServer();
+  const out = [];
+  out.push(await runEngine("chromium", chromium));
+  out.push(await runEngine("webkit", webkit));
+  console.log(JSON.stringify(out, null, 2));
+} finally {
+  server.kill("SIGTERM");
+}

@@ -172,14 +172,24 @@ export async function parsePdf(buffer, pdfjs) {
   const lib = pdfjs || (await import("/reader/pdfjs/pdf.min.js"));
   lib.GlobalWorkerOptions.workerSrc = PDF_WORKER;
   const data = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
-  const loading = lib.getDocument({
-    data,
-    disableAutoFetch: true,
-    disableStream: true,
-    isEvalSupported: false,
-    useSystemFonts: true
-  });
-  const pdf = await loading.promise;
+  let pdf;
+  try {
+    const loading = lib.getDocument({
+      data,
+      disableAutoFetch: true,
+      disableStream: true,
+      isEvalSupported: false,
+      useSystemFonts: true,
+      verbosity: 0
+    });
+    pdf = await loading.promise;
+  } catch (error) {
+    const message = String((error && error.message) || error || "");
+    if (/password|encrypted/i.test(message)) {
+      throw new Error("This PDF is locked or encrypted, so it cannot be opened here.");
+    }
+    throw new Error("This PDF could not be read. It may be damaged or incomplete.");
+  }
   const pages = [];
   for (let n = 1; n <= pdf.numPages; n++) {
     const page = await pdf.getPage(n);
@@ -215,7 +225,11 @@ export async function parseFile(file) {
     return parsed;
   }
   if (lower.endsWith(".pdf") || type === "application/pdf") {
-    const parsed = await parsePdf(await file.arrayBuffer());
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    if (bytes.length < 5 || String.fromCharCode(bytes[0], bytes[1], bytes[2], bytes[3]) !== "%PDF") {
+      throw new Error("This PDF could not be read. It may be damaged or incomplete.");
+    }
+    const parsed = await parsePdf(bytes);
     if (!parsed.title || parsed.title === "PDF") parsed.title = name.replace(/\.pdf$/i, "");
     return parsed;
   }
