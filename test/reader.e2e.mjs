@@ -1367,6 +1367,92 @@ async function pwaSuite(browser, engine) {
   await plain.close();
 }
 
+async function newlineCleanSuite(browser, engine) {
+  const context = await browser.newContext({
+    viewport: VIEWPORT,
+    deviceScaleFactor: 2,
+    isMobile: true,
+    hasTouch: true
+  });
+  const bucket = { console: [], pageerror: [], failed: [], remote: [] };
+  const page = await context.newPage();
+  attachGuards(page, bucket);
+  const label = engine + " newline clean";
+
+  async function openBook(text) {
+    await page.goto(BASE + "/reader/?library=1", { waitUntil: "domcontentloaded" });
+    await page.waitForSelector("#libraryScreen:not([hidden])");
+    await page.fill("#pasteBox", text);
+    await page.click("#readPasteBtn");
+    await waitReady(page);
+  }
+
+  await openBook("first half\n\nWATERMARK-BOTH\n\nsecond half\n\nKeep this paragraph.");
+  await selectBookPhrase(page, "WATERMARK-BOTH");
+  await page.click("#selectionBeforeBtn");
+  await page.click("#selectionAfterBtn");
+  await page.click("#removeSelectionBtn");
+  await waitReady(page);
+  const both = await page.locator("#bookText").innerText();
+  if (both.includes("WATERMARK-BOTH")) fail(label + " both flags left the watermark");
+  if (!both.includes("first half second half")) fail(label + " both flags glued or split the sentence: " + JSON.stringify(both));
+  if (both.includes("halfsecond")) fail(label + " words were glued together");
+
+  await openBook("Alpha line\n\nWATERMARK-BEFORE\n\nBeta line");
+  await selectBookPhrase(page, "WATERMARK-BEFORE");
+  await page.click("#selectionBeforeBtn");
+  await page.click("#removeSelectionBtn");
+  await waitReady(page);
+  const beforeOnly = await page.locator("#bookText").innerText();
+  if (beforeOnly.includes("WATERMARK-BEFORE")) fail(label + " before-only left the watermark");
+  if (!beforeOnly.includes("Alpha line\n\nBeta line") && !beforeOnly.includes("Alpha line\nBeta line")) {
+    fail(label + " before-only result was unexpected: " + JSON.stringify(beforeOnly));
+  }
+
+  await openBook("Alpha line\n\nWATERMARK-AFTER\n\nBeta line");
+  await selectBookPhrase(page, "WATERMARK-AFTER");
+  await page.click("#selectionAfterBtn");
+  await page.click("#removeSelectionBtn");
+  await waitReady(page);
+  const afterOnly = await page.locator("#bookText").innerText();
+  if (afterOnly.includes("WATERMARK-AFTER")) fail(label + " after-only left the watermark");
+
+  await openBook("Stay here\n\nLEGACY-MARK\n\nAnd here\n\nSECOND-MARK\n\nDone");
+  await selectBookPhrase(page, "LEGACY-MARK");
+  await page.click("#removeSelectionBtn");
+  await waitReady(page);
+  await selectBookPhrase(page, "SECOND-MARK");
+  await page.click("#removeSelectionBtn");
+  await waitReady(page);
+  const two = await page.locator("#bookText").innerText();
+  if (two.includes("LEGACY-MARK") || two.includes("SECOND-MARK")) fail(label + " two generated cleans failed");
+  if (!two.includes("Stay here") || !two.includes("Done")) fail(label + " two cleans removed body text");
+
+  await clickReaderControl(page, "#cleanBtn");
+  const firstRule = page.locator("#stripRuleList li").first();
+  await firstRule.locator('button[data-flag="stripBefore"]').click();
+  await waitReady(page);
+  await firstRule.locator('button[data-flag="stripAfter"]').click();
+  await waitReady(page);
+  await page.locator("#stripRuleList .rule-text").first().click();
+  const preview = await page.locator("#stripRuleList .rule-matches").first().innerText();
+  if (!preview.includes("↵")) fail(label + " preview did not show stripped line breaks: " + preview);
+  const cleaned = await page.locator("#bookText").innerText();
+  await page.click("#closeCleanBtn");
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await waitReady(page);
+  const reloaded = await page.locator("#bookText").innerText();
+  if (reloaded !== cleaned) fail(label + " reload changed cleaned text");
+  await clickReaderControl(page, "#cleanBtn");
+  const beforeOn = await page.locator('#stripRuleList button[data-flag="stripBefore"]').first().getAttribute("aria-pressed");
+  const afterOn = await page.locator('#stripRuleList button[data-flag="stripAfter"]').first().getAttribute("aria-pressed");
+  if (beforeOn !== "true" || afterOn !== "true") fail(label + " before/after flags did not persist");
+  await page.click("#closeCleanBtn");
+
+  assertClean(label, bucket);
+  await context.close();
+}
+
 async function runEngine(engine, launcher) {
   const browser = await launcher.launch({ headless: true });
   const results = [];
@@ -1385,6 +1471,7 @@ async function runEngine(engine, launcher) {
     await pageCountSuite(browser, engine);
     await menuScrollSuite(browser, engine);
     await pwaSuite(browser, engine);
+    await newlineCleanSuite(browser, engine);
     await edgeCases(browser, engine);
   } finally {
     await browser.close();
