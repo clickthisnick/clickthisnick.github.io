@@ -3958,6 +3958,35 @@ test("reader stays local, phone-sized, and remembers a library", async function 
   assert.equal(parseMod.titleFromText("A quiet chapter\nMore", "Fallback"), "A quiet chapter");
   assert.equal(storeMod.progressPercent(25, 100), 25);
   assert.equal(storeMod.progressPercent(0, 0), 0);
+  assert.equal(storeMod.bookmarkSnippet("  Keep   this\npassage  "), "Keep this passage");
+  assert.equal(storeMod.normalizeBookmark(null), null);
+  assert.equal(storeMod.normalizeBookmark({ snippet: "   " }), null);
+  const bookmark = storeMod.normalizeBookmark({
+    id: "bm-1",
+    text: "A saved passage",
+    originalOffset: 42,
+    originalEnd: 57,
+    charOffset: 40,
+    length: 15,
+    createdAt: 1700000000000
+  });
+  assert.equal(bookmark.id, "bm-1");
+  assert.equal(bookmark.originalOffset, 42);
+  assert.equal(bookmark.originalEnd, 57);
+  assert.equal(bookmark.snippet, "A saved passage");
+  assert.equal(bookmark.createdAt, 1700000000000);
+  const ordered = storeMod.normalizeBookmarks([
+    { id: "b2", snippet: "Later", originalOffset: 80, createdAt: 2 },
+    { id: "b1", snippet: "Earlier", originalOffset: 10, createdAt: 1 },
+    { id: "b1", snippet: "Duplicate id", originalOffset: 12, createdAt: 3 },
+    { snippet: "" }
+  ]);
+  assert.equal(ordered.length, 2);
+  assert.equal(ordered[0].id, "b1");
+  assert.equal(ordered[1].id, "b2");
+  assert.deepEqual(storeMod.normalizeBookmarks(null), []);
+  assert.deepEqual(storeMod.bookmarksForDoc({ id: "doc-1" }), []);
+  assert.equal(storeMod.bookmarksForDoc({ id: "doc-1", bookmarks: [{ id: "keep", snippet: "Stay", originalOffset: 3 }] })[0].snippet, "Stay");
 
   const epub = storedZip({
     "META-INF/container.xml": '<?xml version="1.0"?><container><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>',
@@ -3975,7 +4004,7 @@ test("reader stays local, phone-sized, and remembers a library", async function 
   assert.equal(fixturePdf.subarray(0, 5).toString(), "%PDF-");
   assert.equal((fixturePdf.toString("latin1").match(/PAGE-MARKER-\d+/g) || []).length, 55);
   assert.ok(read("test/reader.e2e.mjs").includes("reader-long.pdf"));
-  assert.ok(read("reader/sw.js").includes('reader-v10'));
+  assert.ok(read("reader/sw.js").includes('reader-v11'));
   assert.ok(html.includes("Remove line breaks before"));
   assert.ok(html.includes("Remove line breaks after"));
   assert.ok(html.includes('id="selectionBeforeBtn"'));
@@ -4003,6 +4032,23 @@ test("reader stays local, phone-sized, and remembers a library", async function 
   assert.ok(app.includes("cachedSelection"));
   assert.ok(html.includes('id="stripInput"'));
   assert.ok(html.includes('id="removeSelectionBtn"'));
+  assert.ok(html.includes('id="bookmarkSelectionBtn"'));
+  assert.ok(html.includes('id="bookmarksBtn"'));
+  assert.ok(html.includes('id="bookmarksSheet"'));
+  assert.ok(html.includes('id="bookmarkList"'));
+  assert.ok(html.includes('id="copyAllBookmarksBtn"'));
+  assert.ok(html.includes('id="clearBookmarksBtn"'));
+  assert.ok(html.includes("script-src 'self'"));
+  assert.equal(html.includes("unsafe-inline"), false);
+  assert.equal(/<script(?![^>]*\bsrc=)/i.test(html), false);
+  assert.equal(/\sstyle\s*=/.test(html), false);
+  assert.ok(store.includes("reader.bookmarks."));
+  assert.ok(store.includes("normalizeBookmarks"));
+  assert.ok(app.includes("cachedSelectionRange"));
+  assert.ok(app.includes("originalOffset"));
+  assert.ok(app.includes("jumpToBookmark"));
+  assert.ok(app.includes("writeBookmarks"));
+  assert.ok(read("reader/app.css").includes("#bookmarksSheet"));
   assert.ok(read("reader/app.css").includes("user-select: none"));
   assert.ok(read("reader/app.css").includes("user-select: text"));
   assert.equal(html.includes("page-hit"), false);

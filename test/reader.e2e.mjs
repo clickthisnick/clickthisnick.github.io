@@ -780,7 +780,7 @@ async function selectionAndStripSuite(browser, engine) {
   await openPaste(page, bookA);
   await setMode(page, "pages");
   const styles = await page.evaluate(() => {
-    const chrome = ["#readerBar", "#readerTitle", "#readerMoreBtn", "#readerMenu", "#cleanSheet", "#selectionBar"];
+    const chrome = ["#readerBar", "#readerTitle", "#readerMoreBtn", "#readerMenu", "#cleanSheet", "#bookmarksSheet", "#selectionBar"];
     const read = (selector) => {
       const style = getComputedStyle(document.querySelector(selector));
       return { userSelect: style.userSelect, webkit: style.webkitUserSelect };
@@ -1453,6 +1453,226 @@ async function newlineCleanSuite(browser, engine) {
   await context.close();
 }
 
+async function phraseVisible(page, phrase) {
+  return page.evaluate((phrase) => {
+    const book = document.getElementById("book");
+    const node = document.getElementById("bookText").firstChild;
+    if (!node || node.nodeType !== Node.TEXT_NODE) return false;
+    const start = node.data.indexOf(phrase);
+    if (start < 0) return false;
+    const range = document.createRange();
+    range.setStart(node, start);
+    range.setEnd(node, Math.min(node.data.length, start + phrase.length));
+    const rect = range.getBoundingClientRect();
+    const view = book.getBoundingClientRect();
+    const clip = Number(book.dataset.clipBottom || 0);
+    return rect.bottom > view.top + 1 && rect.top < view.bottom - clip - 1 && rect.width + rect.height > 0;
+  }, phrase);
+}
+
+async function bookmarkStore(page) {
+  return page.evaluate(async () => {
+    const id = new URLSearchParams(String(location.hash || "").replace(/^#/, "")).get("doc") || localStorage.getItem("reader.lastId") || "";
+    const local = JSON.parse(localStorage.getItem("reader.bookmarks." + id) || "[]");
+    const db = await new Promise((resolve, reject) => {
+      const request = indexedDB.open("nick-reader", 1);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const doc = await new Promise((resolve, reject) => {
+      const tx = db.transaction("docs", "readonly");
+      const request = tx.objectStore("docs").get(id);
+      request.onsuccess = () => resolve(request.result || null);
+      request.onerror = () => reject(request.error);
+    });
+    db.close();
+    return {
+      id,
+      local,
+      saved: doc && Array.isArray(doc.bookmarks) ? doc.bookmarks : [],
+      stripRules: doc && doc.stripRules ? doc.stripRules : []
+    };
+  });
+}
+
+async function bookmarksSuite(browser, engine) {
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    deviceScaleFactor: 2,
+    isMobile: true,
+    hasTouch: true
+  });
+  const bucket = { console: [], pageerror: [], failed: [], remote: [] };
+  const page = await context.newPage();
+  attachGuards(page, bucket);
+  const label = engine + " bookmarks";
+  const phrase = "The lamp stayed lit while the reader kept this unique line for marker 160.";
+  const otherPhrase = "The lamp stayed lit while the reader kept this unique line for marker 040.";
+
+  await openPaste(page, LONG_TEXT);
+  await setMode(page, "scroll");
+  await selectBookPhrase(page, phrase);
+  if (await page.locator("#bookmarkSelectionBtn").isHidden()) fail(label + " bookmark action missing from the selection bar");
+  await page.evaluate(() => {
+    const button = document.getElementById("bookmarkSelectionBtn");
+    button.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    window.getSelection().removeAllRanges();
+    document.dispatchEvent(new Event("selectionchange"));
+  });
+  if (await page.locator("#selectionBar").isHidden()) fail(label + " selection bar vanished before the bookmark tap finished");
+  await page.click("#bookmarkSelectionBtn");
+  await waitReady(page);
+  await page.waitForFunction(() => {
+    const id = new URLSearchParams(String(location.hash || "").replace(/^#/, "")).get("doc") || "";
+    const local = JSON.parse(localStorage.getItem("reader.bookmarks." + id) || "[]");
+    return local.length === 1;
+  });
+
+  let stored = await bookmarkStore(page);
+  if (stored.local.length !== 1 || stored.saved.length !== 1) fail(label + " bookmark was not persisted: " + JSON.stringify(stored));
+  if (!stored.saved[0].snippet.includes("marker 160")) fail(label + " stored snippet missing: " + stored.saved[0].snippet);
+  if (!Number.isFinite(stored.saved[0].originalOffset)) fail(label + " stored bookmark missing original offset");
+  if (!stored.saved[0].createdAt) fail(label + " stored bookmark missing timestamp");
+
+  await openReaderMenu(page);
+  const menuLabel = await page.locator("#bookmarksBtn").innerText();
+  if (menuLabel !== "Bookmarks · 1") fail(label + " menu count missing: " + menuLabel);
+  await page.click("#bookmarksBtn");
+  if (await page.locator("#bookmarksSheet").isHidden()) fail(label + " bookmarks sheet did not open");
+  if (!(await page.locator("#readerMenu").isHidden())) fail(label + " menu stayed open over bookmarks");
+  const listed = await page.locator("#bookmarkList li").count();
+  if (listed !== 1) fail(label + " expected one listed bookmark, saw " + listed);
+  const row = await page.locator("#bookmarkList .bookmark-snippet").innerText();
+  if (!row.includes("marker 160") || !/Page \d+ of \d+/.test(row) || !/\d+%/.test(row)) {
+    fail(label + " bookmark row missing snippet or location: " + row);
+  }
+
+  await page.click("#bookmarkList .copy-bookmark");
+  await page.waitForFunction(() => Boolean((document.getElementById("bookmarkStatus").textContent || "").trim()));
+  const copied = await page.locator("#bookmarkStatus").innerText();
+  if (!/Copied bookmark/.test(copied) && !/unavailable/.test(copied)) fail(label + " copy did not report status: " + copied);
+  if (/Copied bookmark/.test(copied)) {
+    try {
+      const clip = await page.evaluate(() => navigator.clipboard.readText());
+      if (clip && !clip.includes("marker 160")) fail(label + " clipboard missing bookmark text: " + clip);
+    } catch {
+      // Some engines allow write but not read.
+    }
+  }
+
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await waitReady(page);
+  stored = await bookmarkStore(page);
+  if (stored.saved.length !== 1) fail(label + " reload dropped the saved bookmark");
+  await openReaderMenu(page);
+  if ((await page.locator("#bookmarksBtn").innerText()) !== "Bookmarks · 1") fail(label + " reload lost the menu count");
+  await page.click("#bookmarksBtn");
+  if (await page.locator("#bookmarkList li").count() !== 1) fail(label + " reload lost the bookmarks list");
+  await page.click("#closeBookmarksBtn");
+
+  await page.evaluate(() => {
+    const book = document.getElementById("book");
+    book.scrollTop = 0;
+    book.dispatchEvent(new Event("scroll"));
+  });
+  await delay(150);
+  await openReaderMenu(page);
+  await page.click("#bookmarksBtn");
+  await page.click("#bookmarkList .bookmark-snippet");
+  await waitReady(page);
+  if (!(await page.locator("#bookmarksSheet").isHidden())) fail(label + " jump did not close the sheet");
+  if (!(await phraseVisible(page, phrase))) fail(label + " scroll jump missed the bookmarked passage");
+
+  await setMode(page, "pages");
+  await page.evaluate(() => {
+    const book = document.getElementById("book");
+    book.scrollTop = 0;
+    book.dispatchEvent(new Event("scroll"));
+  });
+  await delay(180);
+  await waitReady(page);
+  await openReaderMenu(page);
+  await page.click("#bookmarksBtn");
+  await page.click("#bookmarkList .bookmark-snippet");
+  await waitReady(page);
+  if (!(await phraseVisible(page, phrase))) fail(label + " pages jump missed the bookmarked passage");
+
+  await clickReaderControl(page, "#largerBtn");
+  await waitReady(page);
+  await openReaderMenu(page);
+  await page.click("#bookmarksBtn");
+  await page.click("#bookmarkList .bookmark-snippet");
+  await waitReady(page);
+  if (!(await phraseVisible(page, phrase))) fail(label + " jump missed the passage after a font-size change");
+
+  await selectBookPhrase(page, otherPhrase);
+  await page.click("#bookmarkSelectionBtn");
+  await waitReady(page);
+  await page.waitForFunction(() => {
+    const id = new URLSearchParams(String(location.hash || "").replace(/^#/, "")).get("doc") || "";
+    const local = JSON.parse(localStorage.getItem("reader.bookmarks." + id) || "[]");
+    return local.length === 2;
+  });
+  await clickReaderControl(page, "#cleanBtn");
+  await page.fill("#stripInput", "PARA-MARKER-010");
+  await page.click("#addStripBtn");
+  await waitReady(page);
+  await page.click("#closeCleanBtn");
+  stored = await bookmarkStore(page);
+  if (stored.saved.length !== 2) fail(label + " clean rules dropped bookmarks: " + stored.saved.length);
+  await openReaderMenu(page);
+  await page.click("#bookmarksBtn");
+  await page.locator("#bookmarkList .bookmark-snippet").nth(1).click();
+  await waitReady(page);
+  if (!(await phraseVisible(page, phrase))) fail(label + " jump failed while a Clean rule was active");
+
+  await openReaderMenu(page);
+  await page.click("#bookmarksBtn");
+  await page.click("#copyAllBookmarksBtn");
+  await page.waitForFunction(() => /Copied all bookmarks|unavailable/.test(document.getElementById("bookmarkStatus").textContent || ""));
+  const copiedAll = await page.locator("#bookmarkStatus").innerText();
+  if (!/Copied all bookmarks/.test(copiedAll) && !/unavailable/.test(copiedAll)) {
+    fail(label + " copy all did not report status: " + copiedAll);
+  }
+  await page.locator("#bookmarkList .delete-bookmark").first().click();
+  await page.waitForFunction(() => document.querySelectorAll("#bookmarkList li").length === 1);
+  if (await page.locator("#bookmarkList li").count() !== 1) fail(label + " deleting one bookmark left the wrong count");
+  stored = await bookmarkStore(page);
+  if (stored.saved.length !== 1) fail(label + " delete did not persist");
+
+  const firstUrl = bookUrl(page);
+  await page.click("#closeBookmarksBtn");
+  await page.click("#backBtn");
+  await page.waitForSelector("#libraryScreen:not([hidden])");
+  await page.fill("#pasteBox", "BRAVO-BOOKMARKS\nA second book should start with no saved passages.");
+  await page.click("#readPasteBtn");
+  await waitReady(page);
+  await openReaderMenu(page);
+  if ((await page.locator("#bookmarksBtn").innerText()) !== "Bookmarks") fail(label + " second book inherited bookmarks");
+  await page.goto(firstUrl, { waitUntil: "domcontentloaded" });
+  await waitReady(page);
+  await openReaderMenu(page);
+  await page.click("#bookmarksBtn");
+  await page.click("#clearBookmarksBtn");
+  await page.waitForSelector("#bookmarksEmpty:not([hidden])");
+  if (!(await page.locator("#bookmarksEmpty").isVisible())) fail(label + " clear all did not empty the sheet");
+  stored = await bookmarkStore(page);
+  if (stored.saved.length !== 0 || stored.local.length !== 0) fail(label + " clear all did not persist");
+  await page.click("#closeBookmarksBtn");
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await waitReady(page);
+  stored = await bookmarkStore(page);
+  if (stored.saved.length !== 0) fail(label + " reload restored cleared bookmarks");
+
+  const header = await page.evaluate(() => document.getElementById("readerBar").getBoundingClientRect().height);
+  if (header > 76) fail(label + " header wrapped");
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
+  if (overflow) fail(label + " bookmarks layout overflowed the phone viewport");
+
+  assertClean(label, bucket);
+  await context.close();
+}
+
 async function runEngine(engine, launcher) {
   const browser = await launcher.launch({ headless: true });
   const results = [];
@@ -1472,6 +1692,7 @@ async function runEngine(engine, launcher) {
     await menuScrollSuite(browser, engine);
     await pwaSuite(browser, engine);
     await newlineCleanSuite(browser, engine);
+    await bookmarksSuite(browser, engine);
     await edgeCases(browser, engine);
   } finally {
     await browser.close();

@@ -9,10 +9,14 @@ import {
   parsePaste
 } from "/reader/parse.js";
 import {
+  bookmarksForDoc,
+  clearBookmarks,
   clearPosition,
   deleteDocument,
   loadDocument,
   newId,
+  normalizeBookmark,
+  normalizeBookmarks,
   progressPercent,
   readLastId,
   readLibrary,
@@ -20,6 +24,7 @@ import {
   readSettings,
   saveDocument,
   storageAvailable,
+  writeBookmarks,
   writeLastId,
   writeLibrary,
   writePosition,
@@ -48,12 +53,21 @@ const readerMenuChrome = document.getElementById("readerMenuChrome");
 const libraryMenuChrome = document.getElementById("libraryMenuChrome");
 const fontSizeLabel = document.getElementById("fontSizeLabel");
 const cleanSheet = document.getElementById("cleanSheet");
+const bookmarksSheet = document.getElementById("bookmarksSheet");
+const bookmarksBtn = document.getElementById("bookmarksBtn");
+const bookmarkList = document.getElementById("bookmarkList");
+const bookmarksEmpty = document.getElementById("bookmarksEmpty");
+const bookmarkStatus = document.getElementById("bookmarkStatus");
+const copyAllBookmarksBtn = document.getElementById("copyAllBookmarksBtn");
+const clearBookmarksBtn = document.getElementById("clearBookmarksBtn");
+const bookmarkFlash = document.getElementById("bookmarkFlash");
 const stripInput = document.getElementById("stripInput");
 const stripRuleList = document.getElementById("stripRuleList");
 const selectionBar = document.getElementById("selectionBar");
 const clearStripBtn = document.getElementById("clearStripBtn");
 const selectionPreview = document.getElementById("selectionPreview");
 const selectAcrossBtn = document.getElementById("selectAcrossBtn");
+const bookmarkSelectionBtn = document.getElementById("bookmarkSelectionBtn");
 
 const THEMES = ["light", "dark", "sepia"];
 const MISSING_BOOK = "That book is not saved in this browser. It may be on another device, or this browser's data was cleared.";
@@ -70,9 +84,12 @@ let pageStarts = [0];
 let stripMap = [];
 let reflowing = false;
 let cachedSelection = "";
+let cachedSelectionRange = null;
 let pagesSelectScroll = false;
 let pagesSelectAnchor = 0;
 let holdingSelectionBar = false;
+let bookmarkFlashTimer = 0;
+let jumpHighlightId = "";
 
 function setStatus(message) {
   libraryStatus.textContent = message || "";
@@ -152,6 +169,8 @@ function showLibrary(note, keepLast) {
   saveProgress();
   current = null;
   restoring = false;
+  closeSheets();
+  clearBookmarkHighlights();
   if (!keepLast) writeLastId("");
   syncDocUrl("");
   readerScreen.hidden = true;
@@ -431,6 +450,7 @@ function saveProgress() {
     originalText: current.originalText || current.text,
     originalOffset: current.originalOffset || 0,
     stripRules: [...(current.stripRules || [])],
+    bookmarks: normalizeBookmarks(current.bookmarks || []),
     updatedAt: current.updatedAt
   }).catch((error) => {
     setStatus(storageMessage(error));
@@ -538,6 +558,7 @@ async function openParsed(parsed) {
     text: parsed.text,
     originalText: parsed.text,
     stripRules: [],
+    bookmarks: [],
     charCount: parsed.text.length,
     charOffset: 0,
     originalOffset: 0,
@@ -573,6 +594,8 @@ function displayOffsetForDoc(doc) {
 
 function persistAndOpen(doc) {
   current = doc;
+  current.bookmarks = bookmarksForDoc(doc);
+  writeBookmarks(doc.id, current.bookmarks);
   renderDocText(doc);
   const offset = displayOffsetForDoc(doc);
   doc.charOffset = offset;
@@ -592,7 +615,8 @@ function persistAndOpen(doc) {
   showReader();
   applySettings();
   syncDocUrl(doc.id);
-  restoreWhenReady(offset);
+  updateBookmarksButton();
+  restoreWhenReady(offset).then(() => paintBookmarkHighlights());
 }
 
 function refreshPages() {
@@ -656,6 +680,7 @@ async function removeDocument(id, title) {
   }
   writeLibrary(readLibrary().filter((item) => item.id !== id));
   clearPosition(id);
+  clearBookmarks(id);
   if (readLastId() === id) writeLastId("");
   if (current && current.id === id) {
     current = null;
@@ -789,7 +814,10 @@ function toggleMenu(button, menu) {
   if (!open) return;
   menu.hidden = false;
   button.setAttribute("aria-expanded", "true");
-  if (menu === readerMenu) updatePageLabel();
+  if (menu === readerMenu) {
+    updatePageLabel();
+    updateBookmarksButton();
+  }
   updateMenuChrome(menu);
 }
 
@@ -822,7 +850,10 @@ document.addEventListener("click", (event) => {
   closeMenus();
 });
 document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape") closeMenus();
+  if (event.key === "Escape") {
+    closeMenus();
+    closeSheets();
+  }
 });
 document.querySelectorAll("[data-theme-choice]").forEach((button) => {
   button.addEventListener("click", () => {
@@ -845,7 +876,7 @@ modeBtn.addEventListener("click", () => {
   settings.mode = settings.mode === "pages" ? "scroll" : "pages";
   writeSettings(settings);
   applySettings();
-  if (current) restoreWhenReady(offset);
+  if (current) restoreWhenReady(offset).then(() => paintBookmarkHighlights());
 });
 function previewRule(rule) {
   const compact = stripRuleText(rule).replace(/\s+/g, " ").trim();
@@ -899,10 +930,16 @@ function renderStripRules() {
   clearStripBtn.hidden = rules.length === 0;
 }
 
+function closeSheets() {
+  if (cleanSheet) cleanSheet.hidden = true;
+  if (bookmarksSheet) bookmarksSheet.hidden = true;
+}
+
 function openCleanSheet() {
   if (!current) return;
   closeMenus();
   hideSelectionBar();
+  closeSheets();
   renderStripRules();
   stripInput.value = "";
   cleanSheet.hidden = false;
@@ -929,6 +966,7 @@ async function applyStripRulesNow(rules) {
   current.originalOffset = originalOffset;
   renderStripRules();
   await reflowKeepingAnchor(nextOffset);
+  paintBookmarkHighlights();
   await saveProgress();
 }
 
@@ -940,8 +978,43 @@ function liveSelectionText() {
   return selection.toString();
 }
 
+function offsetInBookText(node, offset) {
+  const text = textNode();
+  if (!text) return 0;
+  if (node === text) return Math.max(0, Math.min(text.data.length, offset || 0));
+  if (node === bookText) return offset > 0 ? text.data.length : 0;
+  if (bookText.contains(node)) {
+    const range = document.createRange();
+    range.selectNodeContents(bookText);
+    try {
+      range.setEnd(node, offset);
+    } catch {
+      return 0;
+    }
+    return range.toString().length;
+  }
+  return 0;
+}
+
+function liveSelectionRange() {
+  const selection = window.getSelection();
+  if (!selection || selection.isCollapsed || !selection.rangeCount) return null;
+  const range = selection.getRangeAt(0);
+  if (!bookText.contains(range.commonAncestorContainer) && range.commonAncestorContainer !== bookText) return null;
+  const start = Math.min(offsetInBookText(range.startContainer, range.startOffset), offsetInBookText(range.endContainer, range.endOffset));
+  const end = Math.max(offsetInBookText(range.startContainer, range.startOffset), offsetInBookText(range.endContainer, range.endOffset));
+  const node = textNode();
+  const text = node ? node.data.slice(start, end) : selection.toString();
+  if (!String(text || "").trim()) return null;
+  return { start, end, text };
+}
+
 function selectionText() {
   return liveSelectionText().trim() || cachedSelection;
+}
+
+function selectionRange() {
+  return liveSelectionRange() || cachedSelectionRange;
 }
 
 function hideSelectionBar() {
@@ -967,15 +1040,20 @@ async function relockPagesAfterSelection() {
 }
 
 function updateSelectionBar() {
-  if (!current || readerScreen.hidden || !cleanSheet.hidden) {
+  if (!current || readerScreen.hidden || !cleanSheet.hidden || !bookmarksSheet.hidden) {
     hideSelectionBar();
     return;
   }
-  const live = liveSelectionText().trim();
-  if (live) cachedSelection = live;
+  const liveRange = liveSelectionRange();
+  const live = liveRange ? liveRange.text.trim() : liveSelectionText().trim();
+  if (live) {
+    cachedSelection = live;
+    if (liveRange) cachedSelectionRange = liveRange;
+  }
   const text = live || (holdingSelectionBar ? cachedSelection : "");
   if (!text) {
     cachedSelection = "";
+    cachedSelectionRange = null;
     holdingSelectionBar = false;
     hideSelectionBar();
     relockPagesAfterSelection();
@@ -986,6 +1064,297 @@ function updateSelectionBar() {
   selectionBar.hidden = false;
   if (settings.mode === "pages") unlockPagesForSelection();
 }
+
+function currentBookmarks() {
+  return current ? normalizeBookmarks(current.bookmarks || []) : [];
+}
+
+function updateBookmarksButton() {
+  if (!bookmarksBtn) return;
+  const count = currentBookmarks().length;
+  bookmarksBtn.textContent = count > 0 ? "Bookmarks · " + count : "Bookmarks";
+}
+
+function displayEndForOriginal(originalEnd) {
+  if (!stripMap.length) return Math.max(0, originalEnd || 0);
+  const target = Math.max(0, originalEnd || 0);
+  for (let i = 0; i < stripMap.length; i++) {
+    if (stripMap[i] >= target) return i;
+  }
+  return stripMap.length;
+}
+
+function displayRangeForBookmark(bookmark) {
+  const start = originalOffsetToDisplay(stripMap, bookmark.originalOffset);
+  const end = Math.max(start, displayEndForOriginal(bookmark.originalEnd || bookmark.originalOffset));
+  return { start, end };
+}
+
+function pageForDisplayOffset(displayOffset) {
+  const lineTop = lineTopAtOffset(displayOffset);
+  if (settings.mode === "pages") {
+    if (!pagesSelectScroll) layoutPages();
+    const total = Math.max(1, pageStarts.length);
+    const currentPage = Math.min(total, pageIndexForContentY(lineTop) + 1);
+    return { current: currentPage, total };
+  }
+  const height = Math.max(1, pageHeight());
+  const total = Math.max(1, Math.ceil((book.scrollHeight - 1) / height));
+  const currentPage = Math.min(total, Math.max(1, Math.floor(Math.max(0, lineTop - (parseFloat(getComputedStyle(book).paddingTop) || 0)) / height) + 1));
+  return { current: currentPage, total };
+}
+
+function bookmarkLocationLabel(bookmark) {
+  if (!current) return "";
+  const display = displayRangeForBookmark(bookmark).start;
+  const page = pageForDisplayOffset(display);
+  const pct = progressPercent(display, current.charCount);
+  return "Page " + page.current + " of " + page.total + " · " + pct + "%";
+}
+
+function setBookmarkStatus(message) {
+  if (bookmarkStatus) bookmarkStatus.textContent = message || "";
+}
+
+async function persistBookmarks() {
+  if (!current) return;
+  current.bookmarks = normalizeBookmarks(current.bookmarks || []);
+  writeBookmarks(current.id, current.bookmarks);
+  updateBookmarksButton();
+  paintBookmarkHighlights();
+  await saveProgress();
+}
+
+function findBookmarkRange(range, text) {
+  const node = textNode();
+  const display = node ? node.data : (current && current.text) || "";
+  if (range && Number.isFinite(range.start) && Number.isFinite(range.end) && range.end > range.start) {
+    return { start: range.start, end: range.end, text: display.slice(range.start, range.end) || text };
+  }
+  const needle = String(text || "").trim();
+  if (!needle) return null;
+  let start = display.indexOf(needle);
+  if (start < 0) start = display.toLowerCase().indexOf(needle.toLowerCase());
+  if (start < 0) return { start: textOffsetAtTop(), end: textOffsetAtTop() + needle.length, text: needle };
+  return { start, end: start + needle.length, text: display.slice(start, start + needle.length) };
+}
+
+async function addBookmarkFromSelection(range, text) {
+  if (!current) return;
+  const found = findBookmarkRange(range, text);
+  if (!found) return;
+  const snippetSource = found.text || text;
+  const bookmark = normalizeBookmark({
+    id: newId(),
+    text: snippetSource,
+    snippet: snippetSource,
+    charOffset: found.start,
+    originalOffset: displayOffsetToOriginal(stripMap, found.start),
+    originalEnd: displayOffsetToOriginal(stripMap, Math.max(found.start, found.end - 1)) + 1,
+    length: Math.max(0, found.end - found.start),
+    createdAt: Date.now()
+  });
+  if (!bookmark) return;
+  const existing = currentBookmarks();
+  const duplicate = existing.find((item) => item.originalOffset === bookmark.originalOffset && item.snippet === bookmark.snippet);
+  current.bookmarks = duplicate ? existing : existing.concat(bookmark);
+  await persistBookmarks();
+}
+
+function renderBookmarks() {
+  const bookmarks = currentBookmarks();
+  bookmarkList.replaceChildren();
+  bookmarksEmpty.hidden = bookmarks.length > 0;
+  copyAllBookmarksBtn.hidden = bookmarks.length === 0;
+  clearBookmarksBtn.hidden = bookmarks.length === 0;
+  for (const bookmark of bookmarks) {
+    const item = document.createElement("li");
+    item.dataset.bookmarkId = bookmark.id;
+    const jump = document.createElement("button");
+    jump.type = "button";
+    jump.className = "bookmark-snippet";
+    jump.dataset.jumpBookmark = bookmark.id;
+    const snippet = document.createElement("span");
+    snippet.textContent = bookmark.snippet;
+    const meta = document.createElement("span");
+    meta.className = "bookmark-meta";
+    meta.textContent = bookmarkLocationLabel(bookmark);
+    jump.append(snippet, meta);
+    const copy = document.createElement("button");
+    copy.type = "button";
+    copy.className = "copy-bookmark";
+    copy.dataset.copyBookmark = bookmark.id;
+    copy.setAttribute("aria-label", "Copy bookmark");
+    copy.textContent = "Copy";
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "delete-bookmark";
+    remove.dataset.deleteBookmark = bookmark.id;
+    remove.setAttribute("aria-label", "Delete bookmark");
+    remove.textContent = "×";
+    item.append(jump, copy, remove);
+    bookmarkList.append(item);
+  }
+  updateBookmarksButton();
+}
+
+function openBookmarksSheet() {
+  if (!current) return;
+  closeMenus();
+  hideSelectionBar();
+  closeSheets();
+  setBookmarkStatus("");
+  renderBookmarks();
+  bookmarksSheet.hidden = false;
+}
+
+function bookmarkCopyText(bookmark) {
+  return bookmark.text || bookmark.snippet;
+}
+
+async function copyText(text) {
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // Fall through to a selectable copy path.
+  }
+  return false;
+}
+
+function clearBookmarkHighlights() {
+  jumpHighlightId = "";
+  if (bookmarkFlash) {
+    bookmarkFlash.replaceChildren();
+    bookmarkFlash.hidden = true;
+  }
+  if (globalThis.CSS && CSS.highlights) {
+    CSS.highlights.delete("reader-bookmark");
+    CSS.highlights.delete("reader-bookmark-jump");
+  }
+  clearTimeout(bookmarkFlashTimer);
+}
+
+function rangeAtDisplay(start, end) {
+  const node = textNode();
+  if (!node || !node.data.length) return null;
+  const from = Math.max(0, Math.min(node.data.length, start || 0));
+  const to = Math.max(from, Math.min(node.data.length, end || from));
+  if (to <= from) return null;
+  const range = document.createRange();
+  range.setStart(node, from);
+  range.setEnd(node, to);
+  return range;
+}
+
+function paintBookmarkHighlights() {
+  if (!current || readerScreen.hidden) {
+    clearBookmarkHighlights();
+    return;
+  }
+  const ranges = [];
+  let jumpRange = null;
+  for (const bookmark of currentBookmarks()) {
+    const span = displayRangeForBookmark(bookmark);
+    const range = rangeAtDisplay(span.start, Math.max(span.start + 1, span.end));
+    if (!range) continue;
+    ranges.push(range);
+    if (bookmark.id === jumpHighlightId) jumpRange = range;
+  }
+  if (globalThis.CSS && CSS.highlights && typeof Highlight === "function") {
+    if (ranges.length) CSS.highlights.set("reader-bookmark", new Highlight(...ranges));
+    else CSS.highlights.delete("reader-bookmark");
+    if (jumpRange) CSS.highlights.set("reader-bookmark-jump", new Highlight(jumpRange));
+    else CSS.highlights.delete("reader-bookmark-jump");
+  }
+}
+
+function flashBookmarkRange(start, end) {
+  if (!bookmarkFlash) return;
+  const range = rangeAtDisplay(start, Math.max(start + 1, end));
+  bookmarkFlash.replaceChildren();
+  if (!range) {
+    bookmarkFlash.hidden = true;
+    return;
+  }
+  const shell = bookShell.getBoundingClientRect();
+  for (const rect of range.getClientRects()) {
+    if (rect.width < 1 && rect.height < 1) continue;
+    const mark = document.createElement("span");
+    mark.className = "bookmark-flash-rect";
+    mark.style.left = (rect.left - shell.left) + "px";
+    mark.style.top = (rect.top - shell.top) + "px";
+    mark.style.width = Math.max(2, rect.width) + "px";
+    mark.style.height = Math.max(2, rect.height) + "px";
+    bookmarkFlash.append(mark);
+  }
+  bookmarkFlash.hidden = bookmarkFlash.childElementCount === 0;
+  clearTimeout(bookmarkFlashTimer);
+  bookmarkFlashTimer = setTimeout(() => {
+    bookmarkFlash.replaceChildren();
+    bookmarkFlash.hidden = true;
+    jumpHighlightId = "";
+    paintBookmarkHighlights();
+  }, 1400);
+}
+
+async function jumpToBookmark(id) {
+  if (!current) return;
+  const bookmark = currentBookmarks().find((item) => item.id === id);
+  if (!bookmark) return;
+  closeSheets();
+  closeMenus();
+  const span = displayRangeForBookmark(bookmark);
+  userMoved = true;
+  jumpHighlightId = bookmark.id;
+  readerScreen.dataset.bookmark = bookmark.id;
+  await restoreWhenReady(span.start);
+  if (!current) return;
+  showAnchorAtTop(span.start);
+  paintBookmarkHighlights();
+  flashBookmarkRange(span.start, Math.max(span.start + 1, span.end));
+  saveProgress();
+}
+
+bookmarksBtn.addEventListener("click", openBookmarksSheet);
+document.getElementById("closeBookmarksBtn").addEventListener("click", () => {
+  bookmarksSheet.hidden = true;
+});
+copyAllBookmarksBtn.addEventListener("click", async () => {
+  const bookmarks = currentBookmarks();
+  if (!bookmarks.length) return;
+  const text = bookmarks.map((bookmark) => bookmarkCopyText(bookmark)).join("\n\n");
+  const copied = await copyText(text);
+  setBookmarkStatus(copied ? "Copied all bookmarks." : "Copy is unavailable in this browser.");
+});
+clearBookmarksBtn.addEventListener("click", async () => {
+  if (!current) return;
+  current.bookmarks = [];
+  setBookmarkStatus("");
+  renderBookmarks();
+  await persistBookmarks();
+});
+bookmarkList.addEventListener("click", async (event) => {
+  const copyBtn = event.target.closest("button[data-copy-bookmark]");
+  if (copyBtn) {
+    const bookmark = currentBookmarks().find((item) => item.id === copyBtn.dataset.copyBookmark);
+    if (!bookmark) return;
+    const copied = await copyText(bookmarkCopyText(bookmark));
+    setBookmarkStatus(copied ? "Copied bookmark." : "Copy is unavailable in this browser.");
+    return;
+  }
+  const deleteBtn = event.target.closest("button[data-delete-bookmark]");
+  if (deleteBtn && current) {
+    current.bookmarks = currentBookmarks().filter((item) => item.id !== deleteBtn.dataset.deleteBookmark);
+    renderBookmarks();
+    await persistBookmarks();
+    return;
+  }
+  const jumpBtn = event.target.closest("button[data-jump-bookmark]");
+  if (jumpBtn) await jumpToBookmark(jumpBtn.dataset.jumpBookmark);
+});
 
 document.getElementById("cleanBtn").addEventListener("click", openCleanSheet);
 document.getElementById("closeCleanBtn").addEventListener("click", () => {
@@ -1037,13 +1406,27 @@ const selectionBeforeBtn = document.getElementById("selectionBeforeBtn");
 const selectionAfterBtn = document.getElementById("selectionAfterBtn");
 selectionBeforeBtn.classList.add("chip");
 selectionAfterBtn.classList.add("chip");
-for (const button of [document.getElementById("removeSelectionBtn"), document.getElementById("dismissSelectionBtn"), selectAcrossBtn, selectionBeforeBtn, selectionAfterBtn]) {
+for (const button of [bookmarkSelectionBtn, document.getElementById("removeSelectionBtn"), document.getElementById("dismissSelectionBtn"), selectAcrossBtn, selectionBeforeBtn, selectionAfterBtn]) {
   button.addEventListener("pointerdown", keepSelectionOnPress);
   button.addEventListener("mousedown", keepSelectionOnPress);
 }
+bookmarkSelectionBtn.addEventListener("click", async () => {
+  const range = selectionRange();
+  const text = (range && range.text ? range.text : selectionText()).trim();
+  cachedSelection = "";
+  cachedSelectionRange = null;
+  holdingSelectionBar = false;
+  hideSelectionBar();
+  const selection = window.getSelection();
+  if (selection) selection.removeAllRanges();
+  if (!text || !current) return;
+  await addBookmarkFromSelection(range, text);
+  await relockPagesAfterSelection();
+});
 document.getElementById("removeSelectionBtn").addEventListener("click", async () => {
   const text = selectionText().trim();
   cachedSelection = "";
+  cachedSelectionRange = null;
   holdingSelectionBar = false;
   hideSelectionBar();
   const selection = window.getSelection();
@@ -1068,6 +1451,7 @@ selectionAfterBtn.addEventListener("click", () => {
 });
 document.getElementById("dismissSelectionBtn").addEventListener("click", async () => {
   cachedSelection = "";
+  cachedSelectionRange = null;
   holdingSelectionBar = false;
   const selection = window.getSelection();
   if (selection) selection.removeAllRanges();
@@ -1091,7 +1475,7 @@ document.addEventListener("visibilitychange", () => {
 });
 window.addEventListener("pageshow", (event) => {
   if (!event.persisted || !current) return;
-  restoreWhenReady(savedOffset(current));
+  restoreWhenReady(savedOffset(current)).then(() => paintBookmarkHighlights());
 });
 function anchorOffset() {
   if (!current) return 0;
@@ -1145,6 +1529,7 @@ async function reflowKeepingAnchor(offset) {
   if (!current) return;
   showAnchorAtTop(anchor);
   saveProgress();
+  paintBookmarkHighlights();
   reflowing = false;
 }
 
@@ -1185,7 +1570,7 @@ book.addEventListener("pointerdown", (event) => {
   tapStart = { x: event.clientX, y: event.clientY };
 });
 book.addEventListener("pointerup", (event) => {
-  if (!tapStart || settings.mode !== "pages" || !readerMenu.hidden || !cleanSheet.hidden) {
+  if (!tapStart || settings.mode !== "pages" || !readerMenu.hidden || !cleanSheet.hidden || !bookmarksSheet.hidden) {
     tapStart = null;
     return;
   }

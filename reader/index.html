@@ -77,6 +77,7 @@
       <p class="menu-label">View</p>
       <button type="button" id="modeBtn">Scroll</button>
       <button type="button" id="cleanBtn">Clean</button>
+      <button type="button" id="bookmarksBtn">Bookmarks</button>
       <button type="button" id="copyLinkBtn">Copy link</button>
       <div class="menu-row">
         <button type="button" id="prevBtn">Prev</button>
@@ -92,6 +93,7 @@
     </div>
     <div id="selectionBar" hidden>
       <p id="selectionPreview"></p>
+      <button type="button" class="primary" id="bookmarkSelectionBtn">Bookmark</button>
       <button type="button" class="primary" id="removeSelectionBtn">Remove from this book</button>
       <button type="button" id="selectionBeforeBtn" aria-pressed="false">Before ↵</button>
       <button type="button" id="selectionAfterBtn" aria-pressed="false">After ↵</button>
@@ -102,6 +104,7 @@
       <div id="book" tabindex="0">
         <pre id="bookText"></pre>
       </div>
+      <div id="bookmarkFlash" hidden aria-hidden="true"></div>
     </div>
     <div id="cleanSheet" hidden>
       <div class="clean-card">
@@ -116,6 +119,20 @@
           <button type="button" class="primary" id="addStripBtn">Add</button>
           <button type="button" id="clearStripBtn" hidden>Clear all</button>
           <button type="button" id="closeCleanBtn">Close</button>
+        </div>
+      </div>
+    </div>
+    <div id="bookmarksSheet" hidden>
+      <div class="clean-card">
+        <h2>Bookmarks</h2>
+        <p class="clean-help">Saved passages for this book stay on this phone. Tap one to jump back to that spot.</p>
+        <p class="empty" id="bookmarksEmpty">No bookmarks yet. Highlight a passage and tap Bookmark.</p>
+        <ul class="bookmark-list" id="bookmarkList"></ul>
+        <p class="status" id="bookmarkStatus" role="status" aria-live="polite"></p>
+        <div class="row">
+          <button type="button" id="copyAllBookmarksBtn">Copy all</button>
+          <button type="button" id="clearBookmarksBtn" hidden>Clear all</button>
+          <button type="button" id="closeBookmarksBtn">Close</button>
         </div>
       </div>
     </div>
