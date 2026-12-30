@@ -3975,7 +3975,9 @@ test("reader stays local, phone-sized, and remembers a library", async function 
   assert.equal(fixturePdf.subarray(0, 5).toString(), "%PDF-");
   assert.equal((fixturePdf.toString("latin1").match(/PAGE-MARKER-\d+/g) || []).length, 55);
   assert.ok(read("test/reader.e2e.mjs").includes("reader-long.pdf"));
-  assert.ok(read("reader/sw.js").includes('reader-v7'));
+  assert.ok(read("reader/sw.js").includes('reader-v8'));
+  assert.ok(html.includes('id="readerMenuTrack"'));
+  assert.ok(html.includes("More below"));
   assert.ok(html.includes('id="pageLabel"'));
   assert.ok(html.includes('id="selectionPreview"'));
   assert.ok(html.includes('id="selectAcrossBtn"'));
