@@ -42,10 +42,11 @@ const libraryMoreBtn = document.getElementById("libraryMoreBtn");
 const readerMenu = document.getElementById("readerMenu");
 const libraryMenu = document.getElementById("libraryMenu");
 const fontSizeLabel = document.getElementById("fontSizeLabel");
-const prevPageBtn = document.getElementById("prevPageBtn");
-const nextPageBtn = document.getElementById("nextPageBtn");
 const cleanSheet = document.getElementById("cleanSheet");
-const stripBox = document.getElementById("stripBox");
+const stripInput = document.getElementById("stripInput");
+const stripRuleList = document.getElementById("stripRuleList");
+const selectionBar = document.getElementById("selectionBar");
+const clearStripBtn = document.getElementById("clearStripBtn");
 
 const THEMES = ["light", "dark", "sepia"];
 const MISSING_BOOK = "That book is not saved in this browser. It may be on another device, or this browser's data was cleared.";
@@ -76,10 +77,7 @@ function applySettings() {
   document.querySelectorAll("[data-theme-choice]").forEach((button) => {
     button.setAttribute("aria-pressed", button.dataset.themeChoice === settings.theme ? "true" : "false");
   });
-  const paging = settings.mode === "pages";
-  prevPageBtn.hidden = !paging;
-  nextPageBtn.hidden = !paging;
-  if (!paging) layoutPages();
+  if (settings.mode !== "pages") layoutPages();
 }
 
 function libraryEntry(doc) {
@@ -731,15 +729,35 @@ modeBtn.addEventListener("click", () => {
   applySettings();
   if (current) restoreWhenReady(offset);
 });
+function renderStripRules() {
+  const rules = current ? current.stripRules || [] : [];
+  stripRuleList.replaceChildren();
+  for (const [index, rule] of rules.entries()) {
+    const item = document.createElement("li");
+    const label = document.createElement("span");
+    label.textContent = rule;
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.dataset.ruleIndex = String(index);
+    remove.setAttribute("aria-label", "Remove rule");
+    remove.textContent = "×";
+    item.append(label, remove);
+    stripRuleList.append(item);
+  }
+  clearStripBtn.hidden = rules.length === 0;
+}
+
 function openCleanSheet() {
   if (!current) return;
   closeMenus();
-  stripBox.value = (current.stripRules || []).join("\n");
+  hideSelectionBar();
+  renderStripRules();
+  stripInput.value = "";
   cleanSheet.hidden = false;
-  stripBox.focus();
+  stripInput.focus();
 }
 
-async function applyStripFromSheet(rules) {
+async function applyStripRulesToBook(rules) {
   if (!current) return;
   const displayOffset = textOffsetAtTop();
   const originalOffset = displayOffsetToOriginal(stripMap, displayOffset);
@@ -749,25 +767,67 @@ async function applyStripFromSheet(rules) {
   const nextOffset = originalOffsetToDisplay(stripMap, originalOffset);
   current.charOffset = nextOffset;
   current.originalOffset = originalOffset;
-  cleanSheet.hidden = true;
+  renderStripRules();
   await reflowKeepingAnchor(nextOffset);
+}
+
+function selectionText() {
+  const selection = window.getSelection();
+  if (!selection || selection.isCollapsed || !selection.rangeCount) return "";
+  const range = selection.getRangeAt(0);
+  if (!bookText.contains(range.commonAncestorContainer) && range.commonAncestorContainer !== bookText) return "";
+  return selection.toString();
+}
+
+function hideSelectionBar() {
+  selectionBar.hidden = true;
+}
+
+function updateSelectionBar() {
+  if (!current || readerScreen.hidden || !cleanSheet.hidden) {
+    hideSelectionBar();
+    return;
+  }
+  const text = selectionText().trim();
+  selectionBar.hidden = !text;
 }
 
 document.getElementById("cleanBtn").addEventListener("click", openCleanSheet);
 document.getElementById("closeCleanBtn").addEventListener("click", () => {
   cleanSheet.hidden = true;
 });
-document.getElementById("applyStripBtn").addEventListener("click", () => {
-  applyStripFromSheet(stripBox.value);
+document.getElementById("addStripBtn").addEventListener("click", () => {
+  if (!current) return;
+  const next = stripInput.value;
+  stripInput.value = "";
+  applyStripRulesToBook([...(current.stripRules || []), next]);
 });
-document.getElementById("clearStripBtn").addEventListener("click", () => {
-  stripBox.value = "";
-  applyStripFromSheet([]);
+clearStripBtn.addEventListener("click", () => {
+  applyStripRulesToBook([]);
 });
+stripRuleList.addEventListener("click", (event) => {
+  const button = event.target.closest("button[data-rule-index]");
+  if (!button || !current) return;
+  const index = Number(button.dataset.ruleIndex);
+  const next = (current.stripRules || []).filter((_, ruleIndex) => ruleIndex !== index);
+  applyStripRulesToBook(next);
+});
+document.getElementById("removeSelectionBtn").addEventListener("click", async () => {
+  const text = selectionText().trim();
+  hideSelectionBar();
+  const selection = window.getSelection();
+  if (selection) selection.removeAllRanges();
+  if (!text || !current) return;
+  await applyStripRulesToBook([...(current.stripRules || []), text]);
+});
+document.getElementById("dismissSelectionBtn").addEventListener("click", () => {
+  const selection = window.getSelection();
+  if (selection) selection.removeAllRanges();
+  hideSelectionBar();
+});
+document.addEventListener("selectionchange", updateSelectionBar);
 document.getElementById("prevBtn").addEventListener("click", () => turnPage(-1));
 document.getElementById("nextBtn").addEventListener("click", () => turnPage(1));
-prevPageBtn.addEventListener("click", () => turnPage(-1));
-nextPageBtn.addEventListener("click", () => turnPage(1));
 
 book.addEventListener("scroll", scheduleSave, { passive: true });
 book.addEventListener("scrollend", saveProgress);
@@ -847,17 +907,45 @@ if (typeof ResizeObserver === "function") {
   observer.observe(book);
 }
 
+function selectionIsActive() {
+  const selection = window.getSelection();
+  return Boolean(selection && selection.toString().trim());
+}
+
 let touchX = 0;
+let touchY = 0;
+let tapStart = null;
 const bookShell = document.getElementById("bookShell");
 bookShell.addEventListener("touchstart", (event) => {
   touchX = event.changedTouches[0].clientX;
+  touchY = event.changedTouches[0].clientY;
 }, { passive: true });
 bookShell.addEventListener("touchend", (event) => {
-  if (settings.mode !== "pages" || !readerMenu.hidden) return;
-  const dx = event.changedTouches[0].clientX - touchX;
-  if (Math.abs(dx) < 40) return;
+  if (settings.mode !== "pages" || !readerMenu.hidden || selectionIsActive()) return;
+  const touch = event.changedTouches[0];
+  const dx = touch.clientX - touchX;
+  const dy = touch.clientY - touchY;
+  if (Math.abs(dx) < 40 || Math.abs(dx) < Math.abs(dy)) return;
   turnPage(dx < 0 ? 1 : -1);
 }, { passive: true });
+
+book.addEventListener("pointerdown", (event) => {
+  tapStart = { x: event.clientX, y: event.clientY };
+});
+book.addEventListener("pointerup", (event) => {
+  if (!tapStart || settings.mode !== "pages" || !readerMenu.hidden || !cleanSheet.hidden) {
+    tapStart = null;
+    return;
+  }
+  const dx = event.clientX - tapStart.x;
+  const dy = event.clientY - tapStart.y;
+  tapStart = null;
+  if (Math.hypot(dx, dy) > 12 || selectionIsActive()) return;
+  const rect = book.getBoundingClientRect();
+  const x = event.clientX - rect.left;
+  if (x <= rect.width * 0.28) turnPage(-1);
+  else if (x >= rect.width * 0.72) turnPage(1);
+});
 
 window.addEventListener("keydown", (event) => {
   if (!current || readerScreen.hidden) return;
