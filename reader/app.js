@@ -45,6 +45,7 @@ let restoreUntil = 0;
 let userMoved = false;
 let turnLock = 0;
 let fileOpenSeq = 0;
+let pageStarts = [0];
 
 function setStatus(message) {
   libraryStatus.textContent = message || "";
@@ -59,6 +60,7 @@ function applySettings() {
   const paging = settings.mode === "pages";
   prevPageBtn.hidden = !paging;
   nextPageBtn.hidden = !paging;
+  if (!paging) layoutPages();
 }
 
 function libraryEntry(doc) {
@@ -199,12 +201,99 @@ function maxScroll() {
   return Math.max(0, book.scrollHeight - pageHeight());
 }
 
-function snapToPage(scrollTop, nearest) {
-  const height = pageHeight();
-  const max = maxScroll();
-  if (scrollTop >= max - 2) return max;
-  const page = nearest ? Math.round(scrollTop / height) : Math.floor((scrollTop + 1) / height);
-  return Math.min(max, Math.max(0, page * height));
+function contentY(rect, bookRect) {
+  return rect.top - bookRect.top + book.scrollTop;
+}
+
+function measureLines() {
+  const range = document.createRange();
+  range.selectNodeContents(bookText);
+  const bookRect = book.getBoundingClientRect();
+  const lines = [];
+  for (const rect of range.getClientRects()) {
+    if (rect.height < 1) continue;
+    const top = contentY(rect, bookRect);
+    const bottom = top + rect.height;
+    const last = lines[lines.length - 1];
+    if (last && Math.abs(last.top - top) < 0.6) {
+      last.bottom = Math.max(last.bottom, bottom);
+    } else {
+      lines.push({ top, bottom });
+    }
+  }
+  return lines;
+}
+
+function layoutPages() {
+  if (settings.mode !== "pages") {
+    pageStarts = [0];
+    book.style.removeProperty("--page-clip-bottom");
+    book.dataset.clipBottom = "0";
+    return;
+  }
+  const lines = measureLines();
+  const view = pageHeight();
+  const starts = [0];
+  let start = 0;
+  let index = 0;
+  while (index < lines.length) {
+    while (index < lines.length && lines[index].bottom <= start + 0.5) index += 1;
+    if (index >= lines.length) break;
+    let next = index;
+    while (
+      next < lines.length &&
+      lines[next].top >= start - 0.6 &&
+      lines[next].bottom <= start + view + 0.6
+    ) {
+      next += 1;
+    }
+    if (next === index) next = index + 1;
+    if (next >= lines.length) break;
+    const nextStart = Math.max(start + 1, lines[next].top);
+    starts.push(nextStart);
+    start = nextStart;
+    index = next;
+  }
+  pageStarts = starts;
+  applyPageClip();
+}
+
+function pageIndexForScroll(scrollTop) {
+  let index = 0;
+  for (let i = 0; i < pageStarts.length; i++) {
+    if (pageStarts[i] <= scrollTop + 1) index = i;
+    else break;
+  }
+  return index;
+}
+
+function applyPageClip() {
+  if (settings.mode !== "pages") {
+    book.style.removeProperty("--page-clip-bottom");
+    book.dataset.clipBottom = "0";
+    return;
+  }
+  const index = pageIndexForScroll(book.scrollTop);
+  const start = pageStarts[index] || 0;
+  const next = pageStarts[index + 1];
+  const visible = next == null ? pageHeight() : Math.max(1, next - start);
+  const clip = Math.max(0, pageHeight() - visible);
+  book.style.setProperty("--page-clip-bottom", clip + "px");
+  book.dataset.clipBottom = String(clip);
+}
+
+function snapToPage(scrollTop) {
+  if (settings.mode !== "pages" || pageStarts.length === 0) return scrollTop;
+  return pageStarts[pageIndexForScroll(scrollTop)] || 0;
+}
+
+function pageIndexForContentY(y) {
+  let index = 0;
+  for (let i = 0; i < pageStarts.length; i++) {
+    if (pageStarts[i] <= y + 1) index = i;
+    else break;
+  }
+  return index;
 }
 
 function applyScrollForOffset(charOffset) {
@@ -215,10 +304,18 @@ function applyScrollForOffset(charOffset) {
   const bookRect = book.getBoundingClientRect();
   const markerRect = marker.getBoundingClientRect();
   const pad = parseFloat(getComputedStyle(book).paddingTop) || 0;
+  const lineTop = markerRect.top - bookRect.top + book.scrollTop;
+  if (settings.mode === "pages") {
+    marker.remove();
+    bookText.normalize();
+    layoutPages();
+    book.scrollTop = pageStarts[pageIndexForContentY(lineTop)] || 0;
+    applyPageClip();
+    return;
+  }
   book.scrollTop += markerRect.top - (bookRect.top + pad);
   marker.remove();
   bookText.normalize();
-  if (settings.mode === "pages") book.scrollTop = snapToPage(book.scrollTop, true);
 }
 
 function updateProgress(charOffset) {
@@ -256,7 +353,11 @@ function storageMessage(error) {
 
 function saveProgress() {
   if (!current || restoring) return;
-  if (settings.mode === "pages") book.scrollTop = snapToPage(book.scrollTop);
+  if (settings.mode === "pages") {
+    layoutPages();
+    book.scrollTop = snapToPage(book.scrollTop);
+    applyPageClip();
+  }
   updateProgress(textOffsetAtTop());
   current.updatedAt = Date.now();
   persistLibrary();
@@ -276,7 +377,11 @@ function saveProgress() {
 function scheduleSave() {
   if (restoring || !current) return;
   userMoved = true;
-  if (settings.mode === "pages") book.scrollTop = snapToPage(book.scrollTop);
+  if (settings.mode === "pages") {
+    layoutPages();
+    book.scrollTop = snapToPage(book.scrollTop);
+    applyPageClip();
+  }
   updateProgress(textOffsetAtTop());
   persistLibrary();
   clearTimeout(saveTimer);
@@ -398,6 +503,18 @@ function persistAndOpen(doc) {
   restoreWhenReady(offset);
 }
 
+function refreshPages() {
+  if (!current || settings.mode !== "pages") {
+    layoutPages();
+    return;
+  }
+  const offset = current.charOffset || 0;
+  layoutPages();
+  book.scrollTop = snapToPage(book.scrollTop);
+  applyPageClip();
+  if (!userMoved) applyScrollForOffset(offset);
+}
+
 async function openDocument(id, missingNote) {
   setStatus("");
   let doc = null;
@@ -457,9 +574,11 @@ function turnPage(direction) {
   if (now - turnLock < 180) return;
   turnLock = now;
   if (settings.mode === "pages") {
-    const height = pageHeight();
-    const currentPage = Math.round(book.scrollTop / height);
-    book.scrollTop = Math.min(maxScroll(), Math.max(0, (currentPage + direction) * height));
+    layoutPages();
+    const currentPage = pageIndexForScroll(book.scrollTop);
+    const nextPage = Math.min(pageStarts.length - 1, Math.max(0, currentPage + direction));
+    book.scrollTop = pageStarts[nextPage] || 0;
+    applyPageClip();
   } else {
     const delta = Math.max(120, pageHeight() - 24) * direction;
     book.scrollTop = Math.min(maxScroll(), Math.max(0, book.scrollTop + delta));
@@ -541,10 +660,20 @@ window.addEventListener("pageshow", (event) => {
   if (!event.persisted || !current) return;
   restoreWhenReady(savedOffset(current));
 });
-window.addEventListener("resize", reapplyRestoreIfNeeded);
-window.addEventListener("orientationchange", reapplyRestoreIfNeeded);
+function onViewportChange() {
+  if (!current) return;
+  if (settings.mode === "pages") {
+    const offset = userMoved ? textOffsetAtTop() : (restoreOffsetTarget || current.charOffset || 0);
+    layoutPages();
+    applyScrollForOffset(offset);
+    return;
+  }
+  reapplyRestoreIfNeeded();
+}
+window.addEventListener("resize", onViewportChange);
+window.addEventListener("orientationchange", onViewportChange);
 if (typeof ResizeObserver === "function") {
-  const observer = new ResizeObserver(() => reapplyRestoreIfNeeded());
+  const observer = new ResizeObserver(() => onViewportChange());
   observer.observe(book);
 }
 
