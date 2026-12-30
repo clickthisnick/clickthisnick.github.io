@@ -1,4 +1,4 @@
-const CACHE = "reader-v8";
+const CACHE = "reader-v9";
 const PRECACHE = [
   "/reader/",
   "/reader/index.html",
@@ -8,8 +8,13 @@ const PRECACHE = [
   "/reader/store.js",
   "/reader/pwa.js",
   "/reader/manifest.webmanifest",
+  "/reader/icons/icon-192.png",
+  "/reader/icons/icon-512.png",
+  "/reader/icons/icon-512-maskable.png",
+  "/reader/icons/apple-touch-icon.png",
   "/reader/pdfjs/pdf.min.js",
   "/reader/pdfjs/pdf.worker.min.js",
+  "/reader/pdfjs/LICENSE",
   "/fonts/body-gothic-400.woff2",
   "/fonts/body-gothic-700.woff2",
   "/fonts/title-slab-400.woff2"
@@ -34,18 +39,21 @@ self.addEventListener("fetch", (event) => {
   event.respondWith(
     caches.open(CACHE).then(async (cache) => {
       const cached = await cache.match(event.request, { ignoreSearch: true });
-      try {
-        const fresh = await fetch(event.request);
-        if (fresh && fresh.ok) cache.put(event.request, fresh.clone());
-        return fresh;
-      } catch (error) {
-        if (cached) return cached;
-        if (event.request.mode === "navigate") {
-          const fallback = (await cache.match("/reader/index.html")) || (await cache.match("/reader/"));
-          if (fallback) return fallback;
-        }
-        throw error;
+      const fresh = fetch(event.request).then((response) => {
+        if (response && response.ok) cache.put(event.request, response.clone());
+        return response;
+      }).catch(() => null);
+      if (cached) {
+        fresh.catch(() => {});
+        return cached;
       }
+      const response = await fresh;
+      if (response) return response;
+      if (event.request.mode === "navigate") {
+        const fallback = (await cache.match("/reader/index.html")) || (await cache.match("/reader/"));
+        if (fallback) return fallback;
+      }
+      throw new Error("Offline and not cached");
     })
   );
 });

@@ -77,10 +77,14 @@ function setStatus(message) {
   libraryStatus.textContent = message || "";
 }
 
+const THEME_COLORS = { light: "#ffffff", dark: "#111111", sepia: "#f4ecd8" };
+
 function applySettings() {
   document.body.dataset.theme = settings.theme;
   readerScreen.dataset.theme = settings.theme;
   readerScreen.dataset.mode = settings.mode;
+  const themeColor = document.querySelector('meta[name="theme-color"]');
+  if (themeColor) themeColor.setAttribute("content", THEME_COLORS[settings.theme] || THEME_COLORS.light);
   readerScreen.style.setProperty("--reader-size", settings.fontSize + "px");
   fontSizeLabel.textContent = String(settings.fontSize);
   modeBtn.textContent = settings.mode === "pages" ? "Pages" : "Scroll";
@@ -153,11 +157,13 @@ function showLibrary(note, keepLast) {
   libraryScreen.hidden = false;
   renderLibrary();
   setStatus(note || "");
+  releaseWakeLock();
 }
 
 function showReader() {
   libraryScreen.hidden = true;
   readerScreen.hidden = false;
+  syncWakeLock();
 }
 
 function textNode() {
@@ -538,6 +544,7 @@ async function openParsed(parsed) {
   };
   try {
     await saveDocument(doc);
+    requestPersistentStorage();
   } catch (error) {
     setStatus(storageMessage(error) + " You can still read it until this page is closed.");
   }
@@ -619,6 +626,10 @@ async function openDocument(id, missingNote) {
 }
 
 async function bootFromUrl() {
+  if (new URLSearchParams(location.search).get("library") === "1") {
+    showLibrary();
+    return;
+  }
   const hashed = docIdFromHash();
   if (hashed) {
     await openDocument(hashed, MISSING_BOOK);
@@ -681,9 +692,7 @@ document.getElementById("readPasteBtn").addEventListener("click", async () => {
   }
 });
 
-fileInput.addEventListener("change", async () => {
-  const file = fileInput.files && fileInput.files[0];
-  fileInput.value = "";
+async function openBookFile(file) {
   if (!file) return;
   const seq = ++fileOpenSeq;
   try {
@@ -697,7 +706,21 @@ fileInput.addEventListener("change", async () => {
     if (seq !== fileOpenSeq) return;
     setStatus(error.message || "Could not open that file.");
   }
+}
+
+fileInput.addEventListener("change", async () => {
+  const file = fileInput.files && fileInput.files[0];
+  fileInput.value = "";
+  await openBookFile(file);
 });
+
+if ("launchQueue" in window && window.launchQueue && window.launchQueue.setConsumer) {
+  window.launchQueue.setConsumer(async (params) => {
+    if (!params || !params.files || !params.files.length) return;
+    const file = await params.files[0].getFile();
+    await openBookFile(file);
+  });
+}
 
 document.getElementById("backBtn").addEventListener("click", () => showLibrary());
 document.getElementById("smallerBtn").addEventListener("click", () => {
@@ -1141,6 +1164,120 @@ if (!storageAvailable()) {
   setStatus("This browser is not saving library data. You can still read, but books may disappear when the page closes.");
 }
 
+let deferredInstall = null;
+let wakeLock = null;
+const installSheet = document.getElementById("installSheet");
+
+function isStandalone() {
+  return window.navigator.standalone === true || window.matchMedia("(display-mode: standalone)").matches;
+}
+
+function wakeLockSupported() {
+  return Boolean(navigator.wakeLock && navigator.wakeLock.request);
+}
+
+function renderInstallControls() {
+  const standalone = isStandalone();
+  document.querySelectorAll("[data-install-btn]").forEach((button) => {
+    button.textContent = standalone ? "Installed as app" : (deferredInstall ? "Install app" : "Add to Home Screen");
+  });
+  document.querySelectorAll("[data-wake-btn]").forEach((button) => {
+    if (!wakeLockSupported()) {
+      button.textContent = "Keep screen awake · unavailable";
+      button.disabled = true;
+      return;
+    }
+    button.disabled = false;
+    button.textContent = settings.keepAwake ? "Keep screen awake · on" : "Keep screen awake";
+    button.setAttribute("aria-pressed", settings.keepAwake ? "true" : "false");
+  });
+}
+
+async function releaseWakeLock() {
+  if (!wakeLock) return;
+  try {
+    await wakeLock.release();
+  } catch {
+    // The lock may already be gone after the page hid.
+  }
+  wakeLock = null;
+}
+
+async function syncWakeLock() {
+  if (!settings.keepAwake || !wakeLockSupported() || readerScreen.hidden || document.hidden) {
+    await releaseWakeLock();
+    return;
+  }
+  if (wakeLock) return;
+  try {
+    wakeLock = await navigator.wakeLock.request("screen");
+    wakeLock.addEventListener("release", () => {
+      wakeLock = null;
+    });
+  } catch {
+    wakeLock = null;
+  }
+}
+
+function requestPersistentStorage() {
+  if (navigator.storage && navigator.storage.persist) {
+    navigator.storage.persist().catch(() => {});
+  }
+}
+
+function openInstallSheet() {
+  closeMenus();
+  const standalone = isStandalone();
+  document.getElementById("installTitle").textContent = standalone ? "Installed as app" : "Add to Home Screen";
+  document.getElementById("installHelp").textContent = standalone
+    ? "This reader is running as an installed app. It can open full screen, work offline, keep the local library, and hold the screen awake."
+    : "On iPhone, tap Share, then Add to Home Screen. The reader then opens full screen, works offline, keeps your local library, and can hold the screen awake.";
+  document.getElementById("installStatus").textContent = navigator.onLine ? "Offline access is ready after the first visit." : "You are offline. Saved books stay on this phone.";
+  installSheet.hidden = false;
+}
+
+window.addEventListener("beforeinstallprompt", (event) => {
+  event.preventDefault();
+  deferredInstall = event;
+  renderInstallControls();
+});
+
+document.querySelectorAll("[data-install-btn]").forEach((button) => {
+  button.addEventListener("click", async () => {
+    if (deferredInstall && !isStandalone()) {
+      deferredInstall.prompt();
+      try {
+        await deferredInstall.userChoice;
+      } catch {
+        // The browser may dismiss the prompt.
+      }
+      deferredInstall = null;
+      renderInstallControls();
+      return;
+    }
+    openInstallSheet();
+  });
+});
+
+document.querySelectorAll("[data-wake-btn]").forEach((button) => {
+  button.addEventListener("click", () => {
+    if (!wakeLockSupported()) return;
+    settings.keepAwake = !settings.keepAwake;
+    writeSettings(settings);
+    renderInstallControls();
+    syncWakeLock();
+  });
+});
+
+document.getElementById("closeInstallBtn").addEventListener("click", () => {
+  installSheet.hidden = true;
+});
+
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) syncWakeLock();
+});
+
+renderInstallControls();
 applySettings();
 renderLibrary();
 bootFromUrl();
