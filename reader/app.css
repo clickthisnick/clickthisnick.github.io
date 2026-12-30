@@ -436,6 +436,7 @@ textarea {
 #readerScreen button,
 #selectionBar,
 #cleanSheet,
+#bookmarksSheet,
 #libraryScreen .topbar,
 #libraryScreen .menu,
 #libraryScreen button {
@@ -591,7 +592,8 @@ textarea {
 
 .muted { color: var(--reader-muted, #555); font-size: 14px; }
 
-#cleanSheet {
+#cleanSheet,
+#bookmarksSheet {
   position: absolute;
   inset: 0;
   z-index: 3;
@@ -603,10 +605,133 @@ textarea {
 
 .clean-card {
   width: 100%;
+  max-height: min(78dvh, 640px);
+  overflow: auto;
   background: #fff;
   color: #222;
   border-radius: 16px;
   padding: 16px;
+}
+
+#readerScreen[data-theme="dark"] .clean-card {
+  background: #1c1c1c;
+  color: #eee;
+}
+
+#readerScreen[data-theme="sepia"] .clean-card {
+  background: #f4ecd8;
+  color: #5b4636;
+}
+
+#readerScreen[data-theme="dark"] .clean-card h2,
+#readerScreen[data-theme="sepia"] .clean-card h2 {
+  color: inherit;
+}
+
+#readerScreen[data-theme="dark"] .clean-help,
+#readerScreen[data-theme="dark"] .bookmark-list .empty,
+#readerScreen[data-theme="sepia"] .clean-help {
+  color: inherit;
+}
+
+#readerScreen[data-theme="dark"] .bookmark-snippet,
+#readerScreen[data-theme="dark"] .strip-rules .rule-text {
+  background: #2a2a2a;
+  color: #eee;
+}
+
+#readerScreen[data-theme="sepia"] .bookmark-snippet,
+#readerScreen[data-theme="sepia"] .strip-rules .rule-text {
+  background: #eadfc4;
+  color: #5b4636;
+}
+
+#readerScreen[data-theme="dark"] #bookmarksEmpty,
+#readerScreen[data-theme="sepia"] #bookmarksEmpty,
+#readerScreen[data-theme="dark"] .bookmark-meta,
+#readerScreen[data-theme="sepia"] .bookmark-meta {
+  color: inherit;
+}
+
+.bookmark-list {
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+}
+
+.bookmark-list li {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  gap: 8px;
+  align-items: start;
+  margin: 0 0 8px;
+}
+
+.bookmark-snippet {
+  width: 100%;
+  text-align: left;
+  background: #f2f2f2;
+  color: #111;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.bookmark-meta {
+  display: block;
+  margin-top: 4px;
+  color: #555;
+  font-size: 14px;
+  font-weight: 400;
+}
+
+.bookmark-list .copy-bookmark,
+.bookmark-list .delete-bookmark {
+  flex: 0 0 44px;
+  padding: 0;
+}
+
+.bookmark-list .delete-bookmark {
+  background: #f4d6d6;
+  color: #6b1212;
+}
+
+#bookmarkFlash {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.bookmark-flash-rect {
+  position: absolute;
+  border-radius: 3px;
+  background: rgba(65, 131, 196, 0.38);
+}
+
+#readerScreen[data-theme="dark"] .bookmark-flash-rect {
+  background: rgba(120, 176, 224, 0.42);
+}
+
+#readerScreen[data-theme="sepia"] .bookmark-flash-rect {
+  background: rgba(140, 92, 48, 0.32);
+}
+
+::highlight(reader-bookmark) {
+  background-color: rgba(65, 131, 196, 0.22);
+}
+
+::highlight(reader-bookmark-jump) {
+  background-color: rgba(65, 131, 196, 0.48);
+}
+
+#readerScreen[data-theme="dark"] {
+  --bookmark-highlight: rgba(120, 176, 224, 0.28);
+}
+
+#bookmarkStatus {
+  min-height: 1.2em;
+  margin: 0 0 8px;
+  color: #2d6a3e;
 }
 
 .clean-card h2 {

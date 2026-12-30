@@ -5,6 +5,9 @@ const SETTINGS_KEY = "reader.settings";
 const LIBRARY_KEY = "reader.library";
 const LAST_KEY = "reader.lastId";
 const POS_PREFIX = "reader.pos.";
+const BOOKMARK_PREFIX = "reader.bookmarks.";
+const BOOKMARK_SNIPPET_MAX = 280;
+const BOOKMARK_TEXT_MAX = 4000;
 
 export const DEFAULT_SETTINGS = {
   fontSize: 20,
@@ -55,6 +58,81 @@ export function clearPosition(id) {
   } catch {
     // Ignore storage failures while deleting.
   }
+}
+
+export function bookmarkSnippet(text) {
+  const compact = String(text || "").replace(/\s+/g, " ").trim();
+  if (!compact) return "";
+  return compact.length > BOOKMARK_SNIPPET_MAX ? compact.slice(0, BOOKMARK_SNIPPET_MAX - 1) + "…" : compact;
+}
+
+export function normalizeBookmark(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const text = String(raw.text || raw.snippet || "").trim();
+  const snippet = bookmarkSnippet(raw.snippet || text);
+  if (!snippet) return null;
+  const originalOffset = Number(raw.originalOffset);
+  const originalEnd = Number(raw.originalEnd);
+  const charOffset = Number(raw.charOffset);
+  const length = Number(raw.length);
+  const createdAt = Number(raw.createdAt);
+  const start = Number.isFinite(originalOffset)
+    ? Math.max(0, Math.round(originalOffset))
+    : Number.isFinite(charOffset)
+      ? Math.max(0, Math.round(charOffset))
+      : 0;
+  const end = Number.isFinite(originalEnd) ? Math.max(start, Math.round(originalEnd)) : start + Math.max(0, text.length);
+  return {
+    id: String(raw.id || newId()),
+    snippet,
+    text: text.slice(0, BOOKMARK_TEXT_MAX),
+    originalOffset: start,
+    originalEnd: end,
+    charOffset: Number.isFinite(charOffset) ? Math.max(0, Math.round(charOffset)) : start,
+    length: Number.isFinite(length) ? Math.max(0, Math.round(length)) : Math.max(0, end - start),
+    createdAt: Number.isFinite(createdAt) ? createdAt : Date.now()
+  };
+}
+
+export function normalizeBookmarks(list) {
+  const out = [];
+  const seen = new Set();
+  for (const item of Array.isArray(list) ? list : []) {
+    const bookmark = normalizeBookmark(item);
+    if (!bookmark || seen.has(bookmark.id)) continue;
+    seen.add(bookmark.id);
+    out.push(bookmark);
+  }
+  return out.sort((a, b) => a.originalOffset - b.originalOffset || a.createdAt - b.createdAt);
+}
+
+export function readBookmarks(id) {
+  if (!id) return [];
+  return normalizeBookmarks(readJson(BOOKMARK_PREFIX + id, []));
+}
+
+export function writeBookmarks(id, bookmarks) {
+  if (!id) return;
+  try {
+    writeJson(BOOKMARK_PREFIX + id, normalizeBookmarks(bookmarks));
+  } catch {
+    // Private mode or quota: IndexedDB may still hold the document.
+  }
+}
+
+export function clearBookmarks(id) {
+  if (!id) return;
+  try {
+    localStorage.removeItem(BOOKMARK_PREFIX + id);
+  } catch {
+    // Ignore storage failures while deleting.
+  }
+}
+
+export function bookmarksForDoc(doc) {
+  if (!doc) return [];
+  if (Array.isArray(doc.bookmarks)) return normalizeBookmarks(doc.bookmarks);
+  return readBookmarks(doc.id);
 }
 
 export function storageAvailable() {
