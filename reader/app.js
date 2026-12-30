@@ -34,6 +34,7 @@ const libraryList = document.getElementById("libraryList");
 const libraryEmpty = document.getElementById("libraryEmpty");
 const readerTitle = document.getElementById("readerTitle");
 const progressLabel = document.getElementById("progressLabel");
+const pageLabel = document.getElementById("pageLabel");
 const progressBar = document.getElementById("progressBar");
 const book = document.getElementById("book");
 const bookText = document.getElementById("bookText");
@@ -339,12 +340,40 @@ function applyScrollForOffset(charOffset) {
   if (charRect) book.scrollTop += charRect.top - (bookRect.top + pad);
 }
 
+function pageReadout() {
+  if (settings.mode === "pages") {
+    if (!pagesSelectScroll) layoutPages();
+    const total = Math.max(1, pageStarts.length);
+    const currentPage = Math.min(total, pageIndexForScroll(book.scrollTop) + 1);
+    return { current: currentPage, total };
+  }
+  const height = Math.max(1, pageHeight());
+  const total = Math.max(1, Math.ceil((book.scrollHeight - 1) / height));
+  const atEnd = book.scrollTop + height >= book.scrollHeight - 2;
+  const currentPage = atEnd ? total : Math.min(total, Math.max(1, Math.floor(book.scrollTop / height) + 1));
+  return { current: currentPage, total };
+}
+
+function updatePageLabel() {
+  if (!pageLabel) return;
+  if (!current) {
+    pageLabel.textContent = "Page 1 of 1";
+    return;
+  }
+  const page = pageReadout();
+  const pct = progressPercent(current.charOffset || 0, current.charCount);
+  pageLabel.textContent = "Page " + page.current + " of " + page.total + " · " + pct + "%";
+  readerScreen.dataset.page = String(page.current);
+  readerScreen.dataset.pages = String(page.total);
+}
+
 function updateProgress(charOffset) {
   if (!current) return;
   const offset = Math.min(current.charCount, Math.max(0, charOffset));
   current.charOffset = offset;
   const pct = progressPercent(offset, current.charCount);
   progressLabel.textContent = pct + "%";
+  updatePageLabel();
   progressBar.style.width = pct + "%";
   readerScreen.dataset.offset = String(offset);
   readerScreen.dataset.progress = String(pct);
@@ -696,6 +725,7 @@ function toggleMenu(button, menu) {
   if (!open) return;
   menu.hidden = false;
   button.setAttribute("aria-expanded", "true");
+  if (menu === readerMenu) updatePageLabel();
 }
 
 readerMoreBtn.addEventListener("click", (event) => {
