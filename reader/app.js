@@ -3,6 +3,7 @@ import {
   displayOffsetToOriginal,
   normalizeStripRules,
   originalOffsetToDisplay,
+  stripRuleMatches,
   parseFile,
   parsePaste
 } from "/reader/parse.js";
@@ -47,6 +48,8 @@ const stripInput = document.getElementById("stripInput");
 const stripRuleList = document.getElementById("stripRuleList");
 const selectionBar = document.getElementById("selectionBar");
 const clearStripBtn = document.getElementById("clearStripBtn");
+const selectionPreview = document.getElementById("selectionPreview");
+const selectAcrossBtn = document.getElementById("selectAcrossBtn");
 
 const THEMES = ["light", "dark", "sepia"];
 const MISSING_BOOK = "That book is not saved in this browser. It may be on another device, or this browser's data was cleared.";
@@ -62,6 +65,10 @@ let fileOpenSeq = 0;
 let pageStarts = [0];
 let stripMap = [];
 let reflowing = false;
+let cachedSelection = "";
+let pagesSelectScroll = false;
+let pagesSelectAnchor = 0;
+let holdingSelectionBar = false;
 
 function setStatus(message) {
   libraryStatus.textContent = message || "";
@@ -367,7 +374,7 @@ function storageMessage(error) {
 
 function saveProgress() {
   if (!current || restoring) return;
-  if (settings.mode === "pages") {
+  if (settings.mode === "pages" && !pagesSelectScroll) {
     layoutPages();
     book.scrollTop = snapToPage(book.scrollTop);
     applyPageClip();
@@ -376,7 +383,7 @@ function saveProgress() {
   current.originalOffset = displayOffsetToOriginal(stripMap, current.charOffset || 0);
   current.updatedAt = Date.now();
   persistLibrary();
-  saveDocument({
+  return saveDocument({
     id: current.id,
     title: current.title,
     kind: current.kind,
@@ -385,7 +392,7 @@ function saveProgress() {
     charOffset: current.charOffset,
     originalText: current.originalText || current.text,
     originalOffset: current.originalOffset || 0,
-    stripRules: current.stripRules || [],
+    stripRules: [...(current.stripRules || [])],
     updatedAt: current.updatedAt
   }).catch((error) => {
     setStatus(storageMessage(error));
@@ -395,7 +402,7 @@ function saveProgress() {
 function scheduleSave() {
   if (restoring || !current) return;
   userMoved = true;
-  if (settings.mode === "pages") {
+  if (settings.mode === "pages" && !pagesSelectScroll) {
     layoutPages();
     book.scrollTop = snapToPage(book.scrollTop);
     applyPageClip();
@@ -729,19 +736,42 @@ modeBtn.addEventListener("click", () => {
   applySettings();
   if (current) restoreWhenReady(offset);
 });
+function previewRule(rule) {
+  const compact = String(rule || "").replace(/\s+/g, " ").trim();
+  return compact.length > 42 ? compact.slice(0, 41) + "…" : compact;
+}
+
+function matchLabel(count) {
+  return count === 1 ? "1 match" : count + " matches";
+}
+
 function renderStripRules() {
   const rules = current ? current.stripRules || [] : [];
+  const original = current ? originalTextOf(current) : "";
   stripRuleList.replaceChildren();
   for (const [index, rule] of rules.entries()) {
+    const matches = stripRuleMatches(original, rule);
     const item = document.createElement("li");
-    const label = document.createElement("span");
+    const label = document.createElement("button");
+    label.type = "button";
+    label.className = "rule-text";
+    label.dataset.previewIndex = String(index);
     label.textContent = rule;
+    const count = document.createElement("span");
+    count.className = "rule-count";
+    count.textContent = matches.length + " removed";
     const remove = document.createElement("button");
     remove.type = "button";
     remove.dataset.ruleIndex = String(index);
     remove.setAttribute("aria-label", "Remove rule");
     remove.textContent = "×";
-    item.append(label, remove);
+    const preview = document.createElement("pre");
+    preview.className = "rule-matches";
+    preview.hidden = true;
+    preview.textContent = matches.length
+      ? matches.map((match, matchIndex) => (matchIndex + 1) + ". " + match).join("\n\n")
+      : "No matches in the original book.";
+    item.append(label, count, remove, preview);
     stripRuleList.append(item);
   }
   clearStripBtn.hidden = rules.length === 0;
@@ -757,9 +787,17 @@ function openCleanSheet() {
   stripInput.focus();
 }
 
-async function applyStripRulesToBook(rules) {
+let stripChain = Promise.resolve();
+
+function applyStripRulesToBook(rules) {
+  const run = stripChain.then(() => applyStripRulesNow(rules));
+  stripChain = run.catch(() => {});
+  return run;
+}
+
+async function applyStripRulesNow(rules) {
   if (!current) return;
-  const displayOffset = textOffsetAtTop();
+  const displayOffset = pagesSelectScroll ? pagesSelectAnchor : textOffsetAtTop();
   const originalOffset = displayOffsetToOriginal(stripMap, displayOffset);
   current.stripRules = normalizeStripRules(rules);
   renderDocText(current);
@@ -769,9 +807,10 @@ async function applyStripRulesToBook(rules) {
   current.originalOffset = originalOffset;
   renderStripRules();
   await reflowKeepingAnchor(nextOffset);
+  await saveProgress();
 }
 
-function selectionText() {
+function liveSelectionText() {
   const selection = window.getSelection();
   if (!selection || selection.isCollapsed || !selection.rangeCount) return "";
   const range = selection.getRangeAt(0);
@@ -779,8 +818,30 @@ function selectionText() {
   return selection.toString();
 }
 
+function selectionText() {
+  return liveSelectionText().trim() || cachedSelection;
+}
+
 function hideSelectionBar() {
   selectionBar.hidden = true;
+}
+
+function unlockPagesForSelection() {
+  if (settings.mode !== "pages" || pagesSelectScroll) return;
+  pagesSelectAnchor = textOffsetAtTop();
+  pagesSelectScroll = true;
+  readerScreen.dataset.selecting = "1";
+}
+
+async function relockPagesAfterSelection() {
+  if (!pagesSelectScroll) return;
+  pagesSelectScroll = false;
+  delete readerScreen.dataset.selecting;
+  const anchor = pagesSelectAnchor;
+  await restoreWhenReady(anchor);
+  if (!current) return;
+  showAnchorAtTop(anchor);
+  saveProgress();
 }
 
 function updateSelectionBar() {
@@ -788,8 +849,20 @@ function updateSelectionBar() {
     hideSelectionBar();
     return;
   }
-  const text = selectionText().trim();
-  selectionBar.hidden = !text;
+  const live = liveSelectionText().trim();
+  if (live) cachedSelection = live;
+  const text = live || (holdingSelectionBar ? cachedSelection : "");
+  if (!text) {
+    cachedSelection = "";
+    holdingSelectionBar = false;
+    hideSelectionBar();
+    relockPagesAfterSelection();
+    return;
+  }
+  const count = stripRuleMatches(originalTextOf(current), text).length;
+  selectionPreview.textContent = "Remove \"" + previewRule(text) + "\" (" + matchLabel(count) + ")";
+  selectionBar.hidden = false;
+  if (settings.mode === "pages") unlockPagesForSelection();
 }
 
 document.getElementById("cleanBtn").addEventListener("click", openCleanSheet);
@@ -806,24 +879,47 @@ clearStripBtn.addEventListener("click", () => {
   applyStripRulesToBook([]);
 });
 stripRuleList.addEventListener("click", (event) => {
+  const previewButton = event.target.closest("button[data-preview-index]");
+  if (previewButton) {
+    const preview = previewButton.parentElement.querySelector(".rule-matches");
+    if (preview) preview.hidden = !preview.hidden;
+    return;
+  }
   const button = event.target.closest("button[data-rule-index]");
   if (!button || !current) return;
   const index = Number(button.dataset.ruleIndex);
   const next = (current.stripRules || []).filter((_, ruleIndex) => ruleIndex !== index);
   applyStripRulesToBook(next);
 });
+function keepSelectionOnPress(event) {
+  holdingSelectionBar = true;
+  event.preventDefault();
+}
+for (const button of [document.getElementById("removeSelectionBtn"), document.getElementById("dismissSelectionBtn"), selectAcrossBtn]) {
+  button.addEventListener("pointerdown", keepSelectionOnPress);
+  button.addEventListener("mousedown", keepSelectionOnPress);
+}
 document.getElementById("removeSelectionBtn").addEventListener("click", async () => {
   const text = selectionText().trim();
+  cachedSelection = "";
+  holdingSelectionBar = false;
   hideSelectionBar();
   const selection = window.getSelection();
   if (selection) selection.removeAllRanges();
   if (!text || !current) return;
   await applyStripRulesToBook([...(current.stripRules || []), text]);
+  await relockPagesAfterSelection();
 });
-document.getElementById("dismissSelectionBtn").addEventListener("click", () => {
+document.getElementById("dismissSelectionBtn").addEventListener("click", async () => {
+  cachedSelection = "";
+  holdingSelectionBar = false;
   const selection = window.getSelection();
   if (selection) selection.removeAllRanges();
   hideSelectionBar();
+  await relockPagesAfterSelection();
+});
+selectAcrossBtn.addEventListener("click", () => {
+  unlockPagesForSelection();
 });
 document.addEventListener("selectionchange", updateSelectionBar);
 document.getElementById("prevBtn").addEventListener("click", () => turnPage(-1));
@@ -921,7 +1017,7 @@ bookShell.addEventListener("touchstart", (event) => {
   touchY = event.changedTouches[0].clientY;
 }, { passive: true });
 bookShell.addEventListener("touchend", (event) => {
-  if (settings.mode !== "pages" || !readerMenu.hidden || selectionIsActive()) return;
+  if (settings.mode !== "pages" || !readerMenu.hidden || selectionIsActive() || pagesSelectScroll) return;
   const touch = event.changedTouches[0];
   const dx = touch.clientX - touchX;
   const dy = touch.clientY - touchY;
@@ -940,7 +1036,7 @@ book.addEventListener("pointerup", (event) => {
   const dx = event.clientX - tapStart.x;
   const dy = event.clientY - tapStart.y;
   tapStart = null;
-  if (Math.hypot(dx, dy) > 12 || selectionIsActive()) return;
+  if (Math.hypot(dx, dy) > 12 || selectionIsActive() || pagesSelectScroll) return;
   const rect = book.getBoundingClientRect();
   const x = event.clientX - rect.left;
   if (x <= rect.width * 0.28) turnPage(-1);

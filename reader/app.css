@@ -363,6 +363,11 @@ textarea {
   clip-path: inset(0 0 var(--page-clip-bottom, 0px) 0);
 }
 
+#readerScreen[data-mode="pages"][data-selecting="1"] #book {
+  overflow-y: auto;
+  clip-path: none;
+}
+
 #readerScreen,
 #readerScreen .reader-bar,
 #readerScreen .reader-title,
@@ -401,12 +406,26 @@ textarea {
   top: calc(max(8px, env(safe-area-inset-top)) + 58px);
   z-index: 5;
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   align-items: center;
+  padding: 8px;
+  border-radius: 14px;
+  background: #111;
+  color: #fff;
+}
+
+#selectionPreview {
+  flex: 1 1 100%;
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
 }
 
 #selectionBar button { flex: 1; }
 #dismissSelectionBtn { flex: 0 0 44px; padding: 0; }
+#readerScreen[data-mode="scroll"] #selectAcrossBtn { display: none; }
 
 .strip-rules {
   list-style: none;
@@ -416,18 +435,39 @@ textarea {
 
 .strip-rules li {
   display: flex;
-  align-items: center;
+  flex-wrap: wrap;
+  align-items: flex-start;
   gap: 8px;
   margin: 0 0 8px;
 }
 
-.strip-rules span {
+.strip-rules .rule-text {
   flex: 1;
   min-width: 0;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   color: #222;
   font-size: 16px;
+  text-align: left;
+  background: #f2f2f2;
+}
+
+.strip-rules .rule-count {
+  flex: 0 0 auto;
+  color: #555;
+  font-size: 14px;
+  padding-top: 12px;
+}
+
+.rule-matches {
+  flex: 1 1 100%;
+  margin: 0;
+  padding: 8px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: #f7f7f7;
+  color: #222;
+  font-size: 14px;
 }
 
 .strip-rules button {
