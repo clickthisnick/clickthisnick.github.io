@@ -117,6 +117,15 @@ a { color: #4183c4; }
   color: #111;
 }
 
+.page-readout {
+  margin: 0 0 8px;
+  font-size: 16px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .menu-label {
   margin: 8px 0 6px;
   color: #555;

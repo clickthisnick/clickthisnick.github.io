@@ -1027,6 +1027,114 @@ async function multiCleanSuite(browser, engine) {
   await context.close();
 }
 
+async function readPageLabel(page) {
+  await openReaderMenu(page);
+  const text = await page.locator("#pageLabel").innerText();
+  const match = text.match(/^Page (\d+) of (\d+)(?: · \d+%)?$/);
+  if (!match) fail("page label was not Page X of Y: " + text);
+  const current = Number(match[1]);
+  const total = Number(match[2]);
+  if (current < 1 || current > total) fail("page label out of range: " + text);
+  return { current, total, text };
+}
+
+async function pageCountSuite(browser, engine) {
+  const context = await browser.newContext({
+    viewport: VIEWPORT,
+    deviceScaleFactor: 2,
+    isMobile: true,
+    hasTouch: true
+  });
+  const bucket = { console: [], pageerror: [], failed: [], remote: [] };
+  const page = await context.newPage();
+  attachGuards(page, bucket);
+  const label = engine + " page count";
+
+  await openPaste(page, LONG_TEXT);
+  await setMode(page, "pages");
+  const opened = await readPageLabel(page);
+  if (opened.current !== 1 || opened.total < 2) fail(label + " expected Page 1 of many, saw " + opened.text);
+
+  await page.click("#nextBtn");
+  await delay(220);
+  await waitReady(page);
+  const afterMenuNext = await readPageLabel(page);
+  if (afterMenuNext.current !== opened.current + 1 || afterMenuNext.total !== opened.total) {
+    fail(label + " menu Next did not advance the page label: " + afterMenuNext.text);
+  }
+
+  await page.click("#prevBtn");
+  await delay(220);
+  await waitReady(page);
+  const afterMenuPrev = await readPageLabel(page);
+  if (afterMenuPrev.current !== opened.current) fail(label + " menu Prev did not restore the page label: " + afterMenuPrev.text);
+  await closeReaderMenu(page);
+
+  const bookBox = await page.locator("#book").boundingBox();
+  if (!bookBox) fail(label + " book has no box for an edge tap");
+  await page.touchscreen.tap(bookBox.x + bookBox.width * 0.86, bookBox.y + bookBox.height * 0.5);
+  await delay(220);
+  await waitReady(page);
+  const afterEdge = await readPageLabel(page);
+  if (afterEdge.current !== 2) fail(label + " edge tap did not show page 2: " + afterEdge.text);
+  await closeReaderMenu(page);
+
+  await swipeBook(page, 1);
+  await delay(220);
+  await waitReady(page);
+  const afterSwipe = await readPageLabel(page);
+  if (afterSwipe.current !== 3) fail(label + " swipe did not show page 3: " + afterSwipe.text);
+
+  const beforeFont = afterSwipe.total;
+  await page.click("#largerBtn");
+  await waitReady(page);
+  const afterFont = await readPageLabel(page);
+  if (afterFont.total <= beforeFont) fail(label + " larger font did not increase the page total: " + afterFont.text);
+  if (afterFont.current < 1 || afterFont.current > afterFont.total) fail(label + " font change left the page out of range");
+  await closeReaderMenu(page);
+
+  await page.setViewportSize({ width: 852, height: 393 });
+  await delay(350);
+  await waitReady(page);
+  const landscape = await readPageLabel(page);
+  if (landscape.current < 1 || landscape.current > landscape.total || landscape.total < 2) {
+    fail(label + " landscape page label was wrong: " + landscape.text);
+  }
+  await page.setViewportSize(VIEWPORT);
+  await delay(350);
+  await waitReady(page);
+
+  await setMode(page, "scroll");
+  await page.evaluate(() => {
+    const book = document.getElementById("book");
+    book.scrollTop = 0;
+    book.dispatchEvent(new Event("scroll"));
+  });
+  await delay(200);
+  const scrollStart = await readPageLabel(page);
+  if (scrollStart.current !== 1 || scrollStart.total < 2) fail(label + " scroll mode did not start at page 1: " + scrollStart.text);
+  await closeReaderMenu(page);
+  await page.evaluate(() => {
+    const book = document.getElementById("book");
+    book.scrollTop = Math.round((book.scrollHeight - book.clientHeight) * 0.5);
+    book.dispatchEvent(new Event("scroll"));
+  });
+  await delay(200);
+  const scrolled = await readPageLabel(page);
+  if (scrolled.current <= scrollStart.current || scrolled.current > scrolled.total) {
+    fail(label + " scrolling did not update the page label: " + scrolled.text);
+  }
+
+  const header = await page.evaluate(() => {
+    const bar = document.getElementById("readerBar").getBoundingClientRect();
+    return { height: bar.height, overflow: document.documentElement.scrollWidth > window.innerWidth + 1 };
+  });
+  if (header.height > 76 || header.overflow) fail(label + " header wrapped after the page label");
+
+  assertClean(label, bucket);
+  await context.close();
+}
+
 async function runEngine(engine, launcher) {
   const browser = await launcher.launch({ headless: true });
   const results = [];
@@ -1042,6 +1150,7 @@ async function runEngine(engine, launcher) {
     await toolbarSuite(browser, engine);
     await selectionAndStripSuite(browser, engine);
     await multiCleanSuite(browser, engine);
+    await pageCountSuite(browser, engine);
     await edgeCases(browser, engine);
   } finally {
     await browser.close();
