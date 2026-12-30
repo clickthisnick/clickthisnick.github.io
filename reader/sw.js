@@ -1,4 +1,4 @@
-const CACHE = "reader-v7";
+const CACHE = "reader-v8";
 const PRECACHE = [
   "/reader/",
   "/reader/index.html",

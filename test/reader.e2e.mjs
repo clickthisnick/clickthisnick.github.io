@@ -1135,6 +1135,109 @@ async function pageCountSuite(browser, engine) {
   await context.close();
 }
 
+async function menuScrollState(page, menuId) {
+  return page.evaluate((menuId) => {
+    const menu = document.getElementById(menuId);
+    const chrome = document.getElementById(menuId + "Chrome");
+    const track = document.getElementById(menuId + "Track");
+    const thumb = document.getElementById(menuId + "Thumb");
+    const more = document.getElementById(menuId + "More");
+    const trackBox = track.getBoundingClientRect();
+    const thumbBox = thumb.getBoundingClientRect();
+    return {
+      overflow: menu.scrollHeight > menu.clientHeight + 1,
+      scrollTop: menu.scrollTop,
+      scrollHeight: menu.scrollHeight,
+      clientHeight: menu.clientHeight,
+      chromeHidden: chrome.hidden,
+      moreHidden: more.hidden,
+      trackHeight: trackBox.height,
+      thumbHeight: thumbBox.height,
+      thumbTop: thumbBox.top - trackBox.top,
+      trackBottom: trackBox.bottom,
+      thumbBottom: thumbBox.bottom
+    };
+  }, menuId);
+}
+
+async function assertOverflowIndicator(page, label) {
+  const state = await menuScrollState(page, "readerMenu");
+  if (!state.overflow) fail(label + " reader menu did not overflow");
+  if (state.chromeHidden) fail(label + " scroll track stayed hidden");
+  if (!(state.thumbHeight < state.trackHeight - 1)) fail(label + " thumb was not shorter than the track: " + JSON.stringify(state));
+  if (state.scrollTop === 0 && state.moreHidden) fail(label + " more-below cue was hidden at the top");
+  return state;
+}
+
+async function menuScrollSuite(browser, engine) {
+  const context = await browser.newContext({
+    viewport: VIEWPORT,
+    deviceScaleFactor: 2,
+    isMobile: true,
+    hasTouch: true
+  });
+  const bucket = { console: [], pageerror: [], failed: [], remote: [] };
+  const page = await context.newPage();
+  attachGuards(page, bucket);
+  const label = engine + " menu scroll";
+
+  await page.goto(BASE + "/reader/", { waitUntil: "domcontentloaded" });
+  await page.click("#libraryMoreBtn");
+  const library = await menuScrollState(page, "libraryMenu");
+  if (library.overflow) fail(label + " library menu unexpectedly overflowed");
+  if (!library.chromeHidden) fail(label + " library indicator showed when the menu fit");
+  await page.keyboard.press("Escape");
+
+  await openPaste(page, "Short menu check.");
+  await page.click("#readerMoreBtn");
+  let portrait = await menuScrollState(page, "readerMenu");
+  if (!portrait.overflow) {
+    await page.setViewportSize({ width: 393, height: 520 });
+    await delay(150);
+    portrait = await assertOverflowIndicator(page, label + " portrait");
+  } else {
+    portrait = await assertOverflowIndicator(page, label + " portrait");
+  }
+
+  await page.evaluate(() => {
+    const menu = document.getElementById("readerMenu");
+    menu.scrollTop = Math.round((menu.scrollHeight - menu.clientHeight) * 0.45);
+    menu.dispatchEvent(new Event("scroll"));
+  });
+  await delay(80);
+  const mid = await menuScrollState(page, "readerMenu");
+  if (!(mid.thumbTop > portrait.thumbTop + 2)) fail(label + " thumb did not move down: " + JSON.stringify({ portrait, mid }));
+
+  await page.evaluate(() => {
+    const menu = document.getElementById("readerMenu");
+    menu.scrollTop = menu.scrollHeight;
+    menu.dispatchEvent(new Event("scroll"));
+  });
+  await delay(80);
+  const bottom = await menuScrollState(page, "readerMenu");
+  if (!bottom.moreHidden) fail(label + " more-below cue stayed visible at the bottom");
+  if (Math.abs(bottom.thumbBottom - bottom.trackBottom) > 3) {
+    fail(label + " thumb did not reach the bottom of the track: " + JSON.stringify(bottom));
+  }
+
+  await page.setViewportSize({ width: 852, height: 393 });
+  await delay(200);
+  await page.evaluate(() => {
+    document.getElementById("readerMenu").scrollTop = 0;
+  });
+  await page.click("#readerMoreBtn");
+  if (await page.locator("#readerMenu").isHidden()) await page.click("#readerMoreBtn");
+  await assertOverflowIndicator(page, label + " landscape");
+
+  await page.setViewportSize({ width: 393, height: 1400 });
+  await delay(200);
+  const tall = await menuScrollState(page, "readerMenu");
+  if (!tall.overflow && !tall.chromeHidden) fail(label + " indicator stayed visible when the menu fit");
+
+  assertClean(label, bucket);
+  await context.close();
+}
+
 async function runEngine(engine, launcher) {
   const browser = await launcher.launch({ headless: true });
   const results = [];
@@ -1151,6 +1254,7 @@ async function runEngine(engine, launcher) {
     await selectionAndStripSuite(browser, engine);
     await multiCleanSuite(browser, engine);
     await pageCountSuite(browser, engine);
+    await menuScrollSuite(browser, engine);
     await edgeCases(browser, engine);
   } finally {
     await browser.close();

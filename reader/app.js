@@ -43,6 +43,8 @@ const readerMoreBtn = document.getElementById("readerMoreBtn");
 const libraryMoreBtn = document.getElementById("libraryMoreBtn");
 const readerMenu = document.getElementById("readerMenu");
 const libraryMenu = document.getElementById("libraryMenu");
+const readerMenuChrome = document.getElementById("readerMenuChrome");
+const libraryMenuChrome = document.getElementById("libraryMenuChrome");
 const fontSizeLabel = document.getElementById("fontSizeLabel");
 const cleanSheet = document.getElementById("cleanSheet");
 const stripInput = document.getElementById("stripInput");
@@ -712,11 +714,49 @@ document.getElementById("largerBtn").addEventListener("click", () => {
   applySettings();
   if (current) reflowKeepingAnchor(offset);
 });
+function menuChromeFor(menu) {
+  return menu === readerMenu ? readerMenuChrome : libraryMenuChrome;
+}
+
+function updateMenuChrome(menu) {
+  const chrome = menuChromeFor(menu);
+  if (!chrome) return;
+  if (menu.hidden) {
+    chrome.hidden = true;
+    return;
+  }
+  const rect = menu.getBoundingClientRect();
+  chrome.style.top = rect.top + "px";
+  chrome.style.left = rect.left + "px";
+  chrome.style.width = rect.width + "px";
+  chrome.style.height = rect.height + "px";
+  const overflow = menu.scrollHeight > menu.clientHeight + 1;
+  const track = chrome.querySelector(".menu-track");
+  const thumb = chrome.querySelector(".menu-thumb");
+  const more = chrome.querySelector(".menu-more");
+  chrome.hidden = !overflow;
+  if (!overflow) return;
+  const trackHeight = Math.max(1, track.clientHeight);
+  const thumbHeight = Math.max(24, Math.round(trackHeight * (menu.clientHeight / menu.scrollHeight)));
+  const maxScroll = Math.max(1, menu.scrollHeight - menu.clientHeight);
+  const thumbTop = Math.round((trackHeight - thumbHeight) * (menu.scrollTop / maxScroll));
+  thumb.style.height = thumbHeight + "px";
+  thumb.style.transform = "translateY(" + thumbTop + "px)";
+  const atBottom = menu.scrollTop + menu.clientHeight >= menu.scrollHeight - 2;
+  more.hidden = atBottom;
+}
+
+function updateOpenMenuChrome() {
+  updateMenuChrome(readerMenu);
+  updateMenuChrome(libraryMenu);
+}
+
 function closeMenus() {
   readerMenu.hidden = true;
   libraryMenu.hidden = true;
   readerMoreBtn.setAttribute("aria-expanded", "false");
   libraryMoreBtn.setAttribute("aria-expanded", "false");
+  updateOpenMenuChrome();
 }
 
 function toggleMenu(button, menu) {
@@ -726,6 +766,7 @@ function toggleMenu(button, menu) {
   menu.hidden = false;
   button.setAttribute("aria-expanded", "true");
   if (menu === readerMenu) updatePageLabel();
+  updateMenuChrome(menu);
 }
 
 readerMoreBtn.addEventListener("click", (event) => {
@@ -736,8 +777,24 @@ libraryMoreBtn.addEventListener("click", (event) => {
   event.stopPropagation();
   toggleMenu(libraryMoreBtn, libraryMenu);
 });
+for (const menu of [readerMenu, libraryMenu]) {
+  menu.addEventListener("scroll", () => updateMenuChrome(menu), { passive: true });
+}
+for (const chrome of [readerMenuChrome, libraryMenuChrome]) {
+  chrome.querySelector(".menu-more").addEventListener("click", (event) => {
+    event.stopPropagation();
+    const menu = chrome === readerMenuChrome ? readerMenu : libraryMenu;
+    menu.scrollBy({ top: Math.max(80, menu.clientHeight * 0.7), behavior: "smooth" });
+  });
+}
+window.addEventListener("resize", updateOpenMenuChrome);
+if (typeof ResizeObserver === "function") {
+  const menuObserver = new ResizeObserver(() => updateOpenMenuChrome());
+  menuObserver.observe(readerMenu);
+  menuObserver.observe(libraryMenu);
+}
 document.addEventListener("click", (event) => {
-  if (event.target.closest(".menu") || event.target.closest(".more-btn")) return;
+  if (event.target.closest(".menu") || event.target.closest(".menu-chrome") || event.target.closest(".more-btn")) return;
   closeMenus();
 });
 document.addEventListener("keydown", (event) => {
