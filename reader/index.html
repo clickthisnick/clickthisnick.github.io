@@ -93,12 +93,12 @@
     </div>
     <div id="selectionBar" hidden>
       <p id="selectionPreview"></p>
-      <button type="button" class="primary" id="bookmarkSelectionBtn">Bookmark</button>
-      <button type="button" class="primary" id="removeSelectionBtn">Remove from this book</button>
-      <button type="button" id="selectionBeforeBtn" aria-pressed="false">Before ↵</button>
-      <button type="button" id="selectionAfterBtn" aria-pressed="false">After ↵</button>
-      <button type="button" id="selectAcrossBtn">Select across pages</button>
-      <button type="button" id="dismissSelectionBtn" aria-label="Clear selection">×</button>
+      <div class="selection-actions">
+        <button type="button" class="primary" id="bookmarkSelectionBtn">Bookmark</button>
+        <button type="button" class="primary" id="removeSelectionBtn">Remove from this book</button>
+        <button type="button" id="dismissSelectionBtn" aria-label="Clear selection">×</button>
+        <button type="button" id="selectAcrossBtn">Select across pages</button>
+      </div>
     </div>
     <div id="bookShell">
       <div id="book" tabindex="0">
@@ -113,8 +113,9 @@
         <ul class="strip-rules" id="stripRuleList"></ul>
         <label class="field" for="stripInput">Text to strip</label>
         <textarea id="stripInput" rows="3" placeholder="Watermark or repeated header"></textarea>
-        <label class="strip-toggle"><input id="stripBeforeNew" type="checkbox"> Remove line breaks before</label>
-        <label class="strip-toggle"><input id="stripAfterNew" type="checkbox"> Remove line breaks after</label>
+        <label class="strip-toggle"><input id="stripBeforeNew" type="checkbox"> Also delete blank line above match</label>
+        <label class="strip-toggle"><input id="stripAfterNew" type="checkbox"> Also delete blank line below match</label>
+        <p class="clean-help" id="stripNewlineHelp">Useful when removing a repeated header or page number leaves an empty gap or splits a sentence.</p>
         <div class="row">
           <button type="button" class="primary" id="addStripBtn">Add</button>
           <button type="button" id="clearStripBtn" hidden>Clear all</button>
