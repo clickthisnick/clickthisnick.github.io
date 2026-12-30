@@ -1389,20 +1389,41 @@ async function newlineCleanSuite(browser, engine) {
 
   await openBook("first half\n\nWATERMARK-BOTH\n\nsecond half\n\nKeep this paragraph.");
   await selectBookPhrase(page, "WATERMARK-BOTH");
-  await page.click("#selectionBeforeBtn");
-  await page.click("#selectionAfterBtn");
+  if (await page.locator("#selectionBeforeBtn").count()) fail(label + " selection bar still has a Before toggle");
+  if (await page.locator("#selectionAfterBtn").count()) fail(label + " selection bar still has an After toggle");
   await page.click("#removeSelectionBtn");
   await waitReady(page);
+  await clickReaderControl(page, "#cleanBtn");
+  const cleanCopy = await page.locator("#cleanSheet").innerText();
+  if (!cleanCopy.includes("Also delete blank line above match") || !cleanCopy.includes("Also delete blank line below match")) {
+    fail(label + " clean sheet missing plain-English line-break labels: " + cleanCopy);
+  }
+  if (!cleanCopy.includes("Useful when removing a repeated header or page number leaves an empty gap or splits a sentence.")) {
+    fail(label + " clean sheet missing line-break helper note");
+  }
+  const firstBoth = page.locator("#stripRuleList li").first();
+  const aboveLabel = await firstBoth.locator('button[data-flag="stripBefore"]').innerText();
+  const belowLabel = await firstBoth.locator('button[data-flag="stripAfter"]').innerText();
+  if (!aboveLabel.includes("Blank line above") || !belowLabel.includes("Blank line below")) {
+    fail(label + " saved rule toggles were unclear: " + aboveLabel + " / " + belowLabel);
+  }
+  await firstBoth.locator('button[data-flag="stripBefore"]').click();
+  await waitReady(page);
+  await firstBoth.locator('button[data-flag="stripAfter"]').click();
+  await waitReady(page);
+  await page.click("#closeCleanBtn");
   const both = await page.locator("#bookText").innerText();
   if (both.includes("WATERMARK-BOTH")) fail(label + " both flags left the watermark");
   if (!both.includes("first half second half")) fail(label + " both flags glued or split the sentence: " + JSON.stringify(both));
   if (both.includes("halfsecond")) fail(label + " words were glued together");
 
   await openBook("Alpha line\n\nWATERMARK-BEFORE\n\nBeta line");
-  await selectBookPhrase(page, "WATERMARK-BEFORE");
-  await page.click("#selectionBeforeBtn");
-  await page.click("#removeSelectionBtn");
+  await clickReaderControl(page, "#cleanBtn");
+  await page.fill("#stripInput", "WATERMARK-BEFORE");
+  await page.check("#stripBeforeNew");
+  await page.click("#addStripBtn");
   await waitReady(page);
+  await page.click("#closeCleanBtn");
   const beforeOnly = await page.locator("#bookText").innerText();
   if (beforeOnly.includes("WATERMARK-BEFORE")) fail(label + " before-only left the watermark");
   if (!beforeOnly.includes("Alpha line\n\nBeta line") && !beforeOnly.includes("Alpha line\nBeta line")) {
@@ -1410,10 +1431,12 @@ async function newlineCleanSuite(browser, engine) {
   }
 
   await openBook("Alpha line\n\nWATERMARK-AFTER\n\nBeta line");
-  await selectBookPhrase(page, "WATERMARK-AFTER");
-  await page.click("#selectionAfterBtn");
-  await page.click("#removeSelectionBtn");
+  await clickReaderControl(page, "#cleanBtn");
+  await page.fill("#stripInput", "WATERMARK-AFTER");
+  await page.check("#stripAfterNew");
+  await page.click("#addStripBtn");
   await waitReady(page);
+  await page.click("#closeCleanBtn");
   const afterOnly = await page.locator("#bookText").innerText();
   if (afterOnly.includes("WATERMARK-AFTER")) fail(label + " after-only left the watermark");
 
@@ -1493,6 +1516,99 @@ async function bookmarkStore(page) {
       stripRules: doc && doc.stripRules ? doc.stripRules : []
     };
   });
+}
+
+async function selectionBarDockSuite(browser, engine) {
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    deviceScaleFactor: 2,
+    isMobile: true,
+    hasTouch: true
+  });
+  const bucket = { console: [], pageerror: [], failed: [], remote: [] };
+  const page = await context.newPage();
+  attachGuards(page, bucket);
+  const label = engine + " selection dock";
+  const lines = ["TOP-SELECT unique highlight near the top of the reader."];
+  for (let i = 0; i < 48; i++) {
+    lines.push("FILLER-LINE-" + String(i).padStart(2, "0") + " keeps the page tall enough to scroll.");
+  }
+  lines.push("BOTTOM-SELECT unique highlight near the bottom of the reader.");
+  for (let i = 0; i < 8; i++) {
+    lines.push("TAIL-LINE-" + String(i).padStart(2, "0") + " stays after the lower highlight.");
+  }
+  await openPaste(page, lines.join("\n"));
+  await setMode(page, "scroll");
+
+  async function placeAndSelect(phrase, where) {
+    await page.evaluate(({ phrase, where }) => {
+      const book = document.getElementById("book");
+      const node = document.getElementById("bookText").firstChild;
+      const start = node.data.indexOf(phrase);
+      if (start < 0) throw new Error("missing phrase " + phrase);
+      const range = document.createRange();
+      range.setStart(node, start);
+      range.setEnd(node, start + phrase.length);
+      const rect = range.getBoundingClientRect();
+      const view = book.getBoundingClientRect();
+      if (where === "top") book.scrollTop += rect.top - (view.top + 28);
+      else book.scrollTop += rect.bottom - (view.bottom - 28);
+    }, { phrase, where });
+    await delay(80);
+    await selectBookPhrase(page, phrase);
+    await delay(40);
+  }
+
+  async function assertBarClear(where) {
+    const layout = await page.evaluate(() => {
+      const selection = window.getSelection();
+      const range = selection && selection.rangeCount ? selection.getRangeAt(0) : null;
+      const selected = range ? range.getBoundingClientRect() : null;
+      const bar = document.getElementById("selectionBar").getBoundingClientRect();
+      const readerBar = document.getElementById("readerBar").getBoundingClientRect();
+      const overlap = selected && !(
+        bar.right <= selected.left ||
+        bar.left >= selected.right ||
+        bar.bottom <= selected.top ||
+        bar.top >= selected.bottom
+      );
+      return {
+        dock: document.getElementById("selectionBar").dataset.dock || "",
+        overlap: Boolean(overlap),
+        selected: selected && { top: selected.top, bottom: selected.bottom, left: selected.left, right: selected.right },
+        bar: { top: bar.top, bottom: bar.bottom, left: bar.left, right: bar.right, height: bar.height, width: bar.width },
+        readerBarBottom: readerBar.bottom,
+        viewport: { width: window.innerWidth, height: window.innerHeight },
+        position: getComputedStyle(document.getElementById("selectionBar")).position
+      };
+    });
+    if (layout.position !== "fixed") fail(label + " " + where + " bar was not fixed: " + layout.position);
+    if (!layout.selected) fail(label + " " + where + " lost the highlighted text");
+    if (layout.selected.bottom <= 0 || layout.selected.top >= layout.viewport.height) {
+      fail(label + " " + where + " highlight was not on screen: " + JSON.stringify(layout));
+    }
+    if (layout.overlap) fail(label + " " + where + " selection bar overlapped the highlight: " + JSON.stringify(layout));
+    if (layout.bar.height > 168) fail(label + " " + where + " selection bar grew too tall: " + layout.bar.height);
+    if (layout.bar.width < 380) fail(label + " " + where + " selection bar was not full width: " + layout.bar.width);
+    if (where === "top") {
+      if (layout.dock !== "bottom") fail(label + " top highlight did not dock the bar to the bottom: " + JSON.stringify(layout));
+      if (layout.bar.bottom < layout.viewport.height - 2) fail(label + " bottom-docked bar left the viewport bottom: " + JSON.stringify(layout));
+    } else {
+      if (layout.dock !== "top") fail(label + " bottom highlight did not dock the bar to the top: " + JSON.stringify(layout));
+      if (layout.bar.top + 1 < layout.readerBarBottom) fail(label + " top-docked bar overlapped the reader bar: " + JSON.stringify(layout));
+    }
+  }
+
+  await placeAndSelect("TOP-SELECT unique highlight near the top of the reader.", "top");
+  await assertBarClear("top");
+  await page.click("#dismissSelectionBtn");
+  await page.waitForSelector("#selectionBar", { state: "hidden" });
+
+  await placeAndSelect("BOTTOM-SELECT unique highlight near the bottom of the reader.", "bottom");
+  await assertBarClear("bottom");
+
+  assertClean(label, bucket);
+  await context.close();
 }
 
 async function bookmarksSuite(browser, engine) {
@@ -1692,6 +1808,7 @@ async function runEngine(engine, launcher) {
     await menuScrollSuite(browser, engine);
     await pwaSuite(browser, engine);
     await newlineCleanSuite(browser, engine);
+    await selectionBarDockSuite(browser, engine);
     await bookmarksSuite(browser, engine);
     await edgeCases(browser, engine);
   } finally {

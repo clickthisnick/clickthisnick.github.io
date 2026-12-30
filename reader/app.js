@@ -915,12 +915,13 @@ function renderStripRules() {
       : "No matches in the original book.";
     const flags = document.createElement("div");
     flags.className = "rule-flags";
-    for (const [flag, title] of [["stripBefore", "Before"], ["stripAfter", "After"]]) {
+    for (const [flag, title] of [["stripBefore", "Blank line above"], ["stripAfter", "Blank line below"]]) {
       const toggle = document.createElement("button");
       toggle.type = "button";
       toggle.dataset.flagIndex = String(index);
       toggle.dataset.flag = flag;
       toggle.setAttribute("aria-pressed", rule && rule[flag] ? "true" : "false");
+      toggle.setAttribute("aria-label", (flag === "stripBefore" ? "Also delete blank line above match" : "Also delete blank line below match") + (rule && rule[flag] ? ", on" : ", off"));
       toggle.textContent = title + (rule && rule[flag] ? " · on" : "");
       flags.append(toggle);
     }
@@ -1017,8 +1018,110 @@ function selectionRange() {
   return liveSelectionRange() || cachedSelectionRange;
 }
 
+let lastSelectionRect = null;
+
 function hideSelectionBar() {
   selectionBar.hidden = true;
+  selectionBar.classList.remove("dock-top", "dock-bottom");
+  selectionBar.style.top = "";
+  selectionBar.style.bottom = "";
+  delete selectionBar.dataset.dock;
+}
+
+function rectsOverlap(a, b, gap) {
+  const pad = gap || 0;
+  return !(a.right <= b.left + pad || a.left >= b.right - pad || a.bottom <= b.top + pad || a.top >= b.bottom - pad);
+}
+
+function viewportBox() {
+  const view = window.visualViewport;
+  if (view) {
+    return {
+      top: view.offsetTop,
+      bottom: view.offsetTop + view.height,
+      height: view.height
+    };
+  }
+  return { top: 0, bottom: window.innerHeight, height: window.innerHeight };
+}
+
+function liveSelectionClientRect() {
+  const selection = window.getSelection();
+  if (selection && !selection.isCollapsed && selection.rangeCount) {
+    const range = selection.getRangeAt(0);
+    if (bookText.contains(range.commonAncestorContainer) || range.commonAncestorContainer === bookText) {
+      const rect = range.getBoundingClientRect();
+      if (rect.width || rect.height) {
+        lastSelectionRect = {
+          top: rect.top,
+          right: rect.right,
+          bottom: rect.bottom,
+          left: rect.left,
+          width: rect.width,
+          height: rect.height
+        };
+        return lastSelectionRect;
+      }
+    }
+  }
+  return lastSelectionRect;
+}
+
+function paddedSelectionRect(rect) {
+  const handle = 32;
+  const callout = 52;
+  return {
+    top: rect.top - callout,
+    right: rect.right + 12,
+    bottom: rect.bottom + handle,
+    left: rect.left - 12
+  };
+}
+
+function dockSelectionBar(where) {
+  const topDock = where === "top";
+  selectionBar.classList.toggle("dock-top", topDock);
+  selectionBar.classList.toggle("dock-bottom", !topDock);
+  selectionBar.dataset.dock = topDock ? "top" : "bottom";
+  if (topDock) {
+    const readerBar = document.getElementById("readerBar").getBoundingClientRect();
+    const progress = document.querySelector(".progress-wrap");
+    const progressBottom = progress ? progress.getBoundingClientRect().bottom : readerBar.bottom;
+    selectionBar.style.top = Math.max(readerBar.bottom, progressBottom) + "px";
+    selectionBar.style.bottom = "auto";
+  } else {
+    selectionBar.style.top = "auto";
+    selectionBar.style.bottom = "0px";
+  }
+}
+
+function overlapArea(a, b) {
+  const width = Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left));
+  const height = Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top));
+  return width * height;
+}
+
+function placeSelectionBar() {
+  if (selectionBar.hidden) return;
+  const selected = liveSelectionClientRect();
+  const view = viewportBox();
+  const inUpper = Boolean(selected && selected.bottom <= view.top + view.height * 0.6);
+  let dock = inUpper ? "bottom" : "top";
+  dockSelectionBar(dock);
+  if (!selected) return;
+  const padded = paddedSelectionRect(selected);
+  let bar = selectionBar.getBoundingClientRect();
+  if (rectsOverlap(bar, padded, 6) || rectsOverlap(bar, selected, 0)) {
+    dock = dock === "bottom" ? "top" : "bottom";
+    dockSelectionBar(dock);
+    bar = selectionBar.getBoundingClientRect();
+  }
+  if (rectsOverlap(bar, selected, 0)) {
+    const other = dock === "bottom" ? "top" : "bottom";
+    dockSelectionBar(other);
+    const otherBar = selectionBar.getBoundingClientRect();
+    if (overlapArea(otherBar, selected) > overlapArea(bar, selected)) dockSelectionBar(dock);
+  }
 }
 
 function unlockPagesForSelection() {
@@ -1055,6 +1158,7 @@ function updateSelectionBar() {
     cachedSelection = "";
     cachedSelectionRange = null;
     holdingSelectionBar = false;
+    lastSelectionRect = null;
     hideSelectionBar();
     relockPagesAfterSelection();
     return;
@@ -1063,6 +1167,7 @@ function updateSelectionBar() {
   selectionPreview.textContent = "Remove \"" + previewRule(text) + "\" (" + matchLabel(count) + ")";
   selectionBar.hidden = false;
   if (settings.mode === "pages") unlockPagesForSelection();
+  placeSelectionBar();
 }
 
 function currentBookmarks() {
@@ -1402,11 +1507,7 @@ function keepSelectionOnPress(event) {
   holdingSelectionBar = true;
   event.preventDefault();
 }
-const selectionBeforeBtn = document.getElementById("selectionBeforeBtn");
-const selectionAfterBtn = document.getElementById("selectionAfterBtn");
-selectionBeforeBtn.classList.add("chip");
-selectionAfterBtn.classList.add("chip");
-for (const button of [bookmarkSelectionBtn, document.getElementById("removeSelectionBtn"), document.getElementById("dismissSelectionBtn"), selectAcrossBtn, selectionBeforeBtn, selectionAfterBtn]) {
+for (const button of [bookmarkSelectionBtn, document.getElementById("removeSelectionBtn"), document.getElementById("dismissSelectionBtn"), selectAcrossBtn]) {
   button.addEventListener("pointerdown", keepSelectionOnPress);
   button.addEventListener("mousedown", keepSelectionOnPress);
 }
@@ -1434,20 +1535,10 @@ document.getElementById("removeSelectionBtn").addEventListener("click", async ()
   if (!text || !current) return;
   await applyStripRulesToBook([...(current.stripRules || []), {
     text,
-    stripBefore: selectionBeforeBtn.getAttribute("aria-pressed") === "true",
-    stripAfter: selectionAfterBtn.getAttribute("aria-pressed") === "true"
+    stripBefore: false,
+    stripAfter: false
   }]);
-  selectionBeforeBtn.setAttribute("aria-pressed", "false");
-  selectionAfterBtn.setAttribute("aria-pressed", "false");
   await relockPagesAfterSelection();
-});
-selectionBeforeBtn.addEventListener("click", () => {
-  const on = selectionBeforeBtn.getAttribute("aria-pressed") !== "true";
-  selectionBeforeBtn.setAttribute("aria-pressed", on ? "true" : "false");
-});
-selectionAfterBtn.addEventListener("click", () => {
-  const on = selectionAfterBtn.getAttribute("aria-pressed") !== "true";
-  selectionAfterBtn.setAttribute("aria-pressed", on ? "true" : "false");
 });
 document.getElementById("dismissSelectionBtn").addEventListener("click", async () => {
   cachedSelection = "";
@@ -1462,6 +1553,20 @@ selectAcrossBtn.addEventListener("click", () => {
   unlockPagesForSelection();
 });
 document.addEventListener("selectionchange", updateSelectionBar);
+book.addEventListener("scroll", () => {
+  if (!selectionBar.hidden) placeSelectionBar();
+}, { passive: true });
+window.addEventListener("resize", () => {
+  if (!selectionBar.hidden) placeSelectionBar();
+});
+if (window.visualViewport) {
+  window.visualViewport.addEventListener("resize", () => {
+    if (!selectionBar.hidden) placeSelectionBar();
+  });
+  window.visualViewport.addEventListener("scroll", () => {
+    if (!selectionBar.hidden) placeSelectionBar();
+  });
+}
 document.getElementById("prevBtn").addEventListener("click", () => turnPage(-1));
 document.getElementById("nextBtn").addEventListener("click", () => turnPage(1));
 
