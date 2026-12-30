@@ -74,22 +74,25 @@
       </div>
       <p class="muted" id="progressLabel">0%</p>
     </div>
+    <div id="selectionBar" hidden>
+      <button type="button" class="primary" id="removeSelectionBtn">Remove from this book</button>
+      <button type="button" id="dismissSelectionBtn" aria-label="Clear selection">×</button>
+    </div>
     <div id="bookShell">
-      <button type="button" class="page-hit prev" id="prevPageBtn" hidden aria-label="Previous page"></button>
       <div id="book" tabindex="0">
         <pre id="bookText"></pre>
       </div>
-      <button type="button" class="page-hit next" id="nextPageBtn" hidden aria-label="Next page"></button>
     </div>
     <div id="cleanSheet" hidden>
       <div class="clean-card">
-        <h2>Strip text</h2>
-        <p class="clean-help">One phrase per line. Matching ignores case. The original book stays saved.</p>
-        <label class="field" for="stripBox">Text to strip</label>
-        <textarea id="stripBox" rows="5" placeholder="Watermark or repeated header"></textarea>
+        <h2>Rules for this book</h2>
+        <p class="clean-help">These phrases are removed from this book only. Matching ignores case and line breaks. The original book stays saved.</p>
+        <ul class="strip-rules" id="stripRuleList"></ul>
+        <label class="field" for="stripInput">Text to strip</label>
+        <textarea id="stripInput" rows="3" placeholder="Watermark or repeated header"></textarea>
         <div class="row">
-          <button type="button" class="primary" id="applyStripBtn">Apply</button>
-          <button type="button" id="clearStripBtn">Clear</button>
+          <button type="button" class="primary" id="addStripBtn">Add</button>
+          <button type="button" id="clearStripBtn" hidden>Clear all</button>
           <button type="button" id="closeCleanBtn">Close</button>
         </div>
       </div>

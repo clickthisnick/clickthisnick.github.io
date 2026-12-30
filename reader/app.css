@@ -363,19 +363,85 @@ textarea {
   clip-path: inset(0 0 var(--page-clip-bottom, 0px) 0);
 }
 
-.page-hit {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  width: 28%;
-  border: 0;
-  background: transparent;
-  min-width: 44px;
-  z-index: 1;
+#readerScreen,
+#readerScreen .reader-bar,
+#readerScreen .reader-title,
+#readerScreen .menu,
+#readerScreen .progress-wrap,
+#readerScreen button,
+#selectionBar,
+#cleanSheet,
+#libraryScreen .topbar,
+#libraryScreen .menu,
+#libraryScreen button {
+  -webkit-user-select: none;
+  user-select: none;
 }
 
-.page-hit.prev { left: 0; }
-.page-hit.next { right: 0; }
+#book,
+#bookText {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+#cleanSheet textarea,
+#cleanSheet input,
+#libraryScreen textarea,
+#libraryScreen input,
+#readerScreen textarea,
+#readerScreen input {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+#selectionBar {
+  position: absolute;
+  left: max(10px, env(safe-area-inset-left));
+  right: max(10px, env(safe-area-inset-right));
+  top: calc(max(8px, env(safe-area-inset-top)) + 58px);
+  z-index: 5;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+#selectionBar button { flex: 1; }
+#dismissSelectionBtn { flex: 0 0 44px; padding: 0; }
+
+.strip-rules {
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+}
+
+.strip-rules li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+}
+
+.strip-rules span {
+  flex: 1;
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: #222;
+  font-size: 16px;
+}
+
+.strip-rules button {
+  flex: 0 0 44px;
+  padding: 0;
+  background: #f4d6d6;
+  color: #6b1212;
+}
+
+#stripInput {
+  width: 100%;
+  min-height: 72px;
+  margin: 0 0 12px;
+}
 
 #bookShell {
   position: relative;

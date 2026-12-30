@@ -237,13 +237,13 @@ export async function parseFile(file) {
 }
 
 export function normalizeStripRules(rules) {
-  const list = Array.isArray(rules) ? rules : String(rules || "").split(/\r?\n/);
+  const list = Array.isArray(rules) ? rules : [rules];
   const seen = new Set();
   const out = [];
   for (const rule of list) {
-    const text = String(rule || "").trim();
+    const text = String(rule || "").replace(/\r\n/g, "\n").replace(/\r/g, "\n").trim();
     if (!text) continue;
-    const key = text.toLowerCase();
+    const key = text.toLowerCase().replace(/\s+/g, " ");
     if (seen.has(key)) continue;
     seen.add(key);
     out.push(text);
@@ -251,34 +251,48 @@ export function normalizeStripRules(rules) {
   return out;
 }
 
+function escapeRegExp(text) {
+  return String(text).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function stripPattern(rule) {
+  const parts = String(rule || "").trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return null;
+  return new RegExp(parts.map(escapeRegExp).join("\\s+"), "gi");
+}
+
 export function applyStripRules(original, rules) {
   const source = String(original || "");
   const active = normalizeStripRules(rules);
+  if (!active.length) {
+    return {
+      text: source,
+      map: Array.from(source, (_, index) => index)
+    };
+  }
+  const removed = new Array(source.length).fill(false);
+  for (const rule of active) {
+    const pattern = stripPattern(rule);
+    if (!pattern) continue;
+    let match = pattern.exec(source);
+    while (match) {
+      for (let i = match.index; i < match.index + match[0].length; i++) removed[i] = true;
+      if (!match[0].length) pattern.lastIndex += 1;
+      match = pattern.exec(source);
+    }
+  }
   const lines = source.split("\n");
   const kept = [];
   let offset = 0;
   let wrote = 0;
   for (const line of lines) {
-    let chars = Array.from(line, (ch, i) => ({ ch, i: offset + i }));
-    for (const rule of active) {
-      const needle = rule.toLowerCase();
-      const hay = chars.map((item) => item.ch).join("").toLowerCase();
-      const next = [];
-      let pos = 0;
-      while (pos < chars.length) {
-        const hit = hay.indexOf(needle, pos);
-        if (hit === -1) {
-          next.push(...chars.slice(pos));
-          break;
-        }
-        next.push(...chars.slice(pos, hit));
-        pos = hit + needle.length;
-      }
-      chars = next;
+    const chars = [];
+    for (let i = 0; i < line.length; i++) {
+      if (!removed[offset + i]) chars.push({ ch: line[i], i: offset + i });
     }
     const originalHasText = /\S/.test(line);
     const keptHasText = chars.some((item) => /\S/.test(item.ch));
-    if (!active.length || keptHasText || !originalHasText) {
+    if (keptHasText || !originalHasText) {
       if (wrote) kept.push({ ch: "\n", i: Math.max(0, offset - 1) });
       kept.push(...chars);
       wrote += 1;
