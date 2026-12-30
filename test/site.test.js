@@ -3922,6 +3922,7 @@ test("reader stays local, phone-sized, and remembers a library", async function 
   assert.ok(css.includes("min-height: 44px"));
   assert.equal(css.includes("100vh"), false);
   assert.ok(app.includes("history.replaceState"));
+  assert.ok(app.includes("fileOpenSeq"));
   assert.ok(app.includes("document.fonts.ready"));
   assert.ok(app.includes("writePosition"));
   assert.ok(app.includes("pageshow"));

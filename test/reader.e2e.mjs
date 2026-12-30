@@ -92,6 +92,25 @@ async function waitReady(page) {
   await page.waitForFunction(() => document.getElementById("readerScreen").dataset.ready === "1");
 }
 
+async function currentStatus(page) {
+  return page.locator("#libraryStatus").innerText();
+}
+
+async function waitForFileResult(page, before, pattern) {
+  await page.evaluate(() => {
+    document.getElementById("libraryStatus").dataset.changed = "";
+  });
+  await page.waitForFunction(({ before, pattern }) => {
+    const el = document.getElementById("libraryStatus");
+    const text = el.textContent || "";
+    if (text !== before) el.dataset.changed = "1";
+    return el.dataset.changed === "1" && Boolean(text) && !text.startsWith("Opening ") && new RegExp(pattern, "i").test(text);
+  }, { before, pattern });
+  const text = await page.locator("#libraryStatus").innerText();
+  if (!new RegExp(pattern, "i").test(text)) fail("status did not stay on /" + pattern + "/: " + text);
+  return text;
+}
+
 async function moveDeep(page) {
   await page.evaluate(() => {
     const book = document.getElementById("book");
@@ -227,39 +246,39 @@ async function edgeCases(browser, engine) {
   }
 
   await page.click("#backBtn");
+  let before = await currentStatus(page);
   await page.setInputFiles("#fileInput", {
     name: "broken.pdf",
     mimeType: "application/pdf",
     buffer: Buffer.from("this is not a pdf")
   });
-  await page.waitForFunction(() => /could not be read|damaged/i.test(document.getElementById("libraryStatus").textContent || ""));
-  const badPdf = await page.locator("#libraryStatus").innerText();
+  const badPdf = await waitForFileResult(page, before, "This PDF could not be read|damaged or incomplete");
   if (!/could not be read|damaged/i.test(badPdf)) fail(engine + " corrupt pdf: " + badPdf);
 
   const encrypted = Buffer.from(
     "%PDF-1.4\n1 0 obj<< /Type /Catalog /Pages 2 0 R >>endobj\n2 0 obj<< /Type /Pages /Kids [] /Count 0 >>endobj\ntrailer<< /Root 1 0 R /Encrypt 3 0 R >>\n%%EOF\n"
   );
+  before = await currentStatus(page);
   await page.setInputFiles("#fileInput", { name: "locked.pdf", mimeType: "application/pdf", buffer: encrypted });
-  await page.waitForFunction(() => /locked|encrypted|could not be read|damaged|no extractable/i.test(document.getElementById("libraryStatus").textContent || ""));
-  const locked = await page.locator("#libraryStatus").innerText();
-  if (!/locked|encrypted|could not be read|damaged|no extractable/i.test(locked)) fail(engine + " encrypted pdf: " + locked);
+  const locked = await waitForFileResult(page, before, "locked or encrypted|could not be read|no extractable text");
+  if (!/locked|encrypted|could not be read|no extractable/i.test(locked)) fail(engine + " encrypted pdf: " + locked);
 
   const imageOnly = Buffer.from(
     "%PDF-1.4\n1 0 obj<< /Type /Catalog /Pages 2 0 R >>endobj\n2 0 obj<< /Type /Pages /Kids [3 0 R] /Count 1 >>endobj\n3 0 obj<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R >>endobj\n4 0 obj<< /Length 0 >>stream\nendstream\nendobj\nxref\n0 5\n0000000000 65535 f \ntrailer<< /Size 5 /Root 1 0 R >>\nstartxref\n0\n%%EOF\n"
   );
+  before = await currentStatus(page);
   await page.setInputFiles("#fileInput", { name: "scan.pdf", mimeType: "application/pdf", buffer: imageOnly });
-  await page.waitForFunction(() => /no extractable text|could not be read|damaged/i.test(document.getElementById("libraryStatus").textContent || ""));
-  const scanned = await page.locator("#libraryStatus").innerText();
-  if (!/no extractable text|could not be read|damaged/i.test(scanned)) fail(engine + " image pdf: " + scanned);
+  const scanned = await waitForFileResult(page, before, "no extractable text");
+  if (!/no extractable text/i.test(scanned)) fail(engine + " image pdf: " + scanned);
 
+  before = await currentStatus(page);
   await page.setInputFiles("#fileInput", {
     name: "bad.epub",
     mimeType: "application/epub+zip",
     buffer: Buffer.from("not an epub")
   });
-  await page.waitForFunction(() => /epub|could not|readable|archive/i.test(document.getElementById("libraryStatus").textContent || ""));
-  const badEpub = await page.locator("#libraryStatus").innerText();
-  if (!/epub|could not|readable|archive/i.test(badEpub)) fail(engine + " bad epub: " + badEpub);
+  const badEpub = await waitForFileResult(page, before, "not a readable EPUB|EPUB archive|not an EPUB");
+  if (!/EPUB/i.test(badEpub)) fail(engine + " bad epub: " + badEpub);
 
   await openPaste(page, "Book Keep\n\n" + LONG_TEXT.slice(0, 400));
   const keepUrl = bookUrl(page);

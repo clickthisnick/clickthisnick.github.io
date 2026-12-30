@@ -44,6 +44,7 @@ let restoreOffsetTarget = 0;
 let restoreUntil = 0;
 let userMoved = false;
 let turnLock = 0;
+let fileOpenSeq = 0;
 
 function setStatus(message) {
   libraryStatus.textContent = message || "";
@@ -470,11 +471,16 @@ fileInput.addEventListener("change", async () => {
   const file = fileInput.files && fileInput.files[0];
   fileInput.value = "";
   if (!file) return;
+  const seq = ++fileOpenSeq;
   try {
     setStatus("Opening " + file.name + "…");
-    await openParsed(await parseFile(file));
+    const parsed = await parseFile(file);
+    if (seq !== fileOpenSeq) return;
+    await openParsed(parsed);
+    if (seq !== fileOpenSeq) return;
     setStatus("");
   } catch (error) {
+    if (seq !== fileOpenSeq) return;
     setStatus(error.message || "Could not open that file.");
   }
 });
