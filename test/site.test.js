@@ -3391,6 +3391,8 @@ test("color runner and math gate runner use the shared highway", async function 
   assert.ok(color.includes("WRONG COLOR! -10"));
   assert.ok(color.includes("OFF TRACK! -10"));
   assert.ok(color.includes("A miss scores nothing"));
+  assert.ok(color.includes("colorRunnerHelp"));
+  assert.ok(color.includes("leaving the road costs 10 points"));
   assert.ok(color.includes("source-atop"));
   assert.ok(color.includes("bg-landscape.jpg"));
   assert.ok(fs.existsSync(path.join(root, "games/assets/color-runner/bg.jpg")));
