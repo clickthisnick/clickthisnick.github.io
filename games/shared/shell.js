@@ -1,5 +1,5 @@
 import { createTilt, applyStage } from "./tilt.js";
-import { FACE_HELP, applyModeSearch, centerSubject, copyShareText, createFaceHold, faceFrameAngle, faceNoticeText, faceSteerAllowed, modeHref, paintFaceAlign, readInputMode, shareGameUrl, syncModeUrl, writeInputMode } from "./face.js";
+import { FACE_HELP, applyModeSearch, copyShareText, faceFrameAngle, faceNoticeText, faceSteerAllowed, modeHref, paintFaceAlign, readInputMode, shareGameUrl, syncModeUrl, warmFaceAssets, writeInputMode } from "./face.js";
 import { tuningFor } from "./tuning.js";
 import { clockParts, modeName } from "./modes.js";
 import { bestKey, readBest, recordScore, restoreBest, clearGameBests } from "./best.js";
@@ -208,7 +208,7 @@ export function mountGame(opts) {
     '<button type="button" id="copyLinkBtn" class="copy-link">Copy Link</button></div>' +
     '<div class="start-options"><label id="themePick" class="theme-pick" hidden>Theme <select id="themeSelect" aria-label="Theme"></select></label><div id="optionChips"></div></div></div>' +
     '<div id="faceAlign" class="face-align" hidden aria-hidden="true"><video id="faceVideo" class="face-video" playsinline webkit-playsinline muted autoplay></video><canvas id="faceThumb" width="160" height="120"></canvas><p id="faceCalPrompt" class="face-cal-prompt">Center your face</p></div>' +
-    '<div id="faceWait" class="face-wait" hidden><p id="faceWaitHelp" class="face-wait-help"></p><p id="faceWaitStatus" class="face-wait-status" role="status">Waiting for face in ring…</p><button type="button" id="faceStartAnyway">Start anyway</button></div>' +
+    '<div id="faceWait" class="face-wait" hidden><p id="faceWaitHelp" class="face-wait-help"></p><p id="faceWaitStatus" class="face-wait-status" role="status">Loading camera…</p><button type="button" id="faceStartAnyway" disabled>Tap to start</button></div>' +
     '<p id="faceNotice" class="face-notice" hidden role="status"></p>' +
     '<div id="countOverlay" class="count-overlay" hidden><p id="countNum">3</p></div>' +
     '<div id="hud" hidden aria-hidden="true">' +
@@ -517,18 +517,27 @@ export function mountGame(opts) {
     const wait = document.getElementById("faceWait");
     const faceOn = tilt.inputMode() === "face";
     const status = tilt.faceStatus();
-    const calibrating = faceOn && (countingDown() || faceWaiting);
+    const startVisible = !!(startScreen && !startScreen.hidden);
+    const previewing = faceOn && !running && (faceWaiting || countingDown());
     const text = faceOn ? faceNoticeText(status) : "";
     paintFaceHelp();
-    stage.classList.toggle("face-calibrating", calibrating && (status === "live" || status === "loading" || faceWaiting));
+    stage.classList.toggle("face-calibrating", previewing && (status === "live" || status === "loading" || status === "prompt" || faceWaiting));
     stage.classList.toggle("face-waiting", faceWaiting);
     if (wait) wait.hidden = !faceWaiting;
     if (notice) {
       notice.hidden = !text;
       notice.textContent = text;
     }
-    if (prompt) prompt.hidden = !(faceOn && countingDown());
-    const showPreview = faceOn && (status === "live" || status === "loading" || faceWaiting);
+    if (prompt) {
+      prompt.hidden = !(faceOn && previewing);
+      if (!prompt.hidden) {
+        if (status === "loading") prompt.textContent = "Loading camera…";
+        else if (status === "prompt") prompt.textContent = "Tap Play to turn on the camera";
+        else if (faceWaiting && status === "live") prompt.textContent = "Camera ready";
+        else prompt.textContent = "Center your face";
+      }
+    }
+    const showPreview = faceOn && (status === "live" || status === "loading" || faceWaiting || (startVisible && status !== "idle" && status !== "denied" && status !== "unavailable" && status !== "paused"));
     if (align) {
       align.hidden = !showPreview;
       const face = tilt.faceInput();
@@ -736,6 +745,10 @@ export function mountGame(opts) {
     summaryScreen.hidden = true;
     setPlay(false);
     startScreen.hidden = false;
+    faceWaiting = false;
+    stage.classList.remove("face-waiting");
+    if (tilt.inputMode() === "face") engage(false, false);
+    paintFaceUi();
     document.getElementById("startBtn").focus();
   }
 
@@ -914,8 +927,8 @@ export function mountGame(opts) {
     requestAnimationFrame(frame);
   }
 
-  function engage(recenter) {
-    return tilt.requestPermission().then(function () {
+  function engage(recenter, gesture) {
+    return tilt.requestPermission(!!gesture).then(function () {
       tilt.start();
       if (tilt.inputMode() === "face") tilt.setInputMode("face", false);
       paintFaceUi();
@@ -994,45 +1007,74 @@ export function mountGame(opts) {
     }, function () { audio.play("beep"); });
   }
 
+  function beginFaceRound() {
+    audio.play("go");
+    tilt.recenter();
+    stage.classList.remove("face-calibrating");
+    stage.classList.remove("face-waiting");
+    begin();
+    requestAnimationFrame(function () {
+      requestAnimationFrame(function () { suppressTapPause = false; });
+    });
+  }
+
   function waitForFace(done) {
     faceWaiting = true;
-    const hold = createFaceHold();
     const wait = document.getElementById("faceWait");
     const statusEl = document.getElementById("faceWaitStatus");
-    const anyway = document.getElementById("faceStartAnyway");
+    const tapBtn = document.getElementById("faceStartAnyway");
     let lastStamp = -1;
     let sawAdvance = false;
     let finished = false;
-    paintFaceUi();
-    function finish() {
-      if (finished) return;
-      finished = true;
-      faceWaiting = false;
-      if (wait) wait.hidden = true;
-      stage.classList.remove("face-waiting");
-      done();
+    if (tapBtn) {
+      tapBtn.textContent = "Tap to start";
+      tapBtn.disabled = true;
     }
-    function onAnyway() { finish(); }
-    if (anyway) anyway.addEventListener("click", onAnyway, { once: true });
-    function tick(now) {
-      if (finished) return;
-      paintFaceUi();
+    paintFaceUi();
+    function cameraReady() {
       const face = tilt.faceInput();
+      const status = face.status();
+      if (status === "denied" || status === "unavailable") return true;
       const video = face.video();
       const live = !!(video && video.readyState >= 2 && video.videoWidth > 0 && !video.paused);
       if (live && lastStamp >= 0 && video.currentTime !== lastStamp) sawAdvance = true;
       if (live) lastStamp = video.currentTime;
-      const gray = face.gray();
-      const seen = typeof face.faceSeen === "function" ? face.faceSeen() : centerSubject(gray);
-      const present = live && sawAdvance && seen;
-      if (statusEl) {
-        if (face.status() === "loading") statusEl.textContent = "Loading face tracker…";
-        else statusEl.textContent = present ? "Face found. Hold still…" : "Waiting for face in ring…";
+      return status === "live" && live && sawAdvance;
+    }
+    function finish() {
+      if (finished) return;
+      if (!cameraReady()) return;
+      finished = true;
+      faceWaiting = false;
+      if (tapBtn) tapBtn.removeEventListener("click", onTap);
+      if (wait) {
+        wait.hidden = true;
+        wait.removeEventListener("click", onTap);
       }
-      if (hold.update(present, now)) {
-        if (anyway) anyway.removeEventListener("click", onAnyway);
-        finish();
-        return;
+      stage.classList.remove("face-waiting");
+      done();
+    }
+    function onTap(e) {
+      if (e) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+      finish();
+    }
+    if (tapBtn) tapBtn.addEventListener("click", onTap);
+    if (wait) wait.addEventListener("click", onTap);
+    function tick() {
+      if (finished) return;
+      paintFaceUi();
+      const ready = cameraReady();
+      const status = tilt.faceStatus();
+      if (tapBtn) tapBtn.disabled = !ready;
+      if (statusEl) {
+        if (status === "prompt") statusEl.textContent = "Tap to turn on the camera";
+        else if (status === "loading") statusEl.textContent = "Loading face tracker…";
+        else if (status === "denied" || status === "unavailable") statusEl.textContent = faceNoticeText(status);
+        else if (!ready) statusEl.textContent = "Waiting for camera…";
+        else statusEl.textContent = "Camera ready. Tap to start";
       }
       requestAnimationFrame(tick);
     }
@@ -1049,10 +1091,10 @@ export function mountGame(opts) {
     startScreen.hidden = true;
     summaryScreen.hidden = true;
     applyRoundTheme(themePick);
-    engage(false).then(function () {
+    engage(false, true).then(function () {
       audio.unlock();
       resize();
-      if (tilt.inputMode() === "face") waitForFace(beginCountdown);
+      if (tilt.inputMode() === "face") waitForFace(beginFaceRound);
       else beginCountdown();
     }, function () {
       suppressTapPause = false;
@@ -1191,5 +1233,9 @@ export function mountGame(opts) {
   window.addEventListener("orientationchange", resize);
   if (window.visualViewport) window.visualViewport.addEventListener("resize", resize);
   resize();
+  if (tilt.inputMode() === "face") {
+    warmFaceAssets();
+    engage(false, false);
+  }
   requestAnimationFrame(frame);
 }

@@ -362,7 +362,7 @@ test("rounds recenter after the 3-2-1 countdown", function () {
   const engageFn = shell.slice(shell.indexOf("function engage("), playStart);
   assert.ok(engageFn.includes("tilt.start()"), "motion starts before the countdown so samples are fresh");
   assert.ok(engageFn.includes("if (recenter) tilt.recenter()"));
-  assert.ok(shell.includes("engage(false)"), "Play starts sensors without capturing the baseline yet");
+  assert.ok(shell.includes("engage(false, true)"), "Play starts sensors without capturing the baseline yet");
   assert.equal(play.includes("engage(true)"), false);
   assert.ok(shell.includes('getElementById("startBtn").addEventListener("click"'));
   assert.ok(shell.includes("startRound();"));
@@ -3488,7 +3488,7 @@ test("games pages install as an offline app scoped to /games/", function () {
   assert.equal(register.includes("<script"), false);
 
   const worker = read("games/sw.js");
-  assert.ok(worker.includes('const CACHE = "games-offline-v21"'));
+  assert.ok(worker.includes('const CACHE = "games-offline-v22"'));
   assert.ok(worker.includes("/games/assets/math-gate/bg.jpg"));
   assert.ok(worker.includes("/games/assets/math-gate/bg-landscape.jpg"));
   assert.ok(worker.includes("/games/assets/math-gate/marine.png"));
@@ -3604,6 +3604,7 @@ test("face stick dead zone, clamp, and layout mapping stay plank-correct", async
   assert.deepEqual(face.mapFaceToScreen(6, 0, 0, 180), { x: -6, y: 0 });
   assert.ok(face.faceNoticeText("denied").includes("Camera permission"));
   assert.ok(face.faceNoticeText("unavailable").includes("No front camera"));
+  assert.ok(face.faceNoticeText("prompt").includes("Tap Play"));
   assert.equal(face.faceNoticeText("live"), "");
 });
 
@@ -3631,6 +3632,8 @@ test("face camera fails soft when mediaDevices is missing or permission is denie
     win: { addEventListener() {}, removeEventListener() {} }
   });
   assert.equal(await denied.start(), false);
+  assert.equal(denied.status(), "prompt");
+  assert.equal(await denied.start({ gesture: true }), false);
   assert.equal(denied.status(), "denied");
   denied.stop();
 
@@ -3758,8 +3761,9 @@ test("Face Mode instructions stay hidden in Board Mode and landscape mapping sta
   assert.ok(face.FACE_HELP.includes("Lean to steer"));
   assert.equal(shell.includes('id="faceHelp"'), false);
   assert.ok(shell.includes('id="faceWait"'));
-  assert.ok(shell.includes("Waiting for face in ring"));
-  assert.ok(shell.includes("Start anyway"));
+  assert.ok(shell.includes("Camera ready. Tap to start"));
+  assert.ok(shell.includes("Tap to start"));
+  assert.equal(shell.includes("Start anyway"), false);
   assert.ok(shell.includes("waitForFace"));
   assert.ok(shell.includes('id="faceCalPrompt"'));
   assert.ok(shell.includes("Center your face"));
@@ -4413,4 +4417,81 @@ test("color runner switches active color on the gate crossing frame", async func
     }
     assert.equal(crossed, true, w + "x" + height + " crosses the color gate");
   }
+});
+
+test("Face Mode waits for Tap to start and does not run the 3-2-1 countdown", function () {
+  const shell = read("games/shared/shell.js");
+  const startRound = shell.slice(shell.indexOf("function startRound("), shell.indexOf('getElementById("startBtn").addEventListener("click"'));
+  assert.ok(startRound.includes('waitForFace(beginFaceRound)'), "Face Mode arms a tap instead of the countdown");
+  assert.ok(startRound.includes("else beginCountdown()"), "Board Mode still uses the 3-2-1 countdown");
+  assert.equal(startRound.includes("waitForFace(beginCountdown)"), false);
+  const wait = shell.slice(shell.indexOf("function waitForFace("), shell.indexOf("function startRound("));
+  assert.ok(wait.includes("Tap to start"));
+  assert.ok(wait.includes("Camera ready. Tap to start"));
+  assert.ok(wait.includes("tapBtn.disabled = !ready"));
+  assert.ok(wait.includes("if (!cameraReady()) return"));
+  assert.equal(wait.includes("hold.update"), false, "Face Mode no longer auto-starts after a face hold");
+  assert.equal(wait.includes("beginCountdown"), false);
+  assert.equal(wait.includes("runCountdown"), false);
+  const faceBegin = shell.slice(shell.indexOf("function beginFaceRound("), shell.indexOf("function waitForFace("));
+  assert.ok(faceBegin.includes("tilt.recenter()"));
+  assert.ok(faceBegin.includes("begin()"));
+  assert.equal(faceBegin.includes("runCountdown"), false);
+});
+
+test("Face Mode starts the camera on game load and warms the model from the hub", async function () {
+  const shell = read("games/shared/shell.js");
+  const menu = read("games/index.html");
+  assert.ok(shell.includes('if (tilt.inputMode() === "face") {\n    warmFaceAssets();\n    engage(false, false);\n  }'), "opening a Face Mode game requests the camera immediately");
+  assert.ok(shell.includes("engage(false, true)"), "Play retries the camera from a user gesture");
+  assert.ok(menu.includes("warmFaceAssets"));
+  assert.ok(menu.includes("requestFacePermission"));
+  assert.ok(menu.includes('readInputMode() !== "face"'));
+  const face = await import(pathToFileURL(path.join(root, "games/shared/face.js")).href);
+  const fetched = [];
+  await face.warmFaceAssets(function (url) {
+    fetched.push(url);
+    return Promise.resolve({ ok: true });
+  });
+  assert.deepEqual(fetched, face.FACE_MODEL_ASSETS);
+  const stopped = [];
+  const granted = await face.requestFacePermission({
+    mediaDevices: {
+      getUserMedia() {
+        return Promise.resolve({
+          getTracks() {
+            return [{ stop() { stopped.push("track"); } }];
+          }
+        });
+      }
+    }
+  });
+  assert.equal(granted, true);
+  assert.deepEqual(stopped, ["track"]);
+  const denied = await face.requestFacePermission({
+    mediaDevices: {
+      getUserMedia() {
+        const err = new Error("denied");
+        err.name = "NotAllowedError";
+        return Promise.reject(err);
+      }
+    }
+  });
+  assert.equal(denied, false);
+});
+
+test("Face Mode video stays inline, muted, and visible for iOS Safari", function () {
+  const shell = read("games/shared/shell.js");
+  const face = read("games/shared/face.js");
+  const css = read("games/shared/game.css");
+  assert.ok(shell.includes('playsinline webkit-playsinline muted autoplay'));
+  assert.ok(face.includes('video.setAttribute("playsinline", "")'));
+  assert.ok(face.includes('video.setAttribute("webkit-playsinline", "")'));
+  assert.ok(face.includes('video.setAttribute("muted", "")'));
+  assert.ok(face.includes("video.playsInline = true"));
+  assert.ok(face.includes("video.muted = true"));
+  assert.equal(/\.face-video\s*\{[^}]*opacity:\s*0/.test(css), false);
+  assert.equal(/\.face-video\s*\{[^}]*display:\s*none/.test(css), false);
+  assert.ok(/\.face-video\s*\{[^}]*opacity:\s*1/.test(css));
+  assert.ok(shell.includes('align.hidden = !showPreview'), "the preview host hides only when Face Mode is idle");
 });

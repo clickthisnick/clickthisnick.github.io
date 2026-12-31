@@ -1,6 +1,6 @@
 "use strict";
 
-const CACHE = "games-offline-v21";
+const CACHE = "games-offline-v22";
 const PRECACHE = [
   "/games/",
   "/games/index.html",

@@ -109,7 +109,7 @@
 <script type="module">
   import { applyStage } from "/games/shared/tilt.js";
   import { readConsoleRotation, writeConsoleRotation, nextRotation, ROTATE_ICON } from "/games/shared/menu.js";
-  import { applyModeSearch, faceSteerAllowed, hubGameRedirect, modeHref, readInputMode, syncModeUrl, writeInputMode } from "/games/shared/face.js";
+  import { applyModeSearch, faceSteerAllowed, hubGameRedirect, modeHref, readInputMode, requestFacePermission, syncModeUrl, warmFaceAssets, writeInputMode } from "/games/shared/face.js";
   const stage = document.getElementById("stage");
   const button = document.getElementById("consoleRotate");
   button.innerHTML = ROTATE_ICON;
@@ -154,6 +154,7 @@
     }
     paintModeLinks(mode);
     syncModeUrl(mode);
+    if (face) warmFaceAssets();
   }
   boardBtn.addEventListener("click", function () {
     writeInputMode("board");
@@ -162,6 +163,18 @@
   faceBtn.addEventListener("click", function () {
     writeInputMode("face");
     paintInput();
+  });
+  grid.addEventListener("click", function (e) {
+    if (readInputMode() !== "face") return;
+    const link = e.target && e.target.closest && e.target.closest("a.tile");
+    if (!link) return;
+    e.preventDefault();
+    const href = link.href;
+    requestFacePermission().then(function () {
+      location.href = href;
+    }, function () {
+      location.href = href;
+    });
   });
   button.addEventListener("click", function () {
     turn = writeConsoleRotation(nextRotation(turn));

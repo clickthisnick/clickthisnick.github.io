@@ -44,6 +44,13 @@ export const FACE_STICK = {
 };
 export const FACE_HELP = "Put phone flat under your face · Center your face in the ring · Lean to steer";
 export const FACE_HOLD_MS = 500;
+export const FACE_MODEL_ASSETS = [
+  "/games/shared/face-ml.js",
+  "/games/shared/vendor/vision_bundle.mjs",
+  "/games/shared/vendor/blaze_face_short_range.tflite",
+  "/games/shared/vendor/wasm/vision_wasm_internal.js",
+  "/games/shared/vendor/wasm/vision_wasm_internal.wasm"
+];
 
 function clamp(n) {
   return Math.max(-1, Math.min(1, n));
@@ -790,7 +797,8 @@ export function createFaceInput(options) {
     listeners.length = 0;
   }
 
-  async function start() {
+  async function start(options) {
+    const gesture = !!(options && options.gesture);
     wanted = true;
     bindLifecycle();
     if (live && stream) return true;
@@ -804,6 +812,7 @@ export function createFaceInput(options) {
       return false;
     }
     ensureNodes();
+    setStatus("loading");
     try {
       stream = await media.getUserMedia({
         video: { facingMode: "user", width: { ideal: 160 }, height: { ideal: 120 }, frameRate: { ideal: 30 } },
@@ -822,7 +831,7 @@ export function createFaceInput(options) {
       }
       if (!stream) {
         const denied = err && (err.name === "NotAllowedError" || err.name === "PermissionDeniedError");
-        setStatus(denied ? "denied" : "unavailable");
+        setStatus(denied ? (gesture ? "denied" : "prompt") : "unavailable");
         return false;
       }
     }
@@ -922,8 +931,50 @@ export function paintFaceAlign(canvas, video, pose, angle, layout) {
 }
 
 export function faceNoticeText(status) {
+  if (status === "prompt") return "Tap Play to turn on the camera. Face Mode needs the front camera.";
   if (status === "denied") return "Camera permission is off. Face Mode needs the front camera. Board tilt, keys, and touch still work.";
   if (status === "unavailable") return "No front camera is available. Face Mode is idle. Board tilt, keys, and touch still work.";
   if (status === "loading") return "Loading face tracker…";
   return "";
+}
+
+/** Prefetch the local face model. Does not open the camera. */
+export function warmFaceAssets(fetchFn) {
+  const load = fetchFn || (typeof fetch === "function" ? fetch : null);
+  if (!load) return Promise.resolve([]);
+  return Promise.all(FACE_MODEL_ASSETS.map(function (url) {
+    return Promise.resolve(load(url, { credentials: "same-origin" })).catch(function () { return null; });
+  }));
+}
+
+/**
+ * Ask for camera permission, then stop the tracks immediately.
+ * Used on the hub tap that opens a Face Mode game so iOS Safari can grant
+ * getUserMedia without leaving the camera running on the list.
+ */
+export async function requestFacePermission(nav) {
+  const host = nav || (typeof navigator !== "undefined" ? navigator : null);
+  const media = host && host.mediaDevices;
+  if (!media || typeof media.getUserMedia !== "function") return false;
+  let stream = null;
+  try {
+    stream = await media.getUserMedia({
+      video: { facingMode: "user", width: { ideal: 160 }, height: { ideal: 120 }, frameRate: { ideal: 30 } },
+      audio: false
+    });
+  } catch (err) {
+    if (err && err.name === "OverconstrainedError") {
+      try {
+        stream = await media.getUserMedia({ video: true, audio: false });
+      } catch (retryErr) {
+        stream = null;
+      }
+    }
+  }
+  if (!stream) return false;
+  const tracks = typeof stream.getTracks === "function" ? stream.getTracks() : [];
+  for (let i = 0; i < tracks.length; i++) {
+    try { tracks[i].stop(); } catch (err) { /* already stopped */ }
+  }
+  return true;
 }

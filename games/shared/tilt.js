@@ -540,9 +540,9 @@ export function createTilt(options) {
     }
   }
 
-  function requestPermission() {
+  function requestPermission(gesture) {
     if (inputMode === "face") {
-      return face.start().then(function (ok) {
+      return face.start({ gesture: !!gesture }).then(function (ok) {
         if (ok) face.calibrate();
         return ok;
       });
@@ -578,7 +578,7 @@ export function createTilt(options) {
       ? (name === "face" ? "face" : "board")
       : writeInputMode(name, opts.storage);
     if (next === inputMode) {
-      if (next === "face") face.start().then(function () { face.calibrate(); });
+      if (next === "face") face.start({ gesture: true }).then(function () { face.calibrate(); });
       return next;
     }
     inputMode = next;
@@ -586,7 +586,7 @@ export function createTilt(options) {
     out.y = 0;
     resetSmoothing();
     if (next === "face") {
-      face.start().then(function () { face.calibrate(); });
+      face.start({ gesture: true }).then(function () { face.calibrate(); });
     } else {
       face.stop();
     }
