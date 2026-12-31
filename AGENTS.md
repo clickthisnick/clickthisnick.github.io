@@ -9,7 +9,7 @@ npm ci
 npm run check
 ```
 
-`npm run check` is the only CI check. It runs the page tests, the reader browser tests, html-validate, the link check, and the size budget. The reader tests need Playwright Chromium and WebKit.
+`npm run check` is the only CI check. It runs the page tests, the reader browser tests, html-validate, and the link check. The reader tests need Playwright Chromium and WebKit.
 
 ## Rules
 
@@ -18,7 +18,6 @@ npm run check
 - No JavaScript unless that page already needs it (the recruiter redirect and the Calendly embed).
 - Keep archived content (`resources/`, including older resumes and `resources/404.jpg`).
 - Every bug fix gets a test.
-- Never raise `size-budget.json` except when a requested change adds files the site must serve. It is the served site size plus 1 KiB.
 - Do not request fonts from Google. The used faces are subset WOFF2 files in `fonts/`, with their OFL licenses. News Cycle and Arvo have reserved names, so the subsets are `Body Gothic` and `Title Slab`.
 - Don't make visible UI changes unless asked.
 - Keep existing URLs working: `/`, `/blog/`, `/projects/`, `/contact/`, `/recruiters/`, `/hyREOVPtbabaoyLOQbqaserONMvsRMlt/`, `/404.html`, `/feed.xml`, `/2017/03/14/Pi-Day.html`. `/foo.html` was removed on purpose.

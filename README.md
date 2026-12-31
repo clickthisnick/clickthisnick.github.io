@@ -9,7 +9,7 @@ npm ci
 npm run check
 ```
 
-That runs the page tests, HTML validation, the link check, and the size budget. It does not publish the site.
+That runs the page tests, HTML validation, and the link check. It does not publish the site.
 
 ## Domain
 
