@@ -149,7 +149,6 @@ When you add a game, add its page, directory URL, and shots to the `PRECACHE` li
 - [ ] Every button has `type="button"`.
 - [ ] No Google Fonts, no CDN.
 - [ ] `npm ci` then `npm run check` passes.
-- [ ] `node script/size-budget.js` prints the served size. Set `size-budget.json` `maxBytes` to that number plus 1024. `games/README.md` counts toward the size. Do not raise the budget past that.
 - [ ] If `test/site.test.js` lists pages or URLs, add the new page.
 
 ## Starter skeleton

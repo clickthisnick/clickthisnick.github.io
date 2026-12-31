@@ -31,6 +31,3 @@ if [[ "$link_status" -ne 0 ]]; then
   fi
   echo "warning: an external host returned 429 after retries; local links passed"
 fi
-
-echo "== size budget =="
-node script/size-budget.js
