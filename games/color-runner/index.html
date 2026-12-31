@@ -224,6 +224,15 @@ function runTheme(activeHex) {
 // The middle 68% of each gem lane counts as aligned.
 const LANE_WIDTH = 0.52;
 const LANE_TOLERANCE = LANE_WIDTH * 0.34;
+// Road asphalt ends at |x| = 1. The racer can steer onto the rumble so
+// going too far outside the track edges is possible. Stay inside this
+// limit during normal lane changes; past the asphalt is an off-track hit.
+const ROAD_EDGE = 1;
+const STEER_LIMIT = 1.12;
+
+function offTrack(x) {
+  return Math.abs(x) > ROAD_EDGE + 1e-9;
+}
 
 function alignedLane(x) {
   let best = -1;
@@ -569,6 +578,7 @@ const game = {
   matches: 0,
   misses: 0,
   wrongColors: 0,
+  offTracks: 0,
   highlightedLane: -1,
   shifts: 0,
   begin: function () {
@@ -593,6 +603,7 @@ const game = {
     this.matches = 0;
     this.misses = 0;
     this.wrongColors = 0;
+    this.offTracks = 0;
     this.highlightedLane = 1;
     this.shifts = 0;
     this.spawnAhead();
@@ -640,14 +651,14 @@ const game = {
     this.z += this.speed * dt;
     const faceDrive = readInputMode() === "face" && !view.manual;
     if (faceDrive) {
-      const target = Math.max(-0.86, Math.min(0.86, (view.stick.x || 0) * 0.86));
+      const target = Math.max(-STEER_LIMIT, Math.min(STEER_LIMIT, (view.stick.x || 0) * STEER_LIMIT));
       const follow = 1 - Math.exp(-dt / 0.055);
       this.x += (target - this.x) * follow;
       this.vx = 0;
     } else {
       const boardTune = { power: tune.power, dead: tune.dead, accel: 2.4, brake: 14 };
       this.vx = rampSpeed(this.vx, view.stick.x, dt, 1.15 * tune.boost, boardTune);
-      const moved = containSpeed(this.x + this.vx * dt, this.vx, -0.86, 0.86);
+      const moved = containSpeed(this.x + this.vx * dt, this.vx, -STEER_LIMIT, STEER_LIMIT);
       this.x = moved.pos;
       this.vx = moved.velocity;
       if (Math.abs(view.stick.x || 0) < 0.08) this.vx *= Math.exp(-dt / 0.05);
@@ -685,6 +696,18 @@ const game = {
     const highway = drawColorHighway(view, this, this.z, specNow);
     const ctx = view.ctx;
     const sprites = [];
+    const edgeX = racerX(view, highway, this.x);
+    const edgeY = racerY(view);
+
+    // Leaving the asphalt is the edge penalty. A miss between lanes is not.
+    if (offTrack(this.x) && this.invuln <= 0) {
+      this.offTracks += 1;
+      this.invuln = 0.7;
+      this.lastFeedback = "OFF TRACK! -10";
+      view.add(-10, edgeX, edgeY);
+      view.fx.burst(edgeX, edgeY, "#ff3b6a", 16);
+      view.fx.pop(edgeX, edgeY - 26, "OFF TRACK! -10", PALETTE.red, 1.2);
+    }
 
     for (let g = 0; g < this.gates.length; g++) {
       const gate = this.gates[g];
@@ -699,10 +722,13 @@ const game = {
       if (!row.hit && this.z >= row.z - 50) {
         row.hit = true;
         const lane = alignedLane(this.x);
+        if (offTrack(this.x)) {
+          continue;
+        }
         if (lane < 0) {
+          // A miss scores nothing: no point loss, no streak break, no miss sting.
           this.misses += 1;
           this.lastFeedback = "MISS";
-          view.miss();
           const mr = racerSize(view);
           const mx = racerX(view, highway, this.x);
           const my = racerY(view);
@@ -807,12 +833,13 @@ window.__colorRunner = game;
 mountGame({
   slug: "color-runner",
   title: "Color Runner",
-  blurb: "Steer the glowing ball. Smash the matching orb. Color gates change your ball, Match the gems in your highlighted track. Between tracks is a neutral miss; a wrong color costs points.",
+  blurb: "Steer the glowing ball. Smash the matching orb. Color gates change your ball. Match the gems in your highlighted track. A miss scores nothing. A wrong color or going off the track costs points.",
   summary: function () {
     return [
       { label: "Matches", value: game.matches },
       { label: "Misses", value: game.misses },
       { label: "Wrong colors", value: game.wrongColors },
+      { label: "Off track", value: game.offTracks },
       { label: "Gates", value: game.shifts }
     ];
   },

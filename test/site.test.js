@@ -3389,6 +3389,8 @@ test("color runner and math gate runner use the shared highway", async function 
   assert.ok(color.includes("drawGate"));
   assert.ok(color.includes("YOU ARE "));
   assert.ok(color.includes("WRONG COLOR! -10"));
+  assert.ok(color.includes("OFF TRACK! -10"));
+  assert.ok(color.includes("A miss scores nothing"));
   assert.ok(color.includes("source-atop"));
   assert.ok(color.includes("bg-landscape.jpg"));
   assert.ok(fs.existsSync(path.join(root, "games/assets/color-runner/bg.jpg")));
@@ -3484,7 +3486,7 @@ test("games pages install as an offline app scoped to /games/", function () {
   assert.equal(register.includes("<script"), false);
 
   const worker = read("games/sw.js");
-  assert.ok(worker.includes('const CACHE = "games-offline-v20"'));
+  assert.ok(worker.includes('const CACHE = "games-offline-v21"'));
   assert.ok(worker.includes("/games/assets/math-gate/bg.jpg"));
   assert.ok(worker.includes("/games/assets/math-gate/bg-landscape.jpg"));
   assert.ok(worker.includes("/games/assets/math-gate/marine.png"));
@@ -4152,7 +4154,7 @@ async function colorRunnerHarness() {
     events.highway = roadTheme;
     return road.drawHighway(c, view, z, x, roadTheme);
   };
-  vm.runInNewContext(script + "\nwindow.alignedLane = alignedLane;", context);
+  vm.runInNewContext(script + "\nwindow.alignedLane = alignedLane;\nwindow.offTrack = offTrack;", context);
   const game = window.__colorRunner;
   const view = {
     ctx: ctx, w: 390, h: 844, dt: 0.016, safe: 88,
@@ -4174,7 +4176,7 @@ async function colorRunnerHarness() {
     game.rows = colors ? [{ z: 400 + 1450 * view.dt + 40, colors: colors, hit: false }] : [];
     game.step(view);
   }
-  return { game, view, events, frame, road, alignedLane: window.alignedLane, summary: () => options.summary() };
+  return { game, view, events, frame, road, alignedLane: window.alignedLane, offTrack: window.offTrack, summary: () => options.summary() };
 }
 
 test("color runner scores the nearest lane inside the alignment tolerance", async function () {
@@ -4206,26 +4208,82 @@ test("color runner scores the nearest lane inside the alignment tolerance", asyn
 test("color runner treats between-lane gems as neutral misses", async function () {
   const h = await colorRunnerHarness();
   const positions = [-0.86, -0.26, -0.19, 0.19, 0.26, 0.33, 0.86];
+  h.view.score = 20;
+  h.view.streak = 5;
   for (const x of positions) {
     assert.equal(h.alignedLane(x), -1);
-    h.view.score = 20;
+    assert.equal(h.offTrack(x), false);
     h.frame(x, ["red", "red", "red"]);
-    assert.equal(h.view.score, 20);
+    assert.equal(h.view.score, 20, "a miss leaves the score unchanged");
+    assert.equal(h.view.streak, 5, "a miss does not drop the streak");
     assert.equal(h.game.lastFeedback, "MISS");
     assert.equal(h.game.invuln, 0);
     assert.equal(h.game.flash, 0);
   }
   assert.deepEqual(h.events.scores, []);
-  assert.equal(h.events.misses, positions.length);
+  assert.equal(h.events.misses, 0, "a miss does not use the streak-breaking miss sting");
   assert.equal(h.events.pops.filter((text) => text === "MISS").length, positions.length);
+  assert.equal(h.events.pops.some((text) => /-\s*10|WRONG|OFF TRACK|MINUS/i.test(text)), false);
   h.frame(0, ["red", "red", "red"]);
   const stats = Object.fromEntries(h.summary().map((item) => [item.label, item.value]));
-  assert.deepEqual(stats, { Matches: 0, Misses: positions.length, "Wrong colors": 1, Gates: 0 });
+  assert.deepEqual(stats, { Matches: 0, Misses: positions.length, "Wrong colors": 1, "Off track": 0, Gates: 0 });
   h.frame(0.26, ["green", "green", "green"]);
   assert.equal(h.game.misses, positions.length + 1, "misses still count during invulnerability");
+  assert.equal(h.view.score, 10, "the wrong-color hit is the only score change");
   h.game.begin(h.view);
   assert.equal(h.game.misses, 0);
   assert.equal(h.game.wrongColors, 0);
+  assert.equal(h.game.offTracks, 0);
+});
+
+test("color runner miss leaves the score unchanged", async function () {
+  const h = await colorRunnerHarness();
+  h.view.score = 40;
+  h.view.streak = 3;
+  h.frame(0.26, ["green", "green", "green"]);
+  assert.equal(h.game.matches, 0);
+  assert.equal(h.game.misses, 1);
+  assert.equal(h.view.score, 40);
+  assert.equal(h.view.streak, 3);
+  assert.deepEqual(h.events.scores, []);
+  assert.equal(h.events.misses, 0);
+});
+
+test("color runner wrong-color hit loses points", async function () {
+  const h = await colorRunnerHarness();
+  h.view.score = 40;
+  h.view.streak = 3;
+  h.frame(0, ["red", "red", "red"]);
+  assert.equal(h.game.wrongColors, 1);
+  assert.equal(h.view.score, 30);
+  assert.equal(h.events.scores[h.events.scores.length - 1], -10);
+  assert.equal(h.game.lastFeedback, "WRONG COLOR! -10");
+  assert.equal(h.view.streak, 0);
+});
+
+test("color runner going too far outside the edges loses points", async function () {
+  const h = await colorRunnerHarness();
+  assert.equal(h.offTrack(1), false);
+  assert.equal(h.offTrack(-1), false);
+  assert.equal(h.offTrack(1.01), true);
+  assert.equal(h.offTrack(-1.05), true);
+  h.view.score = 40;
+  h.view.streak = 4;
+  h.frame(1.05, ["green", "green", "green"]);
+  assert.equal(h.game.offTracks, 1);
+  assert.equal(h.game.matches, 0, "an off-track racer does not collect the gem");
+  assert.equal(h.game.misses, 0);
+  assert.equal(h.view.score, 30);
+  assert.equal(h.events.scores[h.events.scores.length - 1], -10);
+  assert.equal(h.game.lastFeedback, "OFF TRACK! -10");
+  assert.equal(h.view.streak, 0);
+  h.frame(-1.08, ["green", "green", "green"]);
+  assert.equal(h.game.offTracks, 1, "off-track invulnerability is preserved");
+  assert.equal(h.view.score, 30);
+  h.game.invuln = 0;
+  h.frame(-1.08, []);
+  assert.equal(h.game.offTracks, 2);
+  assert.equal(h.view.score, 20);
 });
 
 test("color runner highlights only the aligned lane in portrait and landscape", async function () {
